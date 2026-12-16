@@ -1,8 +1,8 @@
 [package]
 name = "max-screen-nbt"
-version = "1.0.3"
+version = "1.0.4"
 edition = "2021"
-description = "NBT CarPlay: a free CarPlay / Android Auto installer for BMW NBT (iDrive 4) head units"
+description = "NBT CarPlay: a free CarPlay / Android Auto installer for BMW NBT (iDrive 4) head units, and Android Auto for EntryNav2"
 license = "GPL-3.0-only"
 build = "build.rs"
 publish = false

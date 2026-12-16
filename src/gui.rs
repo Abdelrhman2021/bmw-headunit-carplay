@@ -22,6 +22,7 @@ Required Notice: Copyright (c) 2026 Valentin Radu <valentin.radu@valinet.ro>\n\n
 Required Notice: Copyright (c) 2026 JayJay3071 and the NBT Android Auto contributors\n\n\
 Required Notice: Copyright (c) 2026 nanaisu - NBT-AAD (https://github.com/Sq00ky/Supra-iDrive6-Android-Auto)";
 const PERMISSION: &str = include_str!("../notices/PERMISSION-valinet-binary-releases.txt");
+const ENTRYNAV2: &str = "https://github.com/Jiraiya43/EntryNav2-Android-Auto";
 
 /// The window icon (neutral, drawn for this app), 64 x 64 RGBA (made from the .ico by build.rs's helper, see icon/README).
 fn icon() -> egui::IconData {
@@ -60,6 +61,13 @@ fn about(ui: &mut egui::Ui) {
         ui.add_space(8.0);
         ui.label(RichText::new("Additional Permission for Binary Releases (full text)").strong());
         ui.add(egui::Label::new(RichText::new(PERMISSION).monospace().size(12.0)).wrap());
+        ui.add_space(8.0);
+        ui.label(RichText::new("EntryNav2 head units: Android Auto").strong());
+        ui.label(format!("On an EntryNav2 head unit this installer puts EntryNav2-Android-Auto {} by Jiraiya43 on it: the project's \
+            official release archive, downloaded and checked against its sha256, installed exactly as released with the \
+            project's own steps. It is under its own licence, the PolyForm Noncommercial License 1.0.0: \
+            Copyright (c) 2026 Jiraiya43, free for any noncommercial use; commercial use is not allowed.", crate::entrynav2::VERSION));
+        link(ui, ENTRYNAV2, ENTRYNAV2);
     });
 }
 
@@ -457,6 +465,7 @@ impl eframe::App for App {
                     "4. Coding: REMOTE_HMI and TERMINAL_UI on in HU_NBT (E-Sys).",
                     "5. Click Check first, then Install CarPlay. Keep the ignition on 2 minutes after the restart.",
                     "6. Stick out, iPhone in (unlocked), tap Trust. First connection up to 3 minutes.",
+                    "EntryNav2 (iDrive 6 'Entry' unit, F and G series): the same buttons install Android Auto. Its SSH must already be open: type the root password that came with that unlock. If Android Auto runs, stop it first in iDrive (Media > Android Auto).",
                     "Remote: any remote-desktop app the customer already has (or likes) works - they share the code, you connect.",
                 ] {
                     ui.label(t);

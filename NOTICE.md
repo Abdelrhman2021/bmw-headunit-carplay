@@ -32,6 +32,20 @@ Noncommercial License 1.0.0 for the binary release, with Valentin Radu's GPL-3.0
 Additional Permission for Binary Releases. Its `nbt_carplay` (with FAAD2) is GPL-3.0. See the package's
 LICENSE.md and NOTICE.md.
 
+## The EntryNav2 Android Auto package (not part of this program)
+
+On an EntryNav2 head unit the installer puts EntryNav2-Android-Auto by Jiraiya43 on it
+(<https://github.com/Jiraiya43/EntryNav2-Android-Auto>). It is not part of this program: the installer downloads the
+project's official release archive when it is not on the PC yet and refuses any other file.
+
+- release: <https://github.com/Jiraiya43/EntryNav2-Android-Auto/releases/tag/v1.0.0>
+- file: `entrynav2-android-auto-1.0.0-armhf.tar`
+- sha256: `789ff7b1cfdafc2ad8d1a0705bb5d33717774b706aba948ec1bb147a948559fa` (as published next to it)
+
+It is installed exactly as released, with the project's own install steps. It is licensed under the PolyForm
+Noncommercial License 1.0.0, © 2026 Jiraiya43: any noncommercial use, commercial use not allowed. See the
+LICENSE.md in that archive.
+
 ## Upstream notices (reproduced in full and unmodified; also shown on the installer's About tab)
 
 Required Notice: Copyright (c) 2026 the NBT Android Auto contributors
