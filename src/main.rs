@@ -1,4 +1,4 @@
-//! MAX Screen for NBT by E-Sys MAX (works with Apple CarPlay): a free one-click installer for the nbt-android-auto CarPlay / Android Auto
+//! NBT CarPlay: a free one-click installer for the nbt-android-auto CarPlay / Android Auto
 //! package (https://github.com/JayJay3071/nbt-android-auto) - a Rust rewrite of that package's Python installer, plus
 //! check, auto-resume and a gateway reboot. GPL-3.0-only (see LICENSE and NOTICE.md). The CarPlay package itself is
 //! never part of this program: it is the project's official release zip, downloaded and checked against its sha256,
@@ -7,7 +7,7 @@
 //! together, no full read-back), batched chmod/mv/mkdir, one preflight call, unchanged files never re-sent.
 //!
 //! Double-click: asks the root password, installs into the free slot (resumes by itself if the link drops), offers a
-//! reboot. CLI: MAX-Screen-for-NBT [install|check|logs|reboot|uninstall|radxa-sd|radxa-setup|radxa-check] [--host IP] [--port 22] [--user root] [--password PW]
+//! reboot. CLI: NBT-CarPlay [install|check|logs|reboot|uninstall|radxa-sd|radxa-setup|radxa-check] [--host IP] [--port 22] [--user root] [--password PW]
 //!      [--slot a|b] [--force] [--payload DIR] [--gateway IP]
 #![windows_subsystem = "windows"]
 mod gui;
@@ -229,12 +229,29 @@ fn ssh_config(profile: usize) -> client::Config {
     }
 }
 
+/// Remote install: the customer's car-link window shows a 6-digit code; it is sent first on every connection, before SSH.
+fn link_code() -> Option<String> {
+    std::env::var("NBT_LINK_CODE").ok().map(|c| c.trim().to_string()).filter(|c| !c.is_empty())
+}
+
+fn open_tcp(addr: &SocketAddr, t: Duration) -> std::io::Result<TcpStream> {
+    open_tcp_code(addr, t, link_code().as_deref())
+}
+
+fn open_tcp_code(addr: &SocketAddr, t: Duration, code: Option<&str>) -> std::io::Result<TcpStream> {
+    let mut s = TcpStream::connect_timeout(addr, t)?;
+    if let Some(c) = code {
+        s.write_all(format!("NBTLINK {c}\n").as_bytes())?;
+    }
+    Ok(s)
+}
+
 /// What the head unit offers (its KEXINIT, sent in clear before any encryption): kex, host key, cipher, mac.
 /// Only for the error text when no settings worked.
 fn ssh_offer(addr: &std::net::SocketAddr) -> String {
     use std::io::{BufRead, BufReader, Read, Write};
     let go = || -> std::io::Result<String> {
-        let mut tcp = TcpStream::connect_timeout(addr, Duration::from_secs(10))?;
+        let mut tcp = open_tcp(addr, Duration::from_secs(10))?;
         tcp.set_read_timeout(Some(Duration::from_secs(10)))?;
         tcp.write_all(b"SSH-2.0-nbt-aa\r\n")?;
         let mut r = BufReader::new(tcp);
@@ -284,7 +301,7 @@ impl Nbt {
         let mut handle = None;
         let first = SSH_OK.load(std::sync::atomic::Ordering::Relaxed);
         for profile in (first..SSH_PROFILES).chain(0..first) {
-            let tcp = TcpStream::connect_timeout(&addr, Duration::from_secs(20))
+            let tcp = open_tcp(&addr, Duration::from_secs(20))
                 .map_err(|e| format!("No connection to {host}:{port} ({e}). Cable, IP address and ignition?"))?;
             let _ = tcp.set_nodelay(true);
             tcp.set_nonblocking(true).map_err(|e| e.to_string())?;
@@ -314,7 +331,7 @@ impl Nbt {
             }
         }
         let Some(h) = handle else {
-            return Err(format!("{last}. No SSH settings matched the head unit; send this to E-Sys MAX support (esysmax.com):\n{}", ssh_offer(&addr)));
+            return Err(format!("{last}. No SSH settings matched the head unit; send this to support at esysmax.com:\n{}", ssh_offer(&addr)));
         };
         let h = rt.block_on(async {
             let mut h = h;
@@ -505,7 +522,7 @@ fn preflight(nbt: &Nbt, write: bool) -> R<Vec<String>> {
             return Err(format!("Unsupported head unit: {what} not found. Only the original NBT (iDrive 4, not EVO) works."));
         }
         if !ok {
-            warnings.push(format!("{what} not found: if the controller or picture fails, click Save logs and send the zip to E-Sys MAX support (esysmax.com)"));
+            warnings.push(format!("{what} not found: if the controller or picture fails, click Save logs and send the zip to support at esysmax.com"));
         }
     }
     if has("AAD") {
@@ -1023,18 +1040,42 @@ fn parse(args: Vec<String>, exe_dir: PathBuf) -> R<Opts> {
 
 /// true when an SSH server greets us there
 fn ssh_answers(host: &str, port: u16) -> bool {
-    let Some(addr) = (host, port).to_socket_addrs().ok().and_then(|mut a| a.next()) else { return false };
-    let Ok(mut s) = TcpStream::connect_timeout(&addr, Duration::from_millis(1500)) else { return false };
-    let _ = s.set_read_timeout(Some(Duration::from_secs(4)));
+    hello(host, port).as_ref() == Some(b"SSH-")
+}
+
+/// the first 4 bytes the address sends: "SSH-" from a head unit, "NBTL" when a car link refused the code
+fn hello(host: &str, port: u16) -> Option<[u8; 4]> {
+    hello_code(host, port, link_code().as_deref())
+}
+
+pub(crate) fn hello_code(host: &str, port: u16, code: Option<&str>) -> Option<[u8; 4]> {
+    let addr = (host, port).to_socket_addrs().ok()?.next()?;
+    let ms = if code.is_some() { 8000 } else { 1500 }; // over the internet
+    let mut s = open_tcp_code(&addr, Duration::from_millis(ms), code).ok()?;
+    let _ = s.set_read_timeout(Some(Duration::from_secs(if code.is_some() { 15 } else { 4 })));
     let mut buf = [0u8; 4];
-    s.read_exact(&mut buf).is_ok() && &buf == b"SSH-"
+    s.read_exact(&mut buf).ok().map(|_| buf)
+}
+
+/// A Windows program by its full path (never a same-named exe next to this one), with no console window:
+/// this exe is windows_subsystem, so every console child would flash its own window.
+pub(crate) fn system_cmd(rel: &str) -> std::process::Command {
+    let windir = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into());
+    #[allow(unused_mut)]
+    let mut c = std::process::Command::new(PathBuf::from(windir).join(rel));
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        c.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    }
+    c
 }
 
 /// link-local neighbours Windows has seen on the ENET adapter (arp -a); NBT_SCAN_HOSTS replaces them in tests
 fn neighbours() -> Vec<String> {
     let text = match std::env::var("NBT_SCAN_HOSTS") {
         Ok(h) => h.replace(',', " "),
-        Err(_) => std::process::Command::new("arp").arg("-a").output().map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).unwrap_or_default(),
+        Err(_) => system_cmd(r"System32\arp.exe").arg("-a").output().map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).unwrap_or_default(),
     };
     text.split_whitespace()
         .filter_map(|w| w.parse::<std::net::Ipv4Addr>().ok())
@@ -1046,6 +1087,9 @@ fn neighbours() -> Vec<String> {
 /// the head unit: the usual address first, then every link-local neighbour; port 22, then 31 (HU Tool unlock).
 /// Tries for about 30 s: right after ignition-on the NBT is still starting.
 fn find_car(o: &Opts) -> R<(String, u16)> {
+    if link_code().is_some() && !o.host_given {
+        return Err("Remote install: give the customer's car link address too (--host), the code goes only there.".into());
+    }
     let ports = if o.port_given { vec![o.port] } else { vec![22, 31] };
     for round in 0..3 {
         let mut hosts = vec![o.host.clone()];
@@ -1054,9 +1098,15 @@ fn find_car(o: &Opts) -> R<(String, u16)> {
         }
         for h in &hosts {
             for &p in &ports {
-                if ssh_answers(h, p) {
-                    println!("Found the head unit at {h}:{p}");
-                    return Ok((h.clone(), p));
+                match hello(h, p) {
+                    Some(b) if &b == b"SSH-" => {
+                        println!("Found the head unit at {h}:{p}");
+                        return Ok((h.clone(), p));
+                    }
+                    Some(b) if &b == b"NBTL" => {
+                        return Err("The customer's car link refused the code: type the 6 digits its window shows now.".into())
+                    }
+                    _ => {}
                 }
             }
         }
@@ -1064,6 +1114,9 @@ fn find_car(o: &Opts) -> R<(String, u16)> {
             println!("No head unit yet (looked at {}), trying again ...", hosts.join(", "));
             std::thread::sleep(Duration::from_secs(3));
         } else {
+            if link_code().is_some() {
+                return Err(format!("No connection to the customer's car link at {}: is its window open, the VPN on at both ends, the ENET cable in and the ignition on?", hosts.join(", ")));
+            }
             return Err(format!("No connection: no head unit answered on the ENET cable (looked at {}). Cable in, ignition on, NBT started?", hosts.join(", ")));
         }
     }
@@ -1117,15 +1170,8 @@ fn official_package(exe_dir: &PathBuf) -> R<PathBuf> {
     let part = exe_dir.join(format!("{PACKAGE_FILE}.part"));
     let url = test_hook("NBT_PACKAGE_URL").unwrap_or_else(|| PACKAGE_URL.to_string());
     println!("Downloading the official CarPlay package {PACKAGE_FILE} from the project's GitHub release...");
-    // Windows' own curl by its full path: never a curl.exe that sits next to this program
-    let windir = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into());
-    let mut curl = std::process::Command::new(PathBuf::from(windir).join("System32").join("curl.exe"));
+    let mut curl = system_cmd(r"System32\curl.exe");
     curl.args(["-fsSL", "--retry", "2", "--connect-timeout", "20", "-o"]).arg(&part).arg(&url).stdin(std::process::Stdio::null());
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        curl.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
-    }
     let fetched = curl.status().map(|s| s.success()).unwrap_or(false);
     let data = std::fs::read(&part).unwrap_or_default();
     let _ = std::fs::remove_file(&part);
@@ -1326,14 +1372,20 @@ fn main() {
         // no sleep and no screen lock while a job runs (a remote helper's session would freeze); ends with the process
         SetThreadExecutionState(0x8000_0000 | 0x1 | 0x2); // ES_CONTINUOUS | ES_SYSTEM_REQUIRED | ES_DISPLAY_REQUIRED
     }
-    let args: Vec<String> = std::env::args().skip(1).collect();
+    let mut args: Vec<String> = std::env::args().skip(1).collect();
+    if let Some(i) = args.iter().position(|a| a == "--code") {
+        args.remove(i);
+        if i < args.len() {
+            std::env::set_var("NBT_LINK_CODE", args.remove(i));
+        }
+    }
     let code = match parse(args, exe_dir) {
         Err(e) => {
-            eprintln!("{e}\nusage: MAX-Screen-for-NBT [install|check|logs|reboot|uninstall|radxa-sd|radxa-setup|radxa-check] [--host IP] [--port N] [--user U] [--password PW] [--slot a|b] [--force] [--payload DIR] [--gateway IP] [--wifi SSID] [--yes]");
+            eprintln!("{e}\nusage: NBT-CarPlay [install|check|logs|reboot|uninstall|radxa-sd|radxa-setup|radxa-check] [--host IP] [--port N] [--user U] [--password PW] [--slot a|b] [--force] [--payload DIR] [--gateway IP] [--wifi SSID] [--code CARLINK-CODE] [--yes]");
             2
         }
         Ok(o) => {
-            println!("MAX Screen for NBT {} by E-Sys MAX (esysmax.com) - {}  (free; experimental, own risk; car parked, charger on)", env!("CARGO_PKG_VERSION"), o.action);
+            println!("NBT CarPlay {} (esysmax.com) - {}  (free; experimental, own risk; car parked, charger on)", env!("CARGO_PKG_VERSION"), o.action);
             match run(&o) {
                 Ok(()) => 0,
                 Err(e) => {
@@ -1348,6 +1400,17 @@ fn main() {
 
 #[cfg(test)]
 mod tests {
+    /// Every child process goes through system_cmd (no console) or is the GUI's own job run, which sets the flag itself.
+    #[test]
+    fn no_child_flashes_a_console() {
+        let (main, gui, radxa) = (include_str!("main.rs"), include_str!("gui.rs"), include_str!("radxa.rs"));
+        let n = |s: &str| s.matches(concat!("Command", "::new(")).count();
+        assert_eq!((n(main), n(gui), n(radxa)), (1, 1, 0), "a new Command::new: use system_cmd or set CREATE_NO_WINDOW");
+        assert!(gui.contains("cmd.creation_flags(CREATE_NO_WINDOW)"));
+        assert_eq!(super::system_cmd(r"System32\arp.exe").get_program().to_string_lossy().to_lowercase(),
+            format!(r"{}\system32\arp.exe", std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into())).to_lowercase());
+    }
+
 
     #[test]
     fn df_parse() {

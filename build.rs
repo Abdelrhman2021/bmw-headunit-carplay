@@ -11,7 +11,7 @@ fn rc_exe() -> Option<PathBuf> {
 
 fn main() {
     println!("cargo:rerun-if-changed=icon/app.rc");
-    println!("cargo:rerun-if-changed=icon/esys-max.ico");
+    println!("cargo:rerun-if-changed=icon/nbt-carplay.ico");
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
         return;
     }
@@ -23,11 +23,11 @@ fn main() {
     let res = out.join("app.res");
     // the version from Cargo.toml, and the icon by its full path (the filled-in copy lives in OUT_DIR)
     let version = std::env::var("CARGO_PKG_VERSION").unwrap();
-    let ico = std::fs::canonicalize("icon/esys-max.ico").unwrap().display().to_string().replace(r"\\?\", "").replace('\\', r"\\");
+    let ico = std::fs::canonicalize("icon/nbt-carplay.ico").unwrap().display().to_string().replace(r"\\?\", "").replace('\\', r"\\");
     let text = std::fs::read_to_string("icon/app.rc").unwrap()
         .replace("@VERSION_COMMAS@", &format!("{},0", version.replace('.', ",")))
         .replace("@VERSION@", &version)
-        .replace("\"esys-max.ico\"", &format!("\"{ico}\""));
+        .replace("\"nbt-carplay.ico\"", &format!("\"{ico}\""));
     let filled = out.join("app.rc");
     std::fs::write(&filled, text).unwrap();
     let ok = std::process::Command::new(rc).args(["/nologo", "/fo"]).arg(&res).arg(&filled).status().map(|s| s.success()).unwrap_or(false);

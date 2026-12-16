@@ -1,4 +1,4 @@
-// MAX Screen for NBT by E-Sys MAX - the click window: double-click the exe without arguments. Each button runs this same exe as the command line
+// NBT CarPlay - the click window: double-click the exe without arguments. Each button runs this same exe as the command line
 // tool (hidden, --yes) and shows its output, so the window and PowerShell do exactly the same thing.
 use eframe::egui::{self, Color32, RichText};
 use std::io::{BufRead, BufReader};
@@ -12,7 +12,7 @@ const GREEN: Color32 = Color32::from_rgb(70, 190, 110);
 const RED: Color32 = Color32::from_rgb(230, 80, 80);
 const BLUE: Color32 = Color32::from_rgb(28, 105, 212);
 
-const TITLE: &str = "MAX Screen for NBT by E-Sys MAX - works with Apple CarPlay";
+const TITLE: &str = "NBT CarPlay";
 const ESYSMAX: &str = "https://esysmax.com";
 const UPSTREAM: &str = "https://github.com/JayJay3071/nbt-android-auto";
 const BASED_ON: &str = "Based on nbt-android-auto by JayJay3071, Valentin Radu, nanaisu";
@@ -23,26 +23,27 @@ Required Notice: Copyright (c) 2026 JayJay3071 and the NBT Android Auto contribu
 Required Notice: Copyright (c) 2026 nanaisu - NBT-AAD (https://github.com/Sq00ky/Supra-iDrive6-Android-Auto)";
 const PERMISSION: &str = include_str!("../notices/PERMISSION-valinet-binary-releases.txt");
 
-/// The window icon: E-Sys MAX's, 64 x 64 RGBA (made from the .ico by build.rs's helper, see icon/README).
+/// The window icon (neutral, drawn for this app), 64 x 64 RGBA (made from the .ico by build.rs's helper, see icon/README).
 fn icon() -> egui::IconData {
     egui::IconData { rgba: include_bytes!("../icon/icon-64.rgba").to_vec(), width: 64, height: 64 }
 }
 
-/// A link that opens in the browser (the way the AnyDesk button does); shows the address on hover.
+/// A link that opens in the browser; shows the address on hover.
 fn link(ui: &mut egui::Ui, text: &str, url: &str) {
     if ui.link(text).on_hover_text(url).clicked() {
-        let _ = Command::new("explorer").arg(url).spawn();
+        let _ = crate::system_cmd("explorer.exe").arg(url).spawn();
     }
 }
 
 /// About: who made what, the licences, and the upstream notices and permission in full.
 fn about(ui: &mut egui::Ui) {
     egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-        ui.label(RichText::new(format!("MAX Screen for NBT {} - works with Apple CarPlay", env!("CARGO_PKG_VERSION"))).strong().size(16.0));
+        ui.label(RichText::new(format!("NBT CarPlay {}", env!("CARGO_PKG_VERSION"))).strong().size(16.0));
         ui.horizontal(|ui| {
-            ui.label("Free installer by E-Sys MAX:");
+            ui.label("Free installer, made by");
             link(ui, "esysmax.com", ESYSMAX);
         });
+        ui.label("Copyright (C) 2026 esysmax.com. This program comes with NO WARRANTY; see LICENSE.");
         ui.label(BASED_ON);
         ui.horizontal(|ui| {
             ui.label("Source of the CarPlay package (GPL-3.0-only parts):");
@@ -52,7 +53,7 @@ fn about(ui: &mut egui::Ui) {
         ui.label("This installer is free software under the GNU General Public License version 3 (GPL-3.0-only); its source \
             comes with it. It does not include the CarPlay package: it downloads the project's official release and checks \
             its sha256, and installs it exactly as released, under the package's own licences (PolyForm Noncommercial \
-            License 1.0.0, with GPL-3.0-only parts). Free for everyone; no licence or E-Sys MAX needed.");
+            License 1.0.0, with GPL-3.0-only parts). Free for everyone; no licence or account needed.");
         ui.add_space(8.0);
         ui.label(RichText::new("Notices").strong());
         ui.add(egui::Label::new(RichText::new(REQUIRED_NOTICES).monospace().size(12.0)).wrap());
@@ -70,6 +71,21 @@ struct Shared {
     code: Option<i32>,
     car: Option<(String, u16)>, // head unit seen on the cable
     searched: bool,             // at least one search finished
+    remote: Option<(String, u16, String)>, // remote install: the customer's car link (address, port, code)
+    bad_code: bool,             // the car link refused the code
+}
+
+/// "100.101.102.103" or "host:port" (the car link listens on 2222 unless told otherwise)
+fn remote_target(addr: &str, code: &str) -> Option<(String, u16, String)> {
+    let (a, c) = (addr.trim(), code.trim());
+    if a.is_empty() || c.is_empty() {
+        return None;
+    }
+    let (h, p) = match a.rsplit_once(':') {
+        Some((h, p)) => (h.to_string(), p.parse().ok()?),
+        None => (a.to_string(), 2222),
+    };
+    Some((h, p, c.to_string()))
 }
 
 struct App {
@@ -82,8 +98,11 @@ struct App {
     tab: u8, // 0 head unit, 1 wireless (Radxa)
     wifi: String,
     wifi_pw: String,
+    remote_addr: String, // remote install: the customer's VPN address and the code their car-link window shows
+    remote_code: String,
     s: Arc<Mutex<Shared>>,
-    logo: Option<egui::TextureHandle>, // E-Sys MAX's, the window icon's picture
+    shot: Option<(PathBuf, bool, std::time::Instant)>, // NBT_GUI_SHOT: picture of the window (tests only): file, Remote install open, start
+    shot_sent: bool,
 }
 
 /// the password the command line tool would use first: password.txt, else the first line of known-passwords.txt
@@ -111,12 +130,23 @@ fn progress(log: &str) -> Option<f32> {
 /// look for the head unit every few seconds while nothing runs (a TCP hello on 22/31, nothing written)
 fn watch_car(s: Arc<Mutex<Shared>>, ctx: egui::Context) {
     std::thread::spawn(move || loop {
-        if !s.lock().unwrap().running {
-            let mut hosts = vec![crate::DEFAULT_HOST.to_string()];
-            hosts.extend(crate::neighbours().into_iter().filter(|h| h != crate::DEFAULT_HOST));
-            let found = hosts.iter().find_map(|h| [22u16, 31].into_iter().find(|&p| crate::ssh_answers(h, p)).map(|p| (h.clone(), p)));
+        let (running, remote) = { let g = s.lock().unwrap(); (g.running, g.remote.clone()) };
+        if !running {
+            let mut bad_code = false;
+            let found = if let Some((h, p, code)) = &remote {
+                match crate::hello_code(h, *p, Some(code)) {
+                    Some(b) if &b == b"SSH-" => Some((h.clone(), *p)),
+                    Some(b) => { bad_code = &b == b"NBTL"; None }
+                    None => None,
+                }
+            } else {
+                let mut hosts = vec![crate::DEFAULT_HOST.to_string()];
+                hosts.extend(crate::neighbours().into_iter().filter(|h| h != crate::DEFAULT_HOST));
+                hosts.iter().find_map(|h| [22u16, 31].into_iter().find(|&p| crate::ssh_answers(h, p)).map(|p| (h.clone(), p)))
+            };
             let mut g = s.lock().unwrap();
-            if !g.running {
+            if !g.running && g.remote == remote {
+                g.bad_code = bad_code;
                 g.car = found;
                 g.searched = true;
             }
@@ -145,7 +175,12 @@ impl App {
             g.code = None;
             g.car.clone()
         };
-        let mut cmd = Command::new(std::env::current_exe().unwrap_or_else(|_| self.exe_dir.join("MAX-Screen-for-NBT.exe")));
+        let remote = remote_target(&self.remote_addr, &self.remote_code);
+        let car = match (&remote, car) {
+            (Some((h, p, _)), _) => Some((h.clone(), *p)), // always the car link: its own error text if it does not answer
+            (None, c) => c,
+        };
+        let mut cmd = Command::new(std::env::current_exe().unwrap_or_else(|_| self.exe_dir.join("NBT-CarPlay.exe")));
         cmd.arg(action).arg("--yes");
         let radxa = action.starts_with("radxa");
         if let (Some((h, p)), false) = (car, radxa) {
@@ -163,6 +198,10 @@ impl App {
         cmd.current_dir(&self.exe_dir).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
         if !self.password.is_empty() && !radxa {
             cmd.env("NBT_PASSWORD", &self.password);
+        }
+        match (&remote, radxa) {
+            (Some((_, _, code)), false) => { cmd.env("NBT_LINK_CODE", code); }
+            _ => { cmd.env_remove("NBT_LINK_CODE"); }
         }
         let history = self.exe_dir.join("nbt-aa-history.txt");
         #[cfg(windows)]
@@ -273,9 +312,17 @@ impl App {
 impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
-        let (running, code, log, action, car, searched) = {
-            let g = self.s.lock().unwrap();
-            (g.running, g.code, g.log.clone(), g.action, g.car.clone(), g.searched)
+        let remote = remote_target(&self.remote_addr, &self.remote_code);
+        let (running, code, log, action, car, searched, bad_code) = {
+            let mut g = self.s.lock().unwrap();
+            if g.remote != remote {
+                // another target: forget what the last search found
+                g.remote = remote.clone();
+                g.car = None;
+                g.searched = false;
+                g.bad_code = false;
+            }
+            (g.running, g.code, g.log.clone(), g.action, g.car.clone(), g.searched, g.bad_code)
         };
         // never close in the middle of a job: the head unit would be left half written
         if ctx.input(|i| i.viewport().close_requested()) && running {
@@ -284,6 +331,25 @@ impl eframe::App for App {
         }
         if !running {
             self.close_warned = false;
+        }
+        if let Some((path, _, start)) = self.shot.clone() {
+            // the README pictures: dark; NBT_GUI_SHOT_AT = idle (after the first search), progress (mid-install) or
+            // done (the job's result shown); then the program ends (a job still running is left to the test)
+            ctx.set_theme(egui::Theme::Dark);
+            ctx.request_repaint();
+            let at = crate::test_hook("NBT_GUI_SHOT_AT").unwrap_or_default();
+            let now = match at.as_str() {
+                "progress" => running && progress(&log).is_some_and(|p| (0.3..0.8).contains(&p)),
+                "done" => !running && code.is_some(),
+                _ => searched && start.elapsed() > Duration::from_secs(2),
+            };
+            if !self.shot_sent && (now || start.elapsed() > Duration::from_secs(90)) {
+                self.shot_sent = true;
+                ctx.request_screenshot(move |img| {
+                    let _ = save_bmp(&path, &img);
+                    std::process::exit(0);
+                });
+            }
         }
         if let Some(a) = self.auto {
             let ready = if a.starts_with("radxa") { searched } else { car.is_some() };
@@ -299,24 +365,17 @@ impl eframe::App for App {
                 });
             }
         }
+        // the only mark of who made it: a small link at the bottom
+        egui::Panel::bottom("footer").show(ui, |ui| {
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if ui.add(egui::Label::new(RichText::new("esysmax.com").small().weak()).sense(egui::Sense::click())).on_hover_text(ESYSMAX).clicked() {
+                    let _ = crate::system_cmd("explorer.exe").arg(ESYSMAX).spawn();
+                }
+            });
+        });
         egui::CentralPanel::default().show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 8.0;
-            // E-Sys MAX first: its logo and name, then the tool's name
-            let logo = self.logo.get_or_insert_with(|| {
-                let img = egui::ColorImage::from_rgba_unmultiplied([64, 64], include_bytes!("../icon/icon-64.rgba"));
-                ui.ctx().load_texture("esys-max-logo", img, egui::TextureOptions::LINEAR)
-            });
-            let logo = egui::load::SizedTexture::new(logo.id(), egui::vec2(48.0, 48.0));
-            ui.horizontal(|ui| {
-                ui.add(egui::Image::new(logo));
-                ui.vertical(|ui| {
-                    ui.label(RichText::new("E-Sys MAX").size(15.0).strong().color(Color32::from_rgb(224, 122, 47)));
-                    ui.heading(RichText::new("MAX Screen for NBT").size(26.0).strong());
-                });
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    link(ui, "esysmax.com", ESYSMAX);
-                });
-            });
+            ui.heading(RichText::new("NBT CarPlay").size(26.0).strong());
 
             ui.horizontal(|ui| {
                 ui.selectable_value(&mut self.tab, 0, RichText::new("Head unit").size(15.0));
@@ -346,6 +405,14 @@ impl eframe::App for App {
                         ui.spinner();
                         ui.label("Looking for the head unit...");
                     }
+                    (None, true, _) if bad_code => {
+                        dot(ui, RED);
+                        ui.label("The customer's car link refused the code: type the 6 digits its window shows now.");
+                    }
+                    (None, true, _) if remote.is_some() => {
+                        dot(ui, Color32::GRAY);
+                        ui.label("No answer from the customer's car link: its window open, VPN on at both ends, ENET cable in, ignition on?");
+                    }
                     (None, true, _) => {
                         dot(ui, Color32::GRAY);
                         ui.label("No head unit yet: ENET cable in, ignition on, wait until iDrive has started.");
@@ -364,6 +431,24 @@ impl eframe::App for App {
                 ui.add_enabled(!running, egui::Checkbox::new(&mut self.remember, "Remember on this laptop"));
                 ui.end_row();
             });
+            let remote_open = self.shot.as_ref().is_some_and(|s| s.1);
+            egui::CollapsingHeader::new("Remote install (the car is somewhere else)").default_open(remote_open).show(ui, |ui| {
+                for t in [
+                    "1. The customer: laptop with the ENET cable in the car and any VPN app on; your PC on the same VPN.",
+                    "2. The customer runs car-link.exe (from this folder, send them only that file) and reads you its code and VPN address.",
+                    "3. Type them here. The status above turns green, then Check and Install work as usual. Leave both empty for a car on your own cable.",
+                ] {
+                    ui.label(t);
+                }
+                egui::Grid::new("remote").num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| {
+                    ui.label("Customer's address");
+                    ui.add_enabled(!running, egui::TextEdit::singleline(&mut self.remote_addr).hint_text("VPN address, e.g. 100.101.102.103").desired_width(260.0));
+                    ui.end_row();
+                    ui.label("Car link code");
+                    ui.add_enabled(!running, egui::TextEdit::singleline(&mut self.remote_code).hint_text("6 digits").desired_width(120.0));
+                    ui.end_row();
+                });
+            });
             ui.collapsing("Before you start (read it to the customer on a remote install)", |ui| {
                 for t in [
                     "1. Windows laptop on its charger, ENET cable from the laptop to the car's OBD port.",
@@ -372,15 +457,13 @@ impl eframe::App for App {
                     "4. Coding: REMOTE_HMI and TERMINAL_UI on in HU_NBT (E-Sys).",
                     "5. Click Check first, then Install CarPlay. Keep the ignition on 2 minutes after the restart.",
                     "6. Stick out, iPhone in (unlocked), tap Trust. First connection up to 3 minutes.",
+                    "Remote: any remote-desktop app the customer already has (or likes) works - they share the code, you connect.",
                 ] {
                     ui.label(t);
                 }
                 ui.horizontal(|ui| {
-                    if ui.button("Remote help: get AnyDesk").clicked() {
-                        let _ = Command::new("explorer").arg("https://anydesk.com/download").spawn();
-                    }
                     if ui.button("Open history").clicked() {
-                        let _ = Command::new("notepad").arg(self.exe_dir.join("nbt-aa-history.txt")).spawn();
+                        let _ = crate::system_cmd(r"System32\notepad.exe").arg(self.exe_dir.join("nbt-aa-history.txt")).spawn();
                     }
                 });
                 ui.label(RichText::new("The laptop does not sleep or lock while a job runs. Every job is saved in nbt-aa-history.txt.").small());
@@ -488,7 +571,8 @@ pub fn run(exe_dir: PathBuf) {
         return; // the window is already open
     }
     let s = Arc::new(Mutex::new(Shared::default()));
-    let app = App { password: Some(saved_password(&exe_dir)).filter(|p| !p.is_empty()).unwrap_or_else(|| crate::DEFAULT_PASSWORD.to_string()), remember: true, exe_dir, confirm: None, close_warned: false, s: s.clone(), auto: None, tab: 0, wifi: String::new(), wifi_pw: String::new(), logo: None };
+    let app = App { password: Some(saved_password(&exe_dir)).filter(|p| !p.is_empty()).unwrap_or_else(|| crate::DEFAULT_PASSWORD.to_string()), remember: true, exe_dir, confirm: None, close_warned: false, s: s.clone(), auto: None, tab: 0, wifi: String::new(), wifi_pw: String::new(), remote_addr: String::new(), remote_code: String::new(),
+        shot: crate::test_hook("NBT_GUI_SHOT").map(|p| (PathBuf::from(p), crate::test_hook("NBT_GUI_SHOT_REMOTE").is_some(), std::time::Instant::now())), shot_sent: false };
     let mut app = app;
     app.auto = match crate::test_hook("NBT_GUI_TEST").as_deref() {
         Some("install") => Some("install"),
@@ -504,7 +588,10 @@ pub fn run(exe_dir: PathBuf) {
         viewport: egui::ViewportBuilder::default().with_inner_size([620.0, 780.0]).with_min_inner_size([480.0, 520.0]).with_title(TITLE).with_icon(icon()).with_active(!test),
         ..Default::default()
     };
-    let _ = eframe::run_native(
+    let shot = app.shot.as_ref().map(|s| s.0.with_extension("err"));
+    let test = test || shot.is_some();
+    let options = eframe::NativeOptions { viewport: options.viewport.with_active(!test), ..options };
+    let r = eframe::run_native(
         TITLE,
         options,
         Box::new(move |cc| {
@@ -512,10 +599,43 @@ pub fn run(exe_dir: PathBuf) {
             Ok(Box::new(app))
         }),
     );
+    if let (Err(e), Some(f)) = (r, shot) {
+        let _ = std::fs::write(f, e.to_string()); // tests: why no picture came
+    }
+}
+
+/// a 32-bit top-down BMP (tests only: the README pictures, made into PNG afterwards)
+fn save_bmp(path: &std::path::Path, img: &egui::ColorImage) -> std::io::Result<()> {
+    let [w, h] = img.resolution();
+    let data = (w * h * 4) as u32;
+    let mut b = Vec::with_capacity(54 + data as usize);
+    b.extend(b"BM");
+    b.extend((54 + data).to_le_bytes());
+    b.extend([0u8; 4]);
+    b.extend(54u32.to_le_bytes());
+    b.extend(40u32.to_le_bytes());
+    b.extend((w as i32).to_le_bytes());
+    b.extend((-(h as i32)).to_le_bytes());
+    b.extend(1u16.to_le_bytes());
+    b.extend(32u16.to_le_bytes());
+    b.extend(0u32.to_le_bytes());
+    b.extend(data.to_le_bytes());
+    b.extend([0u8; 16]);
+    for p in img.pixels() {
+        b.extend([p.b(), p.g(), p.r(), 255]);
+    }
+    std::fs::write(path, b)
 }
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn remote_address_and_code() {
+        assert_eq!(super::remote_target(" 100.64.1.2 ", "482913"), Some(("100.64.1.2".into(), 2222, "482913".into())));
+        assert_eq!(super::remote_target("100.64.1.2:2290", "1"), Some(("100.64.1.2".into(), 2290, "1".into())));
+        assert_eq!(super::remote_target("100.64.1.2", " "), None); // both needed, else the car on this laptop's cable
+        assert_eq!(super::remote_target("100.64.1.2:x", "1"), None);
+    }
     #[test]
     fn progress_counts_files() {
         assert_eq!(super::progress("nothing"), None);

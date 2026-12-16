@@ -1,14 +1,14 @@
 [package]
 name = "max-screen-nbt"
-version = "1.0.2"
+version = "1.0.3"
 edition = "2021"
-description = "MAX Screen for NBT by E-Sys MAX - works with Apple CarPlay: a free installer for the nbt-android-auto package"
+description = "NBT CarPlay: a free CarPlay / Android Auto installer for BMW NBT (iDrive 4) head units"
 license = "GPL-3.0-only"
 build = "build.rs"
 publish = false
 
 [[bin]]
-name = "MAX-Screen-for-NBT"
+name = "NBT-CarPlay"
 path = "src/main.rs"
 
 [dependencies]

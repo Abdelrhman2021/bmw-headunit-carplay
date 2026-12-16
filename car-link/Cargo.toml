@@ -1,0 +1,19 @@
+[package]
+name = "car-link"
+version = "1.0.3"
+edition = "2021"
+description = "car-link: the customer's side of a NBT CarPlay remote install (relays the installer to the head unit)"
+license = "GPL-3.0-only"
+publish = false
+
+[dependencies]
+
+[profile.release]
+opt-level = "z"
+lto = true
+strip = true
+
+# release with the tests' settings (CARLINK_TARGET / CARLINK_PORT / CARLINK_CODE) switched on; never shipped
+[profile.testhooks]
+inherits = "release"
+debug-assertions = true
