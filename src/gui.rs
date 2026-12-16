@@ -1,0 +1,533 @@
+// MAX Screen for NBT by E-Sys MAX - the click window: double-click the exe without arguments. Each button runs this same exe as the command line
+// tool (hidden, --yes) and shows its output, so the window and PowerShell do exactly the same thing.
+use eframe::egui::{self, Color32, RichText};
+use std::io::{BufRead, BufReader};
+use std::path::PathBuf;
+use std::process::{Command, Stdio};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+const GREEN: Color32 = Color32::from_rgb(70, 190, 110);
+const RED: Color32 = Color32::from_rgb(230, 80, 80);
+const BLUE: Color32 = Color32::from_rgb(28, 105, 212);
+
+const TITLE: &str = "MAX Screen for NBT by E-Sys MAX - works with Apple CarPlay";
+const ESYSMAX: &str = "https://esysmax.com";
+const UPSTREAM: &str = "https://github.com/JayJay3071/nbt-android-auto";
+const BASED_ON: &str = "Based on nbt-android-auto by JayJay3071, Valentin Radu, nanaisu";
+/// The upstream notices, shown in full and unmodified on the About tab (the permission's condition 3).
+const REQUIRED_NOTICES: &str = "Required Notice: Copyright (c) 2026 the NBT Android Auto contributors\n\n\
+Required Notice: Copyright (c) 2026 Valentin Radu <valentin.radu@valinet.ro>\n\n\
+Required Notice: Copyright (c) 2026 JayJay3071 and the NBT Android Auto contributors\n\n\
+Required Notice: Copyright (c) 2026 nanaisu - NBT-AAD (https://github.com/Sq00ky/Supra-iDrive6-Android-Auto)";
+const PERMISSION: &str = include_str!("../notices/PERMISSION-valinet-binary-releases.txt");
+
+/// The window icon: E-Sys MAX's, 64 x 64 RGBA (made from the .ico by build.rs's helper, see icon/README).
+fn icon() -> egui::IconData {
+    egui::IconData { rgba: include_bytes!("../icon/icon-64.rgba").to_vec(), width: 64, height: 64 }
+}
+
+/// A link that opens in the browser (the way the AnyDesk button does); shows the address on hover.
+fn link(ui: &mut egui::Ui, text: &str, url: &str) {
+    if ui.link(text).on_hover_text(url).clicked() {
+        let _ = Command::new("explorer").arg(url).spawn();
+    }
+}
+
+/// About: who made what, the licences, and the upstream notices and permission in full.
+fn about(ui: &mut egui::Ui) {
+    egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+        ui.label(RichText::new(format!("MAX Screen for NBT {} - works with Apple CarPlay", env!("CARGO_PKG_VERSION"))).strong().size(16.0));
+        ui.horizontal(|ui| {
+            ui.label("Free installer by E-Sys MAX:");
+            link(ui, "esysmax.com", ESYSMAX);
+        });
+        ui.label(BASED_ON);
+        ui.horizontal(|ui| {
+            ui.label("Source of the CarPlay package (GPL-3.0-only parts):");
+        });
+        link(ui, UPSTREAM, UPSTREAM);
+        ui.add_space(6.0);
+        ui.label("This installer is free software under the GNU General Public License version 3 (GPL-3.0-only); its source \
+            comes with it. It does not include the CarPlay package: it downloads the project's official release and checks \
+            its sha256, and installs it exactly as released, under the package's own licences (PolyForm Noncommercial \
+            License 1.0.0, with GPL-3.0-only parts). Free for everyone; no licence or E-Sys MAX needed.");
+        ui.add_space(8.0);
+        ui.label(RichText::new("Notices").strong());
+        ui.add(egui::Label::new(RichText::new(REQUIRED_NOTICES).monospace().size(12.0)).wrap());
+        ui.add_space(8.0);
+        ui.label(RichText::new("Additional Permission for Binary Releases (full text)").strong());
+        ui.add(egui::Label::new(RichText::new(PERMISSION).monospace().size(12.0)).wrap());
+    });
+}
+
+#[derive(Default)]
+struct Shared {
+    log: String,
+    action: &'static str,
+    running: bool,
+    code: Option<i32>,
+    car: Option<(String, u16)>, // head unit seen on the cable
+    searched: bool,             // at least one search finished
+}
+
+struct App {
+    exe_dir: PathBuf,
+    password: String,
+    remember: bool,
+    confirm: Option<&'static str>, // uninstall / reboot wait for a second click
+    close_warned: bool,
+    auto: Option<&'static str>, // NBT_GUI_TEST: click this button by itself, close when done (tests only)
+    tab: u8, // 0 head unit, 1 wireless (Radxa)
+    wifi: String,
+    wifi_pw: String,
+    s: Arc<Mutex<Shared>>,
+}
+
+/// the password the command line tool would use first: password.txt, else the first line of known-passwords.txt
+fn saved_password(dir: &PathBuf) -> String {
+    ["password.txt", "known-passwords.txt"]
+        .iter()
+        .flat_map(|f| std::fs::read_to_string(dir.join(f)).unwrap_or_default().lines().map(|l| l.trim().to_string()).collect::<Vec<_>>())
+        .find(|l| !l.is_empty() && !l.starts_with('#'))
+        .unwrap_or_default()
+}
+
+/// a round status light (drawn: the built-in font has no bullet glyph)
+fn dot(ui: &mut egui::Ui, c: Color32) {
+    let (r, _) = ui.allocate_exact_size(egui::vec2(14.0, 14.0), egui::Sense::hover());
+    ui.painter().circle_filled(r.center(), 6.0, c);
+}
+
+/// install progress from the tool's own lines: "Package X, N files" then one "write"/"same" line per file
+fn progress(log: &str) -> Option<f32> {
+    let total: f32 = log.lines().find_map(|l| l.strip_prefix("Package ")?.rsplit_once(", ")?.1.strip_suffix(" files")?.parse().ok())?;
+    let done = log.lines().filter(|l| l.starts_with("  write ") || l.starts_with("  same ")).count() as f32;
+    Some((done / total.max(1.0)).min(1.0))
+}
+
+/// look for the head unit every few seconds while nothing runs (a TCP hello on 22/31, nothing written)
+fn watch_car(s: Arc<Mutex<Shared>>, ctx: egui::Context) {
+    std::thread::spawn(move || loop {
+        if !s.lock().unwrap().running {
+            let mut hosts = vec![crate::DEFAULT_HOST.to_string()];
+            hosts.extend(crate::neighbours().into_iter().filter(|h| h != crate::DEFAULT_HOST));
+            let found = hosts.iter().find_map(|h| [22u16, 31].into_iter().find(|&p| crate::ssh_answers(h, p)).map(|p| (h.clone(), p)));
+            let mut g = s.lock().unwrap();
+            if !g.running {
+                g.car = found;
+                g.searched = true;
+            }
+            drop(g);
+            ctx.request_repaint();
+        }
+        let found = s.lock().unwrap().car.is_some();
+        std::thread::sleep(Duration::from_secs(if found { 10 } else { 3 }));
+    });
+}
+
+impl App {
+    fn start(&mut self, action: &'static str, ctx: &egui::Context) {
+        self.confirm = None;
+        if self.remember && !self.password.is_empty() {
+            let _ = std::fs::write(self.exe_dir.join("password.txt"), format!("{}\n", self.password));
+        }
+        let car = {
+            let mut g = self.s.lock().unwrap();
+            if g.running {
+                return; // one job at a time
+            }
+            g.log.clear();
+            g.action = action;
+            g.running = true;
+            g.code = None;
+            g.car.clone()
+        };
+        let mut cmd = Command::new(std::env::current_exe().unwrap_or_else(|_| self.exe_dir.join("MAX-Screen-for-NBT.exe")));
+        cmd.arg(action).arg("--yes");
+        let radxa = action.starts_with("radxa");
+        if let (Some((h, p)), false) = (car, radxa) {
+            cmd.args(["--host", &h, "--port", &p.to_string()]); // already found: no second search
+        }
+        if radxa {
+            // a Radxa at a fixed address (tests, or a board the search cannot see)
+            if let Ok(h) = std::env::var("NBT_RADXA_HOST") {
+                cmd.args(["--host", &h, "--port", &std::env::var("NBT_RADXA_PORT").unwrap_or_else(|_| "22".into())]);
+            }
+        }
+        if action == "radxa-sd" {
+            cmd.args(["--wifi", self.wifi.trim()]).env("NBT_WIFI_PASSWORD", &self.wifi_pw);
+        }
+        cmd.current_dir(&self.exe_dir).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+        if !self.password.is_empty() && !radxa {
+            cmd.env("NBT_PASSWORD", &self.password);
+        }
+        let history = self.exe_dir.join("nbt-aa-history.txt");
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            cmd.creation_flags(CREATE_NO_WINDOW);
+        }
+        let s = self.s.clone();
+        let ctx = ctx.clone();
+        std::thread::spawn(move || {
+            let mut child = match cmd.spawn() {
+                Ok(c) => c,
+                Err(e) => {
+                    let mut g = s.lock().unwrap();
+                    g.log.push_str(&format!("ERROR: could not start ({e})\n"));
+                    g.running = false;
+                    g.code = Some(1);
+                    return;
+                }
+            };
+            let pump = |r: Box<dyn std::io::Read + Send>| {
+                let (s, ctx) = (s.clone(), ctx.clone());
+                std::thread::spawn(move || {
+                    for line in BufReader::new(r).lines().map_while(Result::ok) {
+                        s.lock().unwrap().log.push_str(&(line + "\n"));
+                        ctx.request_repaint();
+                    }
+                })
+            };
+            let a = pump(Box::new(child.stdout.take().unwrap()));
+            let b = pump(Box::new(child.stderr.take().unwrap()));
+            let code = child.wait().ok().and_then(|st| st.code()).unwrap_or(1);
+            let _ = (a.join(), b.join());
+            let mut g = s.lock().unwrap();
+            g.running = false;
+            g.code = Some(code);
+            // every job kept on the laptop: a remote helper who lost the connection reads what happened
+            let entry = format!("\n===== {} UTC  {}  exit {code}\n{}", utc_now(), g.action, g.log);
+            // the history stays small: past 1 MB only the newest half is kept
+            if std::fs::metadata(&history).map(|m| m.len() > 1 << 20).unwrap_or(false) {
+                if let Ok(old) = std::fs::read(&history) {
+                    let _ = std::fs::write(&history, &old[old.len() - (512 << 10)..]);
+                }
+            }
+            if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&history) {
+                use std::io::Write;
+                let _ = f.write_all(entry.as_bytes());
+            }
+            ctx.request_repaint();
+        });
+    }
+
+    fn radxa_ui(&mut self, ui: &mut egui::Ui, running: bool, ctx: &egui::Context) {
+        ui.label("Wireless CarPlay: a Radxa ZERO 3W on the NBT USB port (cable into its OTG port). Once set up, the iPhone pairs by Bluetooth and CarPlay comes over Wi-Fi.");
+        let step = |ui: &mut egui::Ui, n: &str, text: &str| {
+            ui.horizontal(|ui| {
+                ui.label(RichText::new(n).strong().color(BLUE).size(16.0));
+                ui.label(text);
+            });
+        };
+        ui.add_enabled_ui(!running, |ui| {
+            egui::Frame::group(ui.style()).inner_margin(10.0).show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                step(ui, "1", "Flash Radxa OS onto the SD card (balenaEtcher / Rufus), take it out and put it back in.");
+                step(ui, "2", "Your home Wi-Fi (or phone hotspot), for the one-time setup:");
+                egui::Grid::new("wifi").num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| {
+                    ui.label("Wi-Fi name");
+                    ui.add(egui::TextEdit::singleline(&mut self.wifi).desired_width(240.0));
+                    ui.end_row();
+                    ui.label("Wi-Fi password");
+                    ui.add(egui::TextEdit::singleline(&mut self.wifi_pw).password(true).desired_width(240.0));
+                    ui.end_row();
+                });
+                if ui.add(egui::Button::new("Prepare SD card").min_size(egui::vec2(180.0, 34.0))).clicked() {
+                    self.start("radxa-sd", ctx);
+                }
+                step(ui, "3", "SD into the Radxa, power it (laptop USB or charger), wait 3 minutes, then:");
+                let b = egui::Button::new(RichText::new("Set up Radxa").size(17.0).strong().color(Color32::WHITE)).fill(BLUE).min_size(egui::vec2(ui.available_width(), 42.0));
+                if ui.add(b).clicked() {
+                    self.start("radxa-setup", ctx);
+                }
+                step(ui, "4", "It restarts as the car Wi-Fi. Plug it into the NBT, pair the iPhone with BMW-CarPlay once.");
+                if ui.add(egui::Button::new("Check Radxa").min_size(egui::vec2(180.0, 34.0))).clicked() {
+                    self.start("radxa-check", ctx);
+                }
+                ui.label(RichText::new("Check works on the home Wi-Fi before step 4, or with the Radxa's OTG port on this laptop's USB after it.").small());
+            });
+        });
+    }
+
+    fn button(&mut self, ui: &mut egui::Ui, action: &'static str, label: &str, confirm: bool, ctx: &egui::Context) {
+        let armed = self.confirm == Some(action);
+        let text = if armed { format!("Sure? Click again") } else { label.to_string() };
+        let mut b = egui::Button::new(text).min_size(egui::vec2(132.0, 34.0));
+        if armed {
+            b = b.fill(RED.gamma_multiply(0.35));
+        }
+        if ui.add(b).clicked() {
+            if confirm && !armed {
+                self.confirm = Some(action);
+            } else {
+                self.start(action, ctx);
+            }
+        }
+    }
+}
+
+impl eframe::App for App {
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        let ctx = ui.ctx().clone();
+        let (running, code, log, action, car, searched) = {
+            let g = self.s.lock().unwrap();
+            (g.running, g.code, g.log.clone(), g.action, g.car.clone(), g.searched)
+        };
+        // never close in the middle of a job: the head unit would be left half written
+        if ctx.input(|i| i.viewport().close_requested()) && running {
+            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            self.close_warned = true;
+        }
+        if !running {
+            self.close_warned = false;
+        }
+        if let Some(a) = self.auto {
+            let ready = if a.starts_with("radxa") { searched } else { car.is_some() };
+            if ready && code.is_none() && !running {
+                self.start(a, &ctx);
+            } else if code.is_some() && !running {
+                self.auto = None;
+                let c = ctx.clone();
+                std::thread::spawn(move || {
+                    std::thread::sleep(Duration::from_secs(4));
+                    c.send_viewport_cmd(egui::ViewportCommand::Close);
+                    c.request_repaint();
+                });
+            }
+        }
+        egui::CentralPanel::default().show(ui, |ui| {
+            ui.spacing_mut().item_spacing.y = 8.0;
+            ui.horizontal(|ui| {
+                ui.heading(RichText::new("MAX Screen for NBT").size(26.0).strong());
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    link(ui, "by E-Sys MAX", ESYSMAX);
+                });
+            });
+
+            ui.horizontal(|ui| {
+                ui.selectable_value(&mut self.tab, 0, RichText::new("Head unit").size(15.0));
+                ui.selectable_value(&mut self.tab, 1, RichText::new("Wireless (Radxa)").size(15.0));
+                ui.selectable_value(&mut self.tab, 2, RichText::new("About").size(15.0));
+            });
+            if self.tab == 2 {
+                about(ui);
+                return;
+            }
+            if self.tab == 1 {
+                self.radxa_ui(ui, running, &ctx);
+            } else {
+            // car status
+            egui::Frame::group(ui.style()).inner_margin(10.0).show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.horizontal(|ui| match (&car, searched, running) {
+                    (Some((h, p)), _, _) => {
+                        dot(ui, GREEN);
+                        ui.label(RichText::new(format!("Head unit connected  ({h}, port {p})")).strong());
+                    }
+                    (None, _, true) => {
+                        ui.spinner();
+                        ui.label("Working with the head unit...");
+                    }
+                    (None, false, _) => {
+                        ui.spinner();
+                        ui.label("Looking for the head unit...");
+                    }
+                    (None, true, _) => {
+                        dot(ui, Color32::GRAY);
+                        ui.label("No head unit yet: ENET cable in, ignition on, wait until iDrive has started.");
+                    }
+                });
+            });
+
+            egui::Grid::new("login").num_columns(2).spacing([12.0, 8.0]).show(ui, |ui| {
+                ui.label("User");
+                ui.label(RichText::new("root").strong());
+                ui.end_row();
+                ui.label("Root password");
+                ui.add_enabled(!running, egui::TextEdit::singleline(&mut self.password).password(true).hint_text("from your SSH unlock").desired_width(260.0));
+                ui.end_row();
+                ui.label("");
+                ui.add_enabled(!running, egui::Checkbox::new(&mut self.remember, "Remember on this laptop"));
+                ui.end_row();
+            });
+            ui.collapsing("Before you start (read it to the customer on a remote install)", |ui| {
+                for t in [
+                    "1. Windows laptop on its charger, ENET cable from the laptop to the car's OBD port.",
+                    "2. Car battery good (or a charger on it), ignition ON, iDrive fully started.",
+                    "3. HU Tool USB stick in the NBT's USB port (armrest) - it stays in until the install is done.",
+                    "4. Coding: REMOTE_HMI and TERMINAL_UI on in HU_NBT (E-Sys).",
+                    "5. Click Check first, then Install CarPlay. Keep the ignition on 2 minutes after the restart.",
+                    "6. Stick out, iPhone in (unlocked), tap Trust. First connection up to 3 minutes.",
+                ] {
+                    ui.label(t);
+                }
+                ui.horizontal(|ui| {
+                    if ui.button("Remote help: get AnyDesk").clicked() {
+                        let _ = Command::new("explorer").arg("https://anydesk.com/download").spawn();
+                    }
+                    if ui.button("Open history").clicked() {
+                        let _ = Command::new("notepad").arg(self.exe_dir.join("nbt-aa-history.txt")).spawn();
+                    }
+                });
+                ui.label(RichText::new("The laptop does not sleep or lock while a job runs. Every job is saved in nbt-aa-history.txt.").small());
+            });
+
+            ui.add_enabled_ui(!running, |ui| {
+                let install = egui::Button::new(RichText::new("Install CarPlay").size(19.0).strong().color(Color32::WHITE))
+                    .fill(BLUE)
+                    .min_size(egui::vec2(ui.available_width(), 48.0));
+                if ui.add(install).clicked() {
+                    self.start("install", &ctx);
+                }
+                ui.horizontal_wrapped(|ui| {
+                    self.button(ui, "check", "Check", false, &ctx);
+                    self.button(ui, "logs", "Save logs", false, &ctx);
+                    self.button(ui, "reboot", "Reboot head unit", true, &ctx);
+                    self.button(ui, "uninstall", "Uninstall", true, &ctx);
+                });
+            });
+            ui.label(RichText::new(BASED_ON).small());
+
+            }
+            // result
+            if running {
+                if action == "install" {
+                    if let Some(p) = progress(&log) {
+                        ui.add(egui::ProgressBar::new(p).show_percentage());
+                    }
+                }
+                let last = log.lines().rev().map(str::trim).find(|l| !l.is_empty()).unwrap_or("Starting...");
+                let file = |l: &str| l.split_whitespace().next().unwrap_or("").to_string();
+                let now = match last.split_once(' ') {
+                    Some(("write", rest)) => format!("Copying {}", file(rest)),
+                    Some(("same", rest)) => format!("Already there: {}", file(rest)),
+                    Some(("copy", rest)) => format!("Copying {}", file(rest)),
+                    _ => last.to_string(),
+                };
+                ui.horizontal(|ui| {
+                    ui.spinner();
+                    ui.label(now.as_str());
+                });
+                if self.close_warned {
+                    ui.colored_label(RED, "Please wait: closing now would leave the head unit half done.");
+                }
+            } else if let Some(c) = code {
+                let (color, text) = if c == 0 {
+                    let t = match action {
+                        "install" => "Done. The head unit is restarting: keep the ignition on 2 minutes.",
+                        "uninstall" => "Removed. The head unit is restarting.",
+                        "reboot" => "The head unit is restarting.",
+                        "logs" => "Logs saved next to this program (nbt-logs-....zip).",
+                        "radxa-sd" => "SD card ready. Put it into the Radxa and power it; Set up Radxa after 3 minutes.",
+                        "radxa-setup" => "Radxa set up: it restarts by itself as the car Wi-Fi. Then plug it into the NBT.",
+                        "radxa-check" => "Radxa checked - see the details below.",
+                        _ => "Done.",
+                    };
+                    // a check says its own verdict: "All good ..." or the first thing to do
+                    let lines: Vec<&str> = log.lines().map(str::trim).collect();
+                    let verdict = lines.iter().position(|l| l.starts_with("All good")).map(|i| lines[i].to_string()).or_else(|| {
+                        lines.iter().position(|l| *l == "To do:").and_then(|i| lines.get(i + 1)).map(|l| format!("To do: {}", l.trim_start_matches("- ")))
+                    });
+                    match (action, verdict) {
+                        ("check" | "radxa-check", Some(v)) if v.starts_with("To do") => (Color32::from_rgb(230, 170, 60), v),
+                        ("check" | "radxa-check", Some(v)) => (GREEN, v),
+                        _ => (GREEN, t.to_string()),
+                    }
+                } else {
+                    let e = log.lines().rev().find_map(|l| l.trim().strip_prefix("ERROR: ")).unwrap_or("Something went wrong - see the details below.");
+                    (RED, e.to_string())
+                };
+                egui::Frame::group(ui.style()).stroke(egui::Stroke::new(1.0, color)).inner_margin(10.0).show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.label(RichText::new(text).color(color).strong());
+                });
+            }
+
+            egui::CollapsingHeader::new("Details").default_open(true).show(ui, |ui| {
+                egui::ScrollArea::vertical().stick_to_bottom(true).auto_shrink([false, false]).show(ui, |ui| {
+                    ui.add(egui::Label::new(RichText::new(if log.is_empty() { "Nothing yet." } else { log.as_str() }).monospace().size(12.0)).wrap());
+                });
+            });
+        });
+    }
+}
+
+#[cfg(windows)]
+#[link(name = "kernel32")]
+extern "system" {
+    fn CreateMutexW(attr: *const u8, owner: i32, name: *const u16) -> *mut u8;
+    fn GetLastError() -> u32;
+}
+
+/// one window at a time: two installs at once would write the same files
+fn first_instance() -> bool {
+    #[cfg(windows)]
+    unsafe {
+        let name: Vec<u16> = "Local\\nbt-aa-carplay-window".encode_utf16().chain([0]).collect();
+        let h = CreateMutexW(std::ptr::null(), 0, name.as_ptr());
+        return !(h.is_null() || GetLastError() == 183); // ERROR_ALREADY_EXISTS; the handle lives until exit
+    }
+    #[allow(unreachable_code)]
+    true
+}
+
+pub fn run(exe_dir: PathBuf) {
+    if !first_instance() {
+        return; // the window is already open
+    }
+    let s = Arc::new(Mutex::new(Shared::default()));
+    let app = App { password: Some(saved_password(&exe_dir)).filter(|p| !p.is_empty()).unwrap_or_else(|| crate::DEFAULT_PASSWORD.to_string()), remember: true, exe_dir, confirm: None, close_warned: false, s: s.clone(), auto: None, tab: 0, wifi: String::new(), wifi_pw: String::new() };
+    let mut app = app;
+    app.auto = match std::env::var("NBT_GUI_TEST").as_deref() {
+        Ok("install") => Some("install"),
+        Ok("check") => Some("check"),
+        Ok("radxa-check") => Some("radxa-check"),
+        _ => None,
+    };
+    let test = app.auto.is_some();
+    if app.auto == Some("radxa-check") {
+        app.tab = 1;
+    }
+    let options = eframe::NativeOptions {
+        viewport: egui::ViewportBuilder::default().with_inner_size([620.0, 780.0]).with_min_inner_size([480.0, 520.0]).with_title(TITLE).with_icon(icon()).with_active(!test),
+        ..Default::default()
+    };
+    let _ = eframe::run_native(
+        TITLE,
+        options,
+        Box::new(move |cc| {
+            watch_car(s, cc.egui_ctx.clone());
+            Ok(Box::new(app))
+        }),
+    );
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn progress_counts_files() {
+        assert_eq!(super::progress("nothing"), None);
+        let log = "Package v1, 4 files\n  write a 1 bytes\n  same  b 2 bytes\n";
+        assert_eq!(super::progress(log), Some(0.5));
+        assert_eq!(super::progress("Package v1, 1 files\n  write a\n  write b\n"), Some(1.0));
+    }
+}
+
+/// "2026-12-15 18:04:05" without a date crate (days -> civil date, Howard Hinnant's algorithm)
+fn utc_now() -> String {
+    let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+    let (days, rem) = ((t / 86_400) as i64, t % 86_400);
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = yoe + era * 400 + i64::from(m <= 2);
+    format!("{y:04}-{m:02}-{d:02} {:02}:{:02}:{:02}", rem / 3600, rem / 60 % 60, rem % 60)
+}

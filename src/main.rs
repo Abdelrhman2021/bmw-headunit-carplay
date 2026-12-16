@@ -1,0 +1,1425 @@
+//! MAX Screen for NBT by E-Sys MAX (works with Apple CarPlay): a free one-click installer for the nbt-android-auto CarPlay / Android Auto
+//! package (https://github.com/JayJay3071/nbt-android-auto) - a Rust rewrite of that package's Python installer, plus
+//! check, auto-resume and a gateway reboot. GPL-3.0-only (see LICENSE and NOTICE.md). The CarPlay package itself is
+//! never part of this program: it is the project's official release zip, downloaded and checked against its sha256,
+//! and installed byte for byte as it came, under its own licences.
+//! Same files, same A/B slots, same safety order as the original; faster: one SSH call per file (write + cksum
+//! together, no full read-back), batched chmod/mv/mkdir, one preflight call, unchanged files never re-sent.
+//!
+//! Double-click: asks the root password, installs into the free slot (resumes by itself if the link drops), offers a
+//! reboot. CLI: MAX-Screen-for-NBT [install|check|logs|reboot|uninstall|radxa-sd|radxa-setup|radxa-check] [--host IP] [--port 22] [--user root] [--password PW]
+//!      [--slot a|b] [--force] [--payload DIR] [--gateway IP]
+#![windows_subsystem = "windows"]
+mod gui;
+mod radxa;
+
+use sha2::{Digest, Sha256};
+use russh::{cipher, client, kex, mac, ChannelMsg, Preferred};
+use std::borrow::Cow;
+use std::sync::Arc;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::io::{Read, Write};
+use std::net::{IpAddr, SocketAddr, TcpStream, ToSocketAddrs, UdpSocket};
+use std::path::PathBuf;
+use std::time::{Duration, Instant};
+
+const DEFAULT_HOST: &str = "169.254.199.99";
+const RT_DIR: &str = "/var/opt/hmi/data/rw/NbtAndroidAutoRT";
+const PLUGIN_DIR: &str = "/var/opt/hmi/data/rw/Plugins/NbtAndroidAuto";
+const SLOT_INFO: &str = "/fs/ram3/nbt-aa-slot-info";
+const SLOT_LINK: &str = "/fs/ram3/nbt-aa-slot";
+const NATIVE_DIR: &str = "/fs/ram3/nbt-aa-native";
+pub const DEFAULT_PASSWORD: &str = "ts&SK412";
+const SLOT_MARK: &str = "unproven";
+const SLOT_PROVEN: &str = "proven";
+const TRIES: u32 = 3;
+
+type R<T> = Result<T, String>;
+
+/// errors of the link itself (cable, ignition, a restart of the unit): worth reconnecting and resuming
+const LINK: &str = "Link lost";
+
+// ---------------------------------------------------------------------------------------------------------------
+// safety: every path that goes into a command is checked here, so no command can touch anything outside our folders
+
+fn safe_name(n: &str) -> bool {
+    !n.is_empty() && n != "." && n != ".." && n.bytes().all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
+}
+
+fn safe_path(p: &str) -> bool {
+    let inside = [RT_DIR, PLUGIN_DIR, SLOT_LINK].iter().any(|d| p == *d || p.starts_with(&format!("{d}/")));
+    inside && p[1..].split('/').all(safe_name)
+}
+
+/// read-only paths (logs, status) may also be the project's own RAM files
+fn safe_read_path(p: &str) -> bool {
+    safe_path(p)
+        || [NATIVE_DIR, SLOT_INFO, "/fs/ram3/nbt-aa-plugin.log", "/fs/ram3/nbt-aa-boot.log", "/fs/ram3/nbt-aa-state",
+            "/fs/ram3/nbt-cluster.log", "/fs/ram3/nbt-reboot.log"]
+            .iter()
+            .any(|d| p == *d || p.starts_with(&format!("{d}/")) && p[1..].split('/').all(safe_name))
+}
+
+fn q(p: &str) -> R<String> {
+    if safe_path(p) {
+        Ok(format!("'{p}'"))
+    } else {
+        Err(format!("Refused, nothing sent (outside our folders or odd characters): {p}"))
+    }
+}
+
+fn qr(p: &str) -> R<String> {
+    if safe_read_path(p) {
+        Ok(format!("'{p}'"))
+    } else {
+        Err(format!("Refused read: {p}"))
+    }
+}
+
+/// POSIX `cksum` CRC (CRC-32/CKSUM over the data, then its length).
+fn posix_cksum(data: &[u8]) -> u32 {
+    fn feed(crc: u32, b: u8) -> u32 {
+        let mut c = crc ^ ((b as u32) << 24);
+        for _ in 0..8 {
+            c = if c & 0x8000_0000 != 0 { (c << 1) ^ 0x04C1_1DB7 } else { c << 1 };
+        }
+        c
+    }
+    let mut crc = data.iter().fold(0u32, |c, &b| feed(c, b));
+    let mut n = data.len();
+    while n > 0 {
+        crc = feed(crc, (n & 0xff) as u8);
+        n >>= 8;
+    }
+    !crc
+}
+
+/// "crc size path" lines of cksum -> {path: (crc, size)}
+fn parse_cksum(out: &[u8]) -> HashMap<String, (u32, usize)> {
+    String::from_utf8_lossy(out)
+        .lines()
+        .filter_map(|l| {
+            let mut it = l.splitn(3, char::is_whitespace);
+            let crc = it.next()?.parse().ok()?;
+            let size = it.next()?.parse().ok()?;
+            Some((it.next()?.trim().to_string(), (crc, size)))
+        })
+        .collect()
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// payload (from the upstream release zip: payload/manifest.json + files)
+
+struct Entry {
+    path: String,
+    mode: String,
+    data: Vec<u8>,
+}
+
+fn load_payload(dir: &PathBuf) -> R<(String, Vec<(String, String, Vec<u8>)>)> {
+    let text = std::fs::read_to_string(dir.join("manifest.json")).map_err(|e| {
+        format!("Payload missing: {} ({e}). Put the 'payload' folder from the release next to this exe.", dir.display())
+    })?;
+    // the manifest is the official release's (pinned sha256), and every file is chained to it by its own sha256 below:
+    // a payload folder from anywhere else is never installed
+    let want = test_hook("NBT_TEST_MANIFEST_SHA256").unwrap_or_else(|| MANIFEST_SHA256.to_string());
+    if sha256_hex(text.as_bytes()) != want {
+        return Err(format!("Refused, nothing sent: {} is not the official {PACKAGE_FILE} payload (manifest.json sha256 differs). \
+            Delete that folder; the official release is then downloaded and checked.", dir.display()));
+    }
+    let m: serde_json::Value = serde_json::from_str(&text).map_err(|e| format!("Payload damaged: manifest.json ({e})"))?;
+    if m["layout"] != "slots" {
+        return Err("The package is from before the slots: download the current release.".into());
+    }
+    let version = m["version"].as_str().unwrap_or("?").to_string();
+    if !version.bytes().all(|b| b.is_ascii_graphic()) {
+        return Err("Payload damaged: odd version text".into());
+    }
+    let mut files = Vec::new();
+    for f in m["files"].as_array().ok_or("Payload damaged: manifest has no files")? {
+        let bad = || "Payload damaged: bad manifest entry".to_string();
+        let (src, target, mode, sha) = (
+            f["source"].as_str().ok_or_else(bad)?,
+            f["target"].as_str().ok_or_else(bad)?,
+            f["mode"].as_str().ok_or_else(bad)?,
+            f["sha256"].as_str().ok_or_else(bad)?,
+        );
+        if !src.split('/').all(safe_name) || mode.is_empty() || mode.len() > 4 || !mode.bytes().all(|b| (b'0'..=b'7').contains(&b)) {
+            return Err(format!("Payload damaged: bad manifest entry {src} {mode}"));
+        }
+        if !safe_path(&target.replace("{slot}", &format!("{RT_DIR}/slot-a"))) {
+            return Err(format!("Refused, nothing sent: the payload wants to write outside its folders ({target})"));
+        }
+        let data = std::fs::read(dir.join(src)).map_err(|e| format!("Payload missing: {src} ({e})"))?;
+        let got: String = Sha256::digest(&data).iter().map(|b| format!("{b:02x}")).collect();
+        if got != sha.to_ascii_lowercase() {
+            return Err(format!("Payload damaged: {src} (download the release again)"));
+        }
+        files.push((target.to_string(), mode.to_string(), data));
+    }
+    if files.is_empty() {
+        return Err("Payload damaged: no files".into());
+    }
+    // byte for byte as the release has it: its About page and notices are never changed
+    Ok((version, files))
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// SSH (exec channels only: the NBT's sshd has no reliable SFTP)
+
+struct Client;
+
+impl client::Handler for Client {
+    type Error = russh::Error;
+    // lay users cannot verify host keys; the link is a direct cable to the car
+    async fn check_server_key(&mut self, _key: &russh::keys::PublicKeyOrCertificate) -> Result<bool, Self::Error> {
+        Ok(true)
+    }
+}
+
+/// SSH settings, tried in turn until the head unit accepts one (other units may differ):
+///   0  modern + old fixed groups, no group exchange (car 2026-12-15, port 31: the NBT answered group exchange with a
+///      1024-bit group, which russh refuses: "Key exchange init failed")
+///   1  only what old OpenSSH / dropbear speak (SHA-1 groups, ssh-rsa / ssh-dss, CBC / 3DES, hmac-sha1)
+///   2  russh's defaults (group exchange included) for a unit that offers nothing else
+const SSH_PROFILES: usize = 3;
+static SSH_OK: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+fn ssh_config(profile: usize) -> client::Config {
+    let d = Preferred::default();
+    fn plus<T: Clone + PartialEq>(base: &[T], old: &[T]) -> Vec<T> {
+        let mut v = base.to_vec();
+        v.extend(old.iter().filter(|o| !base.contains(o)).cloned());
+        v
+    }
+    let old_kex = [kex::DH_G14_SHA1, kex::DH_G1_SHA1];
+    let old_key = [russh::keys::Algorithm::Rsa { hash: None }, russh::keys::Algorithm::Dsa];
+    let old_cipher = [cipher::AES_128_CTR, cipher::AES_192_CTR, cipher::AES_256_CTR, cipher::AES_128_CBC, cipher::AES_192_CBC, cipher::AES_256_CBC, cipher::TRIPLE_DES_CBC];
+    let old_mac = [mac::HMAC_SHA1, mac::HMAC_SHA256, mac::HMAC_SHA512];
+    let preferred = match profile {
+        0 => {
+            let modern: Vec<_> = d.kex.iter().filter(|k| **k != kex::DH_GEX_SHA256 && **k != kex::DH_GEX_SHA1).cloned().collect();
+            Preferred {
+                kex: Cow::Owned(plus(&modern, &old_kex)),
+                key: Cow::Owned(plus(&d.key, &old_key)),
+                cipher: Cow::Owned(plus(&d.cipher, &old_cipher)),
+                mac: Cow::Owned(plus(&d.mac, &old_mac)),
+                ..d
+            }
+        }
+        1 => Preferred {
+            kex: Cow::Owned(old_kex.to_vec()),
+            key: Cow::Owned(old_key.to_vec()),
+            cipher: Cow::Owned(old_cipher.to_vec()),
+            mac: Cow::Owned(old_mac.to_vec()),
+            ..d
+        },
+        _ => Preferred {
+            kex: Cow::Owned(plus(&d.kex, &old_kex)),
+            key: Cow::Owned(plus(&d.key, &old_key)),
+            cipher: Cow::Owned(plus(&d.cipher, &old_cipher)),
+            mac: Cow::Owned(plus(&d.mac, &old_mac)),
+            ..d
+        },
+    };
+    client::Config {
+        inactivity_timeout: Some(Duration::from_secs(150)),
+        keepalive_interval: Some(Duration::from_secs(15)),
+        preferred,
+        ..Default::default()
+    }
+}
+
+/// What the head unit offers (its KEXINIT, sent in clear before any encryption): kex, host key, cipher, mac.
+/// Only for the error text when no settings worked.
+fn ssh_offer(addr: &std::net::SocketAddr) -> String {
+    use std::io::{BufRead, BufReader, Read, Write};
+    let go = || -> std::io::Result<String> {
+        let mut tcp = TcpStream::connect_timeout(addr, Duration::from_secs(10))?;
+        tcp.set_read_timeout(Some(Duration::from_secs(10)))?;
+        tcp.write_all(b"SSH-2.0-nbt-aa\r\n")?;
+        let mut r = BufReader::new(tcp);
+        let mut banner = String::new();
+        for _ in 0..20 {
+            banner.clear();
+            r.read_line(&mut banner)?;
+            if banner.starts_with("SSH-") {
+                break;
+            }
+        }
+        let mut len = [0u8; 4];
+        r.read_exact(&mut len)?;
+        let n = u32::from_be_bytes(len) as usize;
+        if !(17..=65536).contains(&n) {
+            return Ok(format!("{} (no readable offer)", banner.trim()));
+        }
+        let mut pkt = vec![0u8; n];
+        r.read_exact(&mut pkt)?;
+        let mut i = 1 + 1 + 16; // padding length, message 20, cookie
+        let mut lists = Vec::new();
+        for _ in 0..4 {
+            if i + 4 > pkt.len() {
+                break;
+            }
+            let l = u32::from_be_bytes([pkt[i], pkt[i + 1], pkt[i + 2], pkt[i + 3]]) as usize;
+            i += 4;
+            lists.push(String::from_utf8_lossy(pkt.get(i..i + l).unwrap_or_default()).to_string());
+            i += l;
+        }
+        let name = ["kex", "host key", "cipher", "mac"];
+        Ok(format!("{}\n{}", banner.trim(), lists.iter().zip(name).map(|(l, n)| format!("  {n}: {l}")).collect::<Vec<_>>().join("\n")))
+    };
+    go().unwrap_or_else(|e| format!("(could not read the offer: {e})"))
+}
+
+struct Nbt {
+    rt: tokio::runtime::Runtime,
+    h: client::Handle<Client>,
+}
+
+impl Nbt {
+    fn connect(host: &str, port: u16, user: &str, password: &str) -> R<Nbt> {
+        let addr = (host, port).to_socket_addrs().map_err(|e| format!("Bad address {host}: {e}"))?.next().ok_or("bad address")?;
+        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().map_err(|e| e.to_string())?;
+        let mut last = String::new();
+        let mut handle = None;
+        let first = SSH_OK.load(std::sync::atomic::Ordering::Relaxed);
+        for profile in (first..SSH_PROFILES).chain(0..first) {
+            let tcp = TcpStream::connect_timeout(&addr, Duration::from_secs(20))
+                .map_err(|e| format!("No connection to {host}:{port} ({e}). Cable, IP address and ignition?"))?;
+            let _ = tcp.set_nodelay(true);
+            tcp.set_nonblocking(true).map_err(|e| e.to_string())?;
+            let got = rt.block_on(async {
+                let tcp = tokio::net::TcpStream::from_std(tcp).map_err(|e| e.to_string())?;
+                tokio::time::timeout(Duration::from_secs(60), client::connect_stream(Arc::new(ssh_config(profile)), tcp, Client))
+                    .await
+                    .map_err(|_| format!("{LINK} (SSH handshake timed out)"))?
+                    .map_err(|e| format!("SSH handshake failed: {e}"))
+            });
+            match got {
+                Ok(h) => {
+                    SSH_OK.store(profile, std::sync::atomic::Ordering::Relaxed);
+                    if profile > 0 && profile != first {
+                        println!("SSH settings {} of {SSH_PROFILES} accepted", profile + 1);
+                    }
+                    handle = Some(h);
+                    break;
+                }
+                Err(e) if e.starts_with("SSH handshake failed") => {
+                    if profile + 1 < SSH_PROFILES {
+                        println!("{e}: trying other SSH settings ({} of {SSH_PROFILES})", profile + 2);
+                    }
+                    last = e;
+                }
+                Err(e) => return Err(e),
+            }
+        }
+        let Some(h) = handle else {
+            return Err(format!("{last}. No SSH settings matched the head unit; send this to E-Sys MAX support (esysmax.com):\n{}", ssh_offer(&addr)));
+        };
+        let h = rt.block_on(async {
+            let mut h = h;
+            let mut ok = h.authenticate_password(user, password).await.map_err(|e| format!("{LINK} (login: {e})"))?.success();
+            if !ok {
+                // some sshd builds take the password only as "keyboard-interactive": answer each prompt with it
+                use russh::client::KeyboardInteractiveAuthResponse as K;
+                if let Ok(mut r) = h.authenticate_keyboard_interactive_start(user, None::<String>).await {
+                    for _ in 0..4 {
+                        match r {
+                            K::Success => { ok = true; break; }
+                            K::InfoRequest { ref prompts, .. } => {
+                                let answers = vec![password.to_string(); prompts.len()];
+                                match h.authenticate_keyboard_interactive_respond(answers).await { Ok(n) => r = n, Err(_) => break }
+                            }
+                            K::Failure { .. } => break,
+                        }
+                    }
+                }
+            }
+            if !ok {
+                return Err("Login failed: the NBT did not accept this root password. The app also tried the public default (ts&SK412): this unit uses its own password - the one that came with its SSH unlock (HU Tool / FeatureInstaller). Saved a wrong one? Delete password.txt next to the exe.".to_string());
+            }
+            Ok(h)
+        })?;
+        println!("SSH {user}@{host}:{port} connected");
+        Ok(Nbt { rt, h })
+    }
+
+    fn run(&self, cmd: &str, stdin: &[u8], check: bool) -> R<(i32, Vec<u8>)> {
+        self.run_t(cmd, stdin, check, 180)
+    }
+    fn run_t(&self, cmd: &str, stdin: &[u8], check: bool, secs: u64) -> R<(i32, Vec<u8>)> {
+        let (code, out, err) = self.rt.block_on(async {
+            tokio::time::timeout(Duration::from_secs(secs), async {
+                let link = |what: &str, e: russh::Error| format!("{LINK} ({what}: {e})");
+                let mut ch = self.h.channel_open_session().await.map_err(|e| link("open", e))?;
+                // an sshd started by an unlock tool may come with a bare PATH: the system's folders first
+                let cmd = format!("PATH=/bin:/usr/bin:/sbin:/usr/sbin:/proc/boot:$PATH; export PATH; {cmd}");
+                ch.exec(true, cmd.as_str()).await.map_err(|e| link("exec", e))?;
+                if !stdin.is_empty() {
+                    ch.data(stdin).await.map_err(|e| link("send", e))?;
+                }
+                ch.eof().await.map_err(|e| link("eof", e))?;
+                let (mut out, mut err, mut code) = (Vec::new(), Vec::new(), None);
+                // done when the channel closes, not at the exit status: output can still follow it
+                while let Some(msg) = ch.wait().await {
+                    match msg {
+                        ChannelMsg::Data { ref data } => out.extend_from_slice(data),
+                        ChannelMsg::ExtendedData { ref data, .. } => err.extend_from_slice(data),
+                        ChannelMsg::ExitStatus { exit_status } => code = Some(exit_status),
+                        _ => {}
+                    }
+                }
+                let code = code.ok_or_else(|| format!("{LINK} (no exit status)"))?;
+                Ok::<_, String>((code as i32, out, err))
+            })
+            .await
+            .map_err(|_| format!("{LINK} (timeout: {cmd})"))?
+        })?;
+        if check && code != 0 {
+            let msg = String::from_utf8_lossy(if err.is_empty() { &out } else { &err }).into_owned();
+            return Err(format!("Command failed ({code}): {cmd}\n{}", msg.trim()));
+        }
+        Ok((code, out))
+    }
+
+    fn read(&self, cmd: &str) -> R<String> {
+        Ok(String::from_utf8_lossy(&self.run(cmd, b"", false)?.1).into_owned())
+    }
+
+    /// Write data to path.tmp and verify it in the same call (cksum); read back in full only if cksum is missing.
+    fn upload(&self, path: &str, data: &[u8]) -> R<()> {
+        let tmp = q(&format!("{path}.tmp"))?;
+        let (code, out) = self.run(&format!("cat > {tmp} && cksum {tmp}"), data, false)?;
+        let ok = match parse_cksum(&out).into_values().next() {
+            // a cksum that counts differently is no failure: then the full read-back decides
+            Some(sum) => sum == (posix_cksum(data), data.len()) || self.run(&format!("cat {tmp}"), b"", false)?.1 == data,
+            None if code == 127 || code == 0 => self.run(&format!("cat {tmp}"), b"", false)?.1 == data,
+            None => {
+                let _ = self.run(&format!("rm -f {tmp}"), b"", false);
+                return Err(format!("Cannot write {path} (code {code}): head unit storage full or read-only?"));
+            }
+        };
+        if !ok {
+            let _ = self.run(&format!("rm -f {tmp}"), b"", false);
+            return Err(format!("Read-back mismatch: {path}"));
+        }
+        Ok(())
+    }
+
+    /// chmod + rename every uploaded .tmp into place
+    fn finalize(&self, entries: &[&Entry]) -> R<()> {
+        if entries.is_empty() {
+            return Ok(());
+        }
+        // a few files per call: one line for a whole release (28+ files, ~9 KB) was cut off. Safe in parts: the
+        // slot stays "unproven" until every file is in place, so the loader never starts a half-moved slot
+        for chunk in entries.chunks(6) {
+            let mut parts = Vec::new();
+            for e in chunk {
+                let (t, p) = (q(&format!("{}.tmp", e.path))?, q(&e.path)?);
+                parts.push(format!("chmod {} {t} && mv {t} {p}", e.mode));
+            }
+            self.run(&parts.join(" && "), b"", true)?;
+        }
+        Ok(())
+    }
+
+    fn put(&self, e: &Entry) -> R<()> {
+        self.upload(&e.path, &e.data)?;
+        self.finalize(&[e])
+    }
+
+    fn sums(&self, paths: &[&str]) -> R<HashMap<String, (u32, usize)>> {
+        let mut all = HashMap::new();
+        for chunk in paths.chunks(40) {
+            // keep each command line short for QNX's shell
+            let list = chunk.iter().map(|p| q(p)).collect::<R<Vec<_>>>()?.join(" ");
+            all.extend(parse_cksum(&self.run(&format!("cksum {list} 2>/dev/null"), b"", false)?.1));
+        }
+        Ok(all)
+    }
+
+    fn listing(&self, dir: &str) -> R<Vec<String>> {
+        Ok(self.read(&format!("ls {} 2>/dev/null", qr(dir)?))?.split_whitespace().filter(|n| safe_name(n)).map(String::from).collect())
+    }
+}
+
+fn same(sums: &HashMap<String, (u32, usize)>, e: &Entry) -> bool {
+    sums.get(&e.path) == Some(&(posix_cksum(&e.data), e.data.len()))
+}
+
+fn name_of(p: &str) -> &str {
+    p.rsplit('/').next().unwrap_or(p)
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+
+/// Checks it is an original NBT; with `write`, also creates our folders and proves they are writable.
+const MARGIN_KB: u64 = 30 * 1024; // never leave the HMI data partition with less than this
+
+/// free KB on the HMI data partition (df -k: the "available" column is third from the end, also when df wraps)
+fn free_kb(nbt: &Nbt) -> Option<u64> {
+    if let Some(k) = nbt.read("df -k /var/opt/hmi/data/rw 2>/dev/null").ok().and_then(|o| parse_df_avail(&o)) {
+        return Some(k);
+    }
+    // a df without -k counts 512-byte blocks
+    let out = nbt.read("df /var/opt/hmi/data/rw 2>/dev/null").ok()?;
+    parse_df_avail(&out).map(|b| if out.contains("512") { b / 2 } else { b })
+}
+
+fn parse_df_avail(out: &str) -> Option<u64> {
+    let f: Vec<&str> = out.lines().rev().find(|l| !l.trim().is_empty())?.split_whitespace().collect();
+    if f.len() < 4 || !f[f.len() - 2].ends_with('%') {
+        return None;
+    }
+    f[f.len() - 3].parse().ok()
+}
+
+fn preflight(nbt: &Nbt, write: bool) -> R<Vec<String>> {
+    let probe = q(&format!("{RT_DIR}/.write-test"))?;
+    let cmd = "uname -s; uname -r; \
+         test -d /var/opt/hmi/data/rw && echo OK_HMI; \
+         test -x /opt/mm/bin/NmeCmdLine && echo OK_NME; \
+         test -f /opt/mm/lib/cinemo/cinemo_classes.xml && echo OK_CINEMO; \
+         test -f /opt/sys/lib/libsys_dsi_colibry.so.3 && echo OK_DSI; \
+         test -e '/dev/DisplayManager:0' && echo OK_DM; \
+         test -d /opt/hmi/ID5/data/ro/Plugins/NbtAad -o -d /var/opt/hmi/data/rw/Plugins/NbtAad && echo AAD"
+        .to_string();
+    let out = nbt.read(&cmd)?;
+    let has = |k: &str| out.lines().any(|l| l.trim() == k);
+    println!("System: {}", out.lines().take(2).collect::<Vec<_>>().join(" "));
+    if out.lines().next().map(str::trim) != Some("QNX") {
+        return Err("This is not a QNX head unit: check the IP address.".into());
+    }
+    let mut warnings = Vec::new();
+    for (k, what, required) in [
+        ("OK_HMI", "HMI data directory", true),
+        ("OK_NME", "Cinemo NmeCmdLine (video decoder)", true),
+        ("OK_CINEMO", "Cinemo configuration", true),
+        ("OK_DSI", "DSI library (iDrive controller)", false),
+        ("OK_DM", "DisplayManager (picture)", false),
+    ] {
+        let ok = has(k);
+        println!("  {} {what}", if ok { "ok     " } else if required { "MISSING" } else { "warning" });
+        if required && !ok {
+            return Err(format!("Unsupported head unit: {what} not found. Only the original NBT (iDrive 4, not EVO) works."));
+        }
+        if !ok {
+            warnings.push(format!("{what} not found: if the controller or picture fails, click Save logs and send the zip to E-Sys MAX support (esysmax.com)"));
+        }
+    }
+    if has("AAD") {
+        warnings.push("another Android Auto add-on (NbtAad) is installed: do not run both at once".into());
+    }
+    // only now, on a unit that passed: create our folders and prove they are writable
+    if write && !nbt.read(&format!("mkdir -p {} {} && touch {probe} && rm -f {probe} && echo OK_WRITE", q(RT_DIR)?, q(PLUGIN_DIR)?))?.contains("OK_WRITE") {
+        return Err("The HMI data directory is read-only: restart the head unit and try again.".into());
+    }
+    Ok(warnings)
+}
+
+fn slot_state(nbt: &Nbt) -> R<(Option<char>, char)> {
+    let out = nbt.read(&format!("cat {} 2>/dev/null; echo ---; cat {} 2>/dev/null", qr(SLOT_INFO)?, q(&format!("{RT_DIR}/slot"))?))?;
+    let (info, file) = out.split_once("---").unwrap_or((&out, ""));
+    let running = info.lines().find_map(|l| l.trim().strip_prefix("running=")).and_then(|r| r.chars().next()).filter(|c| "ab".contains(*c));
+    let selected = if file.trim().to_lowercase().starts_with('b') { 'b' } else { 'a' };
+    Ok((running, selected))
+}
+
+fn install(nbt: &Nbt, version: &str, files: &[(String, String, Vec<u8>)], slot: Option<char>, force: bool) -> R<()> {
+    let r = install_steps(nbt, version, files, slot, force);
+    if let Err(e) = &r {
+        // stopped for good (not a dropped link, which resumes): never leave half-written files filling the HMI storage
+        if !e.starts_with(LINK) {
+            let rt = q(RT_DIR)?;
+            let _ = nbt.run(&format!("rm -f {rt}/slot-a/*.tmp {rt}/slot-b/*.tmp; rm -rf {rt}/plugin.new"), b"", false);
+        }
+    }
+    r
+}
+
+fn install_steps(nbt: &Nbt, version: &str, files: &[(String, String, Vec<u8>)], slot: Option<char>, force: bool) -> R<()> {
+    println!("Package {version}, {} files", files.len());
+    for w in preflight(nbt, true)? {
+        println!("  warning: {w}");
+    }
+    // a full HMI data partition is what could really upset iDrive: refuse before one byte is written
+    let need_kb = files.iter().map(|f| f.2.len() as u64).sum::<u64>() / 1024 + MARGIN_KB;
+    let free = free_kb(nbt);
+    match free {
+        Some(f) if f < need_kb => {
+            return Err(format!("Not enough space on the head unit: {} MB free, {} MB needed. Nothing was written.", f / 1024, need_kb / 1024 + 1));
+        }
+        Some(f) => println!("  ok      space: {} MB free", f / 1024),
+        None => println!("  warning space: could not be read, going on (each file is checked as it is written)"),
+    }
+    nbt.run(&format!("chmod 700 {}", q(RT_DIR)?), b"", false)?;
+    let (running, selected) = slot_state(nbt)?;
+    // default: the slot NOT running, so the working version stays as fallback
+    let target = slot.unwrap_or(match running { Some('a') => 'b', Some('b') => 'a', _ => selected });
+    if Some(target) == running && !force {
+        return Err(format!("Refused: slot {} is the one running now (no fallback). Pick the other slot, or add --force.", target.to_ascii_uppercase()));
+    }
+    println!("Installing into slot {} (running: {})", target.to_ascii_uppercase(), running.map_or("none".into(), |c| c.to_ascii_uppercase().to_string()));
+    let slot_dir = format!("{RT_DIR}/slot-{target}");
+
+    let (mut plugin, mut rest) = (Vec::new(), Vec::new());
+    let mut seen = BTreeSet::new();
+    for (t, mode, data) in files {
+        let path = t.replace("{slot}", &slot_dir);
+        q(&path)?; // refuse anything outside our folders before a single byte is sent
+        if !seen.insert(path.clone()) {
+            return Err(format!("Payload damaged: {path} twice"));
+        }
+        let e = Entry { path, mode: mode.clone(), data: data.clone() };
+        if e.path.starts_with(&format!("{PLUGIN_DIR}/")) { plugin.push(e) } else { rest.push(e) }
+    }
+    if plugin.is_empty() || rest.is_empty() {
+        return Err("Payload damaged: the loader or the slot files are missing".into());
+    }
+
+    // 1. mark the slot unproven first, and create every folder, in one call
+    let dirs: BTreeSet<&str> = rest.iter().map(|e| e.path.rsplit_once('/').unwrap().0).collect();
+    let dirs = dirs.iter().map(|d| q(d)).collect::<R<Vec<_>>>()?.join(" ");
+    let (sd, mark, proven) = (q(&slot_dir)?, q(&format!("{slot_dir}/{SLOT_MARK}"))?, q(&format!("{slot_dir}/{SLOT_PROVEN}"))?);
+    nbt.run(&format!("mkdir -p {sd} {dirs} && touch {mark} && rm -f {proven}"), b"", true)?;
+
+    // 2. files: skip the ones already there, upload the rest, then chmod+rename all in one call
+    let sums = if force { HashMap::new() } else { nbt.sums(&rest.iter().map(|e| e.path.as_str()).collect::<Vec<_>>())? };
+    let (unchanged, changed): (Vec<&Entry>, Vec<&Entry>) = rest.iter().partition(|e| same(&sums, e));
+    let mut by_mode: BTreeMap<&str, Vec<String>> = BTreeMap::new();
+    for e in &unchanged {
+        println!("  same  {:<46} {:>8} bytes", name_of(&e.path), e.data.len());
+        by_mode.entry(&e.mode).or_default().push(q(&e.path)?);
+    }
+    if !by_mode.is_empty() {
+        let cmd = by_mode.iter().map(|(m, ps)| format!("chmod {m} {}", ps.join(" "))).collect::<Vec<_>>().join(" && ");
+        nbt.run(&cmd, b"", true)?;
+    }
+    for e in &changed {
+        println!("  write {:<46} {:>8} bytes", name_of(&e.path), e.data.len());
+        nbt.upload(&e.path, &e.data)?;
+    }
+    nbt.finalize(&changed)?;
+    println!("  {} of {} files unchanged, not written again", unchanged.len(), rest.len());
+
+    // files of an older version this package does not have (boot.sh would still start a program it finds)
+    let mut keep: BTreeSet<String> = rest.iter().filter(|e| e.path.starts_with(&format!("{slot_dir}/"))).map(|e| name_of(&e.path).to_string()).collect();
+    let moved = keep.clone();
+    keep.extend([SLOT_MARK.to_string(), "version".to_string()]);
+    for name in nbt.listing(&slot_dir)? {
+        if !keep.contains(&name) {
+            println!("  remove {name} (not in this package)");
+            nbt.run(&format!("rm -rf {}", q(&format!("{slot_dir}/{name}"))?), b"", false)?;
+        }
+    }
+    nbt.put(&Entry { path: format!("{slot_dir}/version"), mode: "644".into(), data: format!("{version}\n").into_bytes() })?;
+
+    // 3. complete: mark goes, then the slot file names the slot (last step of the slot)
+    nbt.run(&format!("rm -f {mark}"), b"", true)?;
+    nbt.put(&Entry { path: format!("{RT_DIR}/slot"), mode: "644".into(), data: format!("{target}\n").into_bytes() })?;
+    println!("Slot {} complete", target.to_ascii_uppercase());
+
+    // 4. loader + manifest: swapped in together, never one of each
+    let names: BTreeSet<String> = plugin.iter().map(|e| name_of(&e.path).to_string()).collect();
+    let present: BTreeSet<String> = nbt.listing(PLUGIN_DIR)?.into_iter().collect();
+    let psums = if force { HashMap::new() } else { nbt.sums(&plugin.iter().map(|e| e.path.as_str()).collect::<Vec<_>>())? };
+    if present == names && plugin.iter().all(|e| same(&psums, e)) {
+        names.iter().for_each(|n| println!("  same  {n}"));
+    } else {
+        let (staging, old) = (format!("{RT_DIR}/plugin.new"), format!("{RT_DIR}/plugin.old"));
+        let (st, ol, pd) = (q(&staging)?, q(&old)?, q(PLUGIN_DIR)?);
+        nbt.run(&format!("rm -rf {st} {ol} && mkdir -p {st}"), b"", true)?;
+        let staged: Vec<Entry> = plugin.iter().map(|e| Entry { path: format!("{staging}/{}", name_of(&e.path)), mode: e.mode.clone(), data: e.data.clone() }).collect();
+        for e in &staged {
+            println!("  write {:<46} {:>8} bytes", name_of(&e.path), e.data.len());
+            nbt.upload(&e.path, &e.data)?;
+        }
+        nbt.finalize(&staged.iter().collect::<Vec<_>>())?;
+        // one command: the head unit finishes it even if the connection drops right after
+        nbt.run(&format!("(test ! -d {pd} || mv {pd} {ol}) && mv {st} {pd}"), b"", true)?; // plugin.old stays as a fallback until the next install
+        println!("  loader and manifest swapped in");
+    }
+
+    // 5. tidy-up of pre-slot installs (same names in the package folder itself) + small flags, one call
+    let moved = moved.iter().chain(std::iter::once(&"VERSION".to_string())).map(|n| q(&format!("{RT_DIR}/{n}"))).collect::<R<Vec<_>>>()?.join(" ");
+    let dpi = q(&format!("{RT_DIR}/vid.dpi"))?;
+    let rt = q(RT_DIR)?;
+    nbt.run(
+        &format!(
+            // the package's own diagnostics that nothing trims: graphics-hang recordings (newest 3 kept), guard log tail
+            "rm -f {moved}; rm -f {}; test -f {dpi} || echo 100 > {dpi}; rm -f {} {}; {}; \
+             n=0; for f in `ls -dt {rt}/freeze-* 2>/dev/null`; do n=$((n+1)); test $n -gt 3 && rm -rf \"$f\"; done; \
+             G={rt}/boot.guard.log; test -f $G && tail -200 $G > $G.t && mv $G.t $G; true",
+            q(&format!("{SLOT_LINK}/{SLOT_MARK}"))?,
+            q(&format!("{RT_DIR}/disabled"))?,
+            q(&format!("{RT_DIR}/gateway"))?,
+            // the car's own settings (carplay.off, decoder.off, session-logs) stay as they are
+            ":".to_string()
+        ),
+        b"",
+        false,
+    )?;
+    println!("\nDone. Reboot the head unit, then keep the ignition on 2 minutes (red countdown turns green).");
+    Ok(())
+}
+
+fn uninstall(nbt: &Nbt) -> R<()> {
+    let rt = q(RT_DIR)?;
+    nbt.run(&format!("test -d {rt} && touch {}", q(&format!("{RT_DIR}/disabled"))?), b"", false)?;
+    println!("  stopping the Android Auto service");
+    nbt.run("slay -f -Q -s TERM native_service; slay -f -Q -s TERM nbt_cluster", b"", false)?;
+    std::thread::sleep(Duration::from_secs(3));
+    nbt.run(&format!("rm -f {} {}", q(SLOT_LINK)?, qr(SLOT_INFO)?), b"", false)?;
+    for dir in [PLUGIN_DIR, RT_DIR] {
+        let d = q(dir)?;
+        let (code, _) = nbt.run(&format!("rm -r {d} 2>/dev/null; test -e {d}"), b"", false)?;
+        if code == 0 {
+            return Err(format!("Could not remove {dir}"));
+        }
+        println!("  removed {dir}");
+    }
+    println!("Uninstalled. Reboot the head unit now.");
+    Ok(())
+}
+
+/// What is on the unit and what to do next. Reads only.
+/// What other owners' logs taught (public issue reports, 2026-12): the log pattern -> the fix to try
+fn iphone_hint(log: &str, ehci_errors: usize) -> Option<&'static str> {
+    let last = |s: &str| log.rfind(s);
+    if log.contains("does not start like a certificate") || log.contains("acp: certificate 0 bytes") {
+        return Some("the car's Apple chip read went wrong (known bug, fixed in a newer CarPlay build): click Save logs and send the zip to the package's GitHub issues");
+    }
+    if ehci_errors >= 3 || log.contains("lockdown: no answer") {
+        return Some("USB errors on the cable: use a short, good data cable straight into the armrest USB port (no hub, no extension)");
+    }
+    if let (Some(p), Some(u)) = (last("may draw 1000 mA"), last("the iPhone was unplugged")) {
+        if u > p && !log[p..u].contains("airplay") {
+            return Some("the iPhone drops right after the car offers 1 A: iDrive > CarPlay / Android Auto > Advanced > tick 'Charge iPhone with 500 mA instead of 1 A', plug in again");
+        }
+    }
+    if log.contains("no CarPlay configuration") {
+        return Some("the iPhone did not offer CarPlay: iPhone unlocked, Screen Time allows CarPlay, restart the iPhone once");
+    }
+    if log.contains("Tap Trust on the iPhone") && !log.contains("authentication succeeded") {
+        return Some("tap Trust on the iPhone and enter its code (keep it unlocked while connecting)");
+    }
+    None
+}
+
+fn check(nbt: &Nbt) -> R<()> {
+    let warnings = preflight(nbt, false)?;
+    let (running, selected) = slot_state(nbt)?;
+    let rt = |n: &str| q(&format!("{RT_DIR}/{n}"));
+    let out = nbt.read(&format!(
+        "test -d {} && echo HAS_RT; ls {} 2>/dev/null | sed 's/^/PLUGIN /'; \
+         for s in a b; do echo SLOT_$s `cat {}/slot-$s/version 2>/dev/null` `test -f {}/slot-$s/{SLOT_MARK} && echo UNPROVEN` `test -f {}/slot-$s/{SLOT_PROVEN} && echo PROVEN`; done; \
+         test -f {} && echo DISABLED; cat {} 2>/dev/null | sed 's/^/GUARD /'; \
+         cat {} 2>/dev/null | grep '^version ' | tail -1 | sed 's/^/BOOTED /'; \
+         pidin 2>/dev/null | grep -e native_service -e nbt_carplay -e nbt_decoder | sed 's/^/PROC /'; \
+         test -f {} && echo CPOFF; \
+         L=`ls -t {}/carplay-*.log {}/logs/carplay-*.log 2>/dev/null | head -1`; test -n \"$L\" && tail -4 \"$L\" | sed 's/^/CPLOG /' && tail -300 \"$L\" | sed 's/^/CPFULL /'; \
+         echo EHCI `sloginfo 2>/dev/null | grep -c 'Error on Control Transfer'`; \
+         echo DIAGKB `du -sk {}/logs {}/logs.prev {}/snapshots {}/freeze-* 2>/dev/null | awk '{{s+=$1}} END {{print s+0}}'`; \
+         grep -q 'CarPlay: nbt_carplay' {} 2>/dev/null && echo CPSTART",
+        q(RT_DIR)?, q(PLUGIN_DIR)?, q(RT_DIR)?, q(RT_DIR)?, q(RT_DIR)?, rt("disabled")?, rt("boot.guard")?, qr("/fs/ram3/nbt-aa-boot.log")?,
+        rt("carplay.off")?, qr(NATIVE_DIR)?, q(RT_DIR)?, q(RT_DIR)?, q(RT_DIR)?, q(RT_DIR)?, q(RT_DIR)?, qr("/fs/ram3/nbt-aa-boot.log")?
+    ))?;
+    let line = |p: &str| out.lines().find_map(|l| l.strip_prefix(p).map(str::trim));
+    println!();
+    if !out.contains("HAS_RT") {
+        println!("Not installed. Run install.");
+        return Ok(());
+    }
+    let mut todo = Vec::new();
+    for s in ['a', 'b'] {
+        let info = line(&format!("SLOT_{s}")).unwrap_or("");
+        let mark = if Some(s) == running { "  <- running" } else if s == selected { "  <- starts next boot" } else { "" };
+        println!("Slot {}: {}{mark}", s.to_ascii_uppercase(), if info.is_empty() { "empty" } else { info });
+        if info.contains("UNPROVEN") && s == selected && Some(s) != running {
+            todo.push(format!("slot {} is new or its first start failed: reboot, keep ignition on 2 minutes", s.to_ascii_uppercase()));
+        }
+    }
+    let plugin: Vec<&str> = out.lines().filter_map(|l| l.strip_prefix("PLUGIN ")).collect();
+    println!("Loader: {}", if plugin.is_empty() { "MISSING".to_string() } else { plugin.join(", ") });
+    if plugin.is_empty() {
+        todo.push("loader missing: run install again".into());
+    }
+    let procs: Vec<&str> = out.lines().filter_map(|l| l.strip_prefix("PROC ")).collect();
+    println!("Service running: {}", if procs.is_empty() { "no" } else { "yes" });
+    if out.contains("DISABLED") {
+        todo.push("the project is switched off (file 'disabled'): run install to switch it on".into());
+    }
+    if let Some(kb) = line("DIAGKB ").and_then(|k| k.parse::<u64>().ok()) {
+        println!("Logs on the head unit: {} MB (kept under ~20 MB, old ones deleted by themselves)", kb / 1024);
+    }
+    if let Some(g) = line("GUARD ") {
+        println!("Restart guard: {g}");
+    }
+    match (running, line("BOOTED ")) {
+        (None, _) => todo.push("no slot started this boot: reboot the head unit (if it stays like this: REMOTE_HMI / TERMINAL_UI coding, or 6NR in the FA)".into()),
+        (Some(r), Some(b)) => {
+            let installed = line(&format!("SLOT_{r}")).unwrap_or("").split_whitespace().next().unwrap_or("");
+            if r != selected || (!installed.is_empty() && !b.contains(installed)) {
+                todo.push("a newer install is waiting: reboot the head unit".into());
+            }
+        }
+        _ => {}
+    }
+    // iPhone: does nbt_carplay ever see it? (its session log appears only once an Apple device is on the NBT's USB)
+    let cplog: Vec<&str> = out.lines().filter_map(|l| l.strip_prefix("CPLOG ")).collect();
+    if out.contains("CPOFF") {
+        todo.push(format!("CarPlay is switched off (file {RT_DIR}/carplay.off): uninstall + install, or delete that file"));
+    } else if !procs.is_empty() && !out.contains("CPSTART") {
+        todo.push("CarPlay did not start this boot: reboot the head unit once (after an install it starts from the next boot)".into());
+    } else if cplog.is_empty() {
+        println!("iPhone: never seen on USB since the last start");
+        if !procs.is_empty() {
+            todo.push("iPhone not seen: NBT's own USB port (armrest, not the 12 V socket adapter), a data cable, no hub; iPhone unlocked; Settings > Screen Time > Content & Privacy > Allowed Apps: CarPlay on".into());
+        }
+    } else {
+        println!("iPhone, last CarPlay try:");
+        cplog.iter().for_each(|l| println!("  {l}"));
+        let full: Vec<&str> = out.lines().filter_map(|l| l.strip_prefix("CPFULL ")).collect();
+        let ehci = line("EHCI ").and_then(|n| n.parse().ok()).unwrap_or(0);
+        if let Some(h) = iphone_hint(&full.join("\n"), ehci) {
+            todo.push(h.to_string());
+        }
+    }
+    if !warnings.is_empty() {
+        println!("\nNotes:");
+        warnings.iter().for_each(|w| println!("  - {w}"));
+    }
+    if todo.is_empty() {
+        println!("\nAll good. Plug the phone into the NBT's own USB port; hold BACK to open CarPlay / Android Auto.");
+    } else {
+        println!("\nTo do:");
+        todo.iter().for_each(|t| println!("  - {t}"));
+    }
+    Ok(())
+}
+
+/// Logs ZIP for bug hunting (same set as upstream's "Save diagnostic logs").
+fn save_logs(nbt: &Nbt, target: &PathBuf) -> R<()> {
+    let mut sources = Vec::new();
+    for dir in [format!("{RT_DIR}/logs"), format!("{RT_DIR}/logs.prev"), format!("{RT_DIR}/snapshots")] {
+        sources.extend(nbt.listing(&dir)?.into_iter().map(|n| format!("{dir}/{n}")));
+    }
+    for p in ["/fs/ram3/nbt-aa-plugin.log", "/fs/ram3/nbt-aa-boot.log", "/fs/ram3/nbt-aa-state", "/fs/ram3/nbt-cluster.log",
+              "/fs/ram3/nbt-aa-native/native.log", SLOT_INFO, "/fs/ram3/nbt-reboot.log"] {
+        sources.push(p.to_string());
+    }
+    for n in ["slot", "slot-a/version", "slot-b/version", "vid.dpi", "boot.guard", "boot.guard.log"] {
+        sources.push(format!("{RT_DIR}/{n}"));
+    }
+    let native = nbt.listing(NATIVE_DIR)?;
+    for kind in ["carplay", "nbt_decoder", "capture"] {
+        let mut found: Vec<(u64, &String)> = native.iter().filter_map(|n| {
+            n.strip_prefix(&format!("{kind}-"))?.strip_suffix(".log")?.parse().ok().map(|k| (k, n))
+        }).collect();
+        found.sort();
+        sources.extend(found.iter().rev().take(2).map(|(_, n)| format!("{NATIVE_DIR}/{n}")));
+    }
+    let file = std::fs::File::create(target).map_err(|e| format!("cannot write {}: {e}", target.display()))?;
+    let mut zip = zip::ZipWriter::new(file);
+    let opt = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+    let mut add = |name: &str, data: &[u8]| -> R<()> {
+        zip.start_file(name, opt).map_err(|e| e.to_string())?;
+        zip.write_all(data).map_err(|e| e.to_string())
+    };
+    let mut count = 0;
+    for p in &sources {
+        let (code, data) = nbt.run(&format!("cat {}", qr(p)?), b"", false)?;
+        if code == 0 {
+            add(p.trim_start_matches('/'), &data)?;
+            count += 1;
+        }
+    }
+    let tail = nbt.run(&format!("tail -4000 {}", qr(&format!("{NATIVE_DIR}/knob.log"))?), b"", false)?;
+    if tail.0 == 0 && !tail.1.is_empty() {
+        add("fs/ram3/nbt-aa-native/knob.log", &tail.1)?;
+    }
+    let overview = nbt.run(&format!(
+        "uname -a; ls -l {} {}/slot-a {}/slot-b {}; pidin 2>&1 | grep -e native_service -e nbt_ -e NmeCmdLine; echo; echo USB:; usb -v 2>&1 | head -300; ls -l /dev/usb* /dev/io-usb* 2>&1",
+        q(RT_DIR)?, q(RT_DIR)?, q(RT_DIR)?, q(PLUGIN_DIR)?), b"", false)?.1;
+    add("overview.txt", &overview)?;
+    add("slog.txt", &nbt.run("sloginfo 2>/dev/null | tail -3000", b"", false)?.1)?;
+    zip.finish().map_err(|e| e.to_string())?;
+    println!("{count} log files saved: {}", target.display());
+    Ok(())
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// reboot: nbt_reset on the unit, else UDS 11 01 for ECU 0x63 through the car's gateway (HSFZ, port 6801)
+
+fn ssh_reboot(nbt: &Nbt) -> R<bool> {
+    let cmd = format!(
+        "R='{RT_DIR}'; S='{SLOT_LINK}'; test -x $S/nbt_reset || S=$R/slot-`sed 1q $R/slot 2>/dev/null`; \
+         test -x $S/nbt_reset || S=$R; test -x $S/nbt_reset || exit 127; \
+         LD_LIBRARY_PATH=/opt/sys/lib:/lib:/usr/lib $S/nbt_reset"
+    );
+    match nbt.run_t(&cmd, b"", false, 60) {
+        Ok((127, _)) => Ok(false),
+        Ok((0, _)) => Ok(true),
+        Err(e) if e.starts_with(LINK) => {
+            // the link drops as the unit goes down (or nbt_reset hung)
+            println!("If the screen did not restart within a minute: hold the NBT's power button about 30 s.");
+            Ok(true)
+        }
+        Ok((c, out)) => Err(format!("nbt_reset failed ({c}): {}", String::from_utf8_lossy(&out).trim())),
+        Err(e) => Err(e),
+    }
+}
+
+fn enet_source(host: &str) -> Option<IpAddr> {
+    let s = UdpSocket::bind("0.0.0.0:0").ok()?;
+    s.connect((host, 9)).ok()?;
+    let ip = s.local_addr().ok()?.ip();
+    matches!(ip, IpAddr::V4(v) if v.octets()[..2] == [169, 254]).then_some(ip)
+}
+
+fn discover_gateway(source: Option<IpAddr>) -> Option<IpAddr> {
+    let s = UdpSocket::bind(SocketAddr::new(source.unwrap_or([0, 0, 0, 0].into()), 0)).ok()?;
+    s.set_broadcast(true).ok()?;
+    s.set_read_timeout(Some(Duration::from_secs(4))).ok()?;
+    s.send_to(&[0, 0, 0, 0, 0, 0x11], "169.254.255.255:6811").ok()?;
+    let mut buf = [0u8; 512];
+    s.recv_from(&mut buf).ok().map(|(_, a)| a.ip())
+}
+
+fn hsfz_frame(ctrl: u16, payload: &[u8]) -> Vec<u8> {
+    let mut f = (payload.len() as u32).to_be_bytes().to_vec();
+    f.extend(ctrl.to_be_bytes());
+    f.extend(payload);
+    f
+}
+
+fn gateway_reboot(host: &str, gateway: Option<&str>) -> R<()> {
+    let source = enet_source(host);
+    let gw: IpAddr = match gateway {
+        Some(g) => g.parse().map_err(|_| format!("bad gateway address {g}"))?,
+        None => {
+            println!("Looking for the car's gateway on ENET ...");
+            discover_gateway(source).ok_or("No gateway answered: ENET cable and ignition? Or hold the power button ~30 s.")?
+        }
+    };
+    println!("Reboot through the gateway {gw}");
+    let addr = SocketAddr::new(gw, 6801);
+    let mut sock = TcpStream::connect_timeout(&addr, Duration::from_secs(5)).map_err(|e| format!("cannot reach the gateway {gw}: {e}"))?;
+    let request = hsfz_frame(0x0001, &[0xF4, 0x63, 0x11, 0x01]);
+    sock.write_all(&request).map_err(|e| e.to_string())?;
+    let (mut deadline, mut retries) = (Instant::now() + Duration::from_secs(5), 0);
+    let read_exact = |sock: &mut TcpStream, n: usize, deadline: Instant| -> R<Vec<u8>> {
+        let mut buf = vec![0u8; n];
+        let left = deadline.saturating_duration_since(Instant::now()).max(Duration::from_millis(1));
+        sock.set_read_timeout(Some(left)).map_err(|e| e.to_string())?;
+        sock.read_exact(&mut buf).map_err(|_| "no answer from the gateway".to_string())?;
+        Ok(buf)
+    };
+    loop {
+        if Instant::now() > deadline {
+            return Err("no answer from the gateway".into());
+        }
+        let hdr = read_exact(&mut sock, 6, deadline)?;
+        let len = u32::from_be_bytes([hdr[0], hdr[1], hdr[2], hdr[3]]) as usize;
+        let ctrl = u16::from_be_bytes([hdr[4], hdr[5]]);
+        if len > 4096 {
+            return Err(format!("invalid HSFZ frame length ({len})"));
+        }
+        let body = read_exact(&mut sock, len, deadline)?;
+        match ctrl {
+            0x0002 => continue, // ack of our request
+            0x0012 => {
+                let _ = sock.write_all(&hsfz_frame(0x0013, &[0xF4])); // alive check
+                continue;
+            }
+            0x0001 if body.len() >= 4 => {}
+            _ => continue,
+        }
+        let uds = &body[2..];
+        if uds[..2] == [0x51, 0x01] {
+            println!("The head unit accepted the reset, it is rebooting now.");
+            return Ok(());
+        }
+        if uds.len() >= 3 && uds[0] == 0x7F && uds[1] == 0x11 {
+            match uds[2] {
+                0x78 => deadline = Instant::now() + Duration::from_secs(5),
+                0x21 if retries < 3 => {
+                    retries += 1;
+                    std::thread::sleep(Duration::from_millis(250));
+                    sock.write_all(&request).map_err(|e| e.to_string())?;
+                    deadline = Instant::now() + Duration::from_secs(5);
+                }
+                c => return Err(format!("the head unit refused the reset (7F 11 {c:02X})")),
+            }
+            continue;
+        }
+        return Err(format!("unexpected answer from the gateway: {uds:02X?}"));
+    }
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+
+fn ask(prompt: &str) -> String {
+    print!("{prompt}");
+    let _ = std::io::stdout().flush();
+    let mut s = String::new();
+    let _ = std::io::stdin().read_line(&mut s);
+    s.trim().to_string()
+}
+
+struct Opts {
+    port_given: bool,
+    host_given: bool,
+    exe_dir: PathBuf,
+    action: String,
+    host: String,
+    port: u16,
+    user: String,
+    password: Option<String>,
+    slot: Option<char>,
+    force: bool,
+    payload: PathBuf,
+    gateway: Option<String>,
+    yes: bool,
+    wifi: Option<String>,
+}
+
+fn parse(args: Vec<String>, exe_dir: PathBuf) -> R<Opts> {
+    let mut o = Opts {
+        port_given: false, host_given: false, exe_dir: exe_dir.clone(), action: "install".into(), host: DEFAULT_HOST.into(),
+        port: 22, user: "root".into(), password: std::env::var("NBT_PASSWORD").ok(), slot: None, force: false,
+        payload: exe_dir.join("payload"), gateway: None, yes: false, wifi: None,
+    };
+    let mut it = args.into_iter();
+    while let Some(a) = it.next() {
+        let mut val = |name: &str| it.next().ok_or(format!("{name} needs a value"));
+        match a.as_str() {
+            "install" | "uninstall" | "reboot" | "check" | "logs" | "radxa-sd" | "radxa-setup" | "radxa-check" => o.action = a,
+            "--wifi" => o.wifi = Some(val("--wifi")?),
+            "--host" => {
+                o.host = val("--host")?;
+                o.host_given = true;
+            }
+            "--port" => {
+                o.port = val("--port")?.parse().map_err(|_| "--port must be a number")?;
+                o.port_given = true;
+            }
+            "--user" => o.user = val("--user")?,
+            "--password" => o.password = Some(val("--password")?),
+            "--slot" => o.slot = Some(match val("--slot")?.to_lowercase().as_str() { "a" => 'a', "b" => 'b', _ => return Err("--slot must be a or b".into()) }),
+            "--payload" => o.payload = PathBuf::from(val("--payload")?),
+            "--gateway" => o.gateway = Some(val("--gateway")?),
+            "--force" => o.force = true,
+            "--yes" | "-y" => o.yes = true,
+            _ => return Err(format!("unknown option {a}")),
+        }
+    }
+    Ok(o)
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// finding things by themselves: the head unit on the cable, the release download, the password
+
+/// true when an SSH server greets us there
+fn ssh_answers(host: &str, port: u16) -> bool {
+    let Some(addr) = (host, port).to_socket_addrs().ok().and_then(|mut a| a.next()) else { return false };
+    let Ok(mut s) = TcpStream::connect_timeout(&addr, Duration::from_millis(1500)) else { return false };
+    let _ = s.set_read_timeout(Some(Duration::from_secs(4)));
+    let mut buf = [0u8; 4];
+    s.read_exact(&mut buf).is_ok() && &buf == b"SSH-"
+}
+
+/// link-local neighbours Windows has seen on the ENET adapter (arp -a); NBT_SCAN_HOSTS replaces them in tests
+fn neighbours() -> Vec<String> {
+    let text = match std::env::var("NBT_SCAN_HOSTS") {
+        Ok(h) => h.replace(',', " "),
+        Err(_) => std::process::Command::new("arp").arg("-a").output().map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).unwrap_or_default(),
+    };
+    text.split_whitespace()
+        .filter_map(|w| w.parse::<std::net::Ipv4Addr>().ok())
+        .filter(|ip| std::env::var("NBT_SCAN_HOSTS").is_ok() || (ip.octets()[..2] == [169, 254] && ip.octets()[2..] != [255, 255]))
+        .map(|ip| ip.to_string())
+        .collect()
+}
+
+/// the head unit: the usual address first, then every link-local neighbour; port 22, then 31 (HU Tool unlock).
+/// Tries for about 30 s: right after ignition-on the NBT is still starting.
+fn find_car(o: &Opts) -> R<(String, u16)> {
+    let ports = if o.port_given { vec![o.port] } else { vec![22, 31] };
+    for round in 0..3 {
+        let mut hosts = vec![o.host.clone()];
+        if !o.host_given {
+            hosts.extend(neighbours().into_iter().filter(|h| h != &o.host));
+        }
+        for h in &hosts {
+            for &p in &ports {
+                if ssh_answers(h, p) {
+                    println!("Found the head unit at {h}:{p}");
+                    return Ok((h.clone(), p));
+                }
+            }
+        }
+        if round < 2 {
+            println!("No head unit yet (looked at {}), trying again ...", hosts.join(", "));
+            std::thread::sleep(Duration::from_secs(3));
+        } else {
+            return Err(format!("No connection: no head unit answered on the ENET cable (looked at {}). Cable in, ignition on, NBT started?", hosts.join(", ")));
+        }
+    }
+    unreachable!()
+}
+
+/// The CarPlay package this installer installs: the nbt-android-auto project's official release, byte for byte (the
+/// sha256 its release publishes in SHA256SUMS.txt). Never changed and never bundled with this program: taken from this
+/// PC when it is here already, otherwise downloaded from the project's GitHub release.
+const PACKAGE_FILE: &str = "NBT-AndroidAuto-Python-2026.12.14.zip";
+const PACKAGE_URL: &str = "https://github.com/JayJay3071/nbt-android-auto/releases/download/v2026.12.14/NBT-AndroidAuto-Python-2026.12.14.zip";
+const PACKAGE_SHA256: &str = "8d73e42c5c69e4403a22ba83c05d0fe87f92498b71c0b85ef2bce10c5dd96aea";
+/// sha256 of that release's payload/manifest.json, which lists the sha256 of every file it installs
+const MANIFEST_SHA256: &str = "12ff0ade4d95647adb2a1063b049c46b6f55d4cb10fc36f3d2c4dd59dc5abff8";
+
+/// Test settings for the fake head unit tests (another package, URL or Downloads folder). They exist only in test
+/// builds (debug assertions on): a release build never reads them.
+fn test_hook(name: &str) -> Option<String> {
+    if cfg!(debug_assertions) { std::env::var(name).ok() } else { None }
+}
+
+fn sha256_hex(data: &[u8]) -> String {
+    Sha256::digest(data).iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// The official release zip: one next to the exe or in Downloads whose sha256 is the release's, else downloaded
+/// (Windows' own curl.exe) and checked before it is used. Anything else is refused: nothing reaches the car.
+fn official_package(exe_dir: &PathBuf) -> R<PathBuf> {
+    // the fake head unit tests install a test package of their own
+    let want = test_hook("NBT_TEST_PACKAGE_SHA256").unwrap_or_else(|| PACKAGE_SHA256.to_string());
+    let downloads = test_hook("NBT_DOWNLOADS").map(PathBuf::from)
+        .or_else(|| std::env::var("USERPROFILE").ok().map(|u| PathBuf::from(u).join("Downloads")));
+    let mut found: Vec<(std::time::SystemTime, PathBuf)> = Vec::new();
+    for dir in std::iter::once(exe_dir.clone()).chain(downloads) {
+        for e in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
+            let name = e.file_name().to_string_lossy().to_lowercase();
+            if name.starts_with("nbt-androidauto") && name.ends_with(".zip") {
+                found.push((e.metadata().and_then(|m| m.modified()).unwrap_or(std::time::UNIX_EPOCH), e.path()));
+            }
+        }
+    }
+    found.sort();
+    let mut other = false;
+    for (_, path) in found.iter().rev() {
+        if std::fs::read(path).map(|d| sha256_hex(&d) == want).unwrap_or(false) {
+            return Ok(path.clone());
+        }
+        other = true;
+    }
+    let dest = exe_dir.join(PACKAGE_FILE);
+    let part = exe_dir.join(format!("{PACKAGE_FILE}.part"));
+    let url = test_hook("NBT_PACKAGE_URL").unwrap_or_else(|| PACKAGE_URL.to_string());
+    println!("Downloading the official CarPlay package {PACKAGE_FILE} from the project's GitHub release...");
+    // Windows' own curl by its full path: never a curl.exe that sits next to this program
+    let windir = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into());
+    let mut curl = std::process::Command::new(PathBuf::from(windir).join("System32").join("curl.exe"));
+    curl.args(["-fsSL", "--retry", "2", "--connect-timeout", "20", "-o"]).arg(&part).arg(&url).stdin(std::process::Stdio::null());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        curl.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    }
+    let fetched = curl.status().map(|s| s.success()).unwrap_or(false);
+    let data = std::fs::read(&part).unwrap_or_default();
+    let _ = std::fs::remove_file(&part);
+    if !fetched || data.is_empty() {
+        return Err(format!("Payload missing: the CarPlay package could not be downloaded (internet on?). Or download {PACKAGE_FILE} from {PACKAGE_URL} into Downloads, then run again.{}",
+            if other { " The NBT-AndroidAuto zip found on this PC is not that release." } else { "" }));
+    }
+    if sha256_hex(&data) != want {
+        return Err(format!("Payload damaged: the downloaded {PACKAGE_FILE} is not the official release (sha256 differs). Nothing was sent to the car; try again later."));
+    }
+    std::fs::write(&dest, &data).map_err(|e| format!("cannot save {}: {e}", dest.display()))?;
+    println!("Downloaded and checked: sha256 {want}");
+    Ok(dest)
+}
+
+/// No payload folder yet: unpack the official release zip (found on this PC or downloaded, checked either way).
+fn unpack_release(exe_dir: &PathBuf, target: &PathBuf) -> R<()> {
+    let zip_path = official_package(exe_dir)?;
+    let file = std::fs::File::open(&zip_path).map_err(|e| format!("cannot open {}: {e}", zip_path.display()))?;
+    let mut z = zip::ZipArchive::new(file).map_err(|e| format!("Payload damaged: {} is not a zip ({e})", zip_path.display()))?;
+    let prefix = (0..z.len())
+        .filter_map(|i| z.by_index(i).ok().and_then(|f| f.name().ok().map(|n| n.replace('\\', "/"))))
+        .find(|n| n.ends_with("payload/manifest.json"))
+        .map(|n| n[..n.len() - "manifest.json".len()].to_string())
+        .ok_or_else(|| format!("Payload missing: {} has no payload folder (use the Python release zip, not the .exe one)", zip_path.display()))?;
+    let mut count = 0;
+    for i in 0..z.len() {
+        let mut f = z.by_index(i).map_err(|e| e.to_string())?;
+        let name = f.name().map_err(|e| format!("Payload damaged: {e}"))?.replace('\\', "/");
+        let Some(rel) = name.strip_prefix(&prefix) else { continue };
+        if f.is_dir() || rel.is_empty() {
+            continue;
+        }
+        if !rel.split('/').all(safe_name) {
+            return Err(format!("Payload damaged: odd file name in the zip: {name}"));
+        }
+        let out = target.join(rel);
+        std::fs::create_dir_all(out.parent().unwrap()).map_err(|e| e.to_string())?;
+        let mut data = Vec::new();
+        f.read_to_end(&mut data).map_err(|e| format!("Payload damaged: {name} ({e})"))?;
+        std::fs::write(&out, data).map_err(|e| e.to_string())?;
+        count += 1;
+    }
+    println!("Unpacked {count} CarPlay files from {}", zip_path.display());
+    Ok(())
+}
+
+/// passwords to try by themselves: --password / NBT_PASSWORD, else password.txt (remembered) and known-passwords.txt
+fn password_candidates(o: &Opts) -> Vec<String> {
+    // typed / saved first, then the files, then the default: a wrong saved password never blocks the others
+    let mut v: Vec<String> = o.password.iter().cloned().collect();
+    for f in ["password.txt", "known-passwords.txt"] {
+        for l in std::fs::read_to_string(o.exe_dir.join(f)).unwrap_or_default().lines() {
+            let l = l.trim().to_string();
+            if !l.is_empty() && !l.starts_with('#') && !v.contains(&l) {
+                v.push(l);
+            }
+        }
+    }
+    // the public default NBT root password (published in valinet nbt-aacp WORKFLOW.md), always tried last
+    if !v.iter().any(|p| p == DEFAULT_PASSWORD) {
+        v.push(DEFAULT_PASSWORD.to_string());
+    }
+    v
+}
+
+fn run(o: &Opts) -> R<()> {
+    if o.action.starts_with("radxa") {
+        return radxa::run(o);
+    }
+    // payload first: a missing or damaged download is found before anything touches the car
+    let payload = if o.action == "install" {
+        if !o.payload.join("manifest.json").exists() {
+            unpack_release(&o.exe_dir, &o.payload)?;
+        }
+        Some(load_payload(&o.payload)?)
+    } else {
+        None
+    };
+    let start = Instant::now();
+    let car = find_car(o);
+    if o.action == "reboot" {
+        if let Err(e) = &car {
+            println!("{e}\nNo SSH, trying the gateway");
+            if !o.yes && ask("Reboot the head unit now? [Y/n] ").to_lowercase() == "n" {
+                return Ok(());
+            }
+            return gateway_reboot(&o.host, o.gateway.as_deref());
+        }
+    }
+    let (host, port) = car?;
+    let candidates = password_candidates(o);
+    let good: std::cell::RefCell<Option<String>> = std::cell::RefCell::new(None);
+    let connect = || -> R<Nbt> {
+        if let Some(p) = good.borrow().clone() {
+            return Nbt::connect(&host, port, &o.user, &p);
+        }
+        let mut last = None;
+        for p in &candidates {
+            match Nbt::connect(&host, port, &o.user, p) {
+                Ok(n) => {
+                    *good.borrow_mut() = Some(p.clone());
+                    return Ok(n);
+                }
+                // some sshd builds drop the link after a wrong password: that is a "no" too, try the next one
+                Err(e) if e.starts_with("Login failed") || e.contains("(login:") => last = Some(e),
+                Err(e) => return Err(e),
+            }
+        }
+        if !candidates.is_empty() {
+            println!("Logged in with none of the {} saved password(s).", candidates.len());
+        }
+        // ask only a person at a console, once
+        use std::io::IsTerminal;
+        if o.password.is_some() || !std::io::stdin().is_terminal() {
+            return Err(last.unwrap_or_else(|| "Login failed: no password. Put it in password.txt next to the exe.".into()));
+        }
+        let p = rpassword::prompt_password("NBT root password (the one from the SSH unlock): ").unwrap_or_default();
+        let n = Nbt::connect(&host, port, &o.user, &p)?;
+        *good.borrow_mut() = Some(p.clone());
+        if !o.yes && ask("Remember this password on this laptop (password.txt next to the exe)? [Y/n] ").to_lowercase() != "n" {
+            match std::fs::write(o.exe_dir.join("password.txt"), format!("{p}\n")) {
+                Ok(()) => println!("Saved: next time it logs in by itself."),
+                Err(e) => println!("Could not save it ({e}); it will ask again next time."),
+            }
+        }
+        Ok(n)
+    };
+    let reboot_now = |nbt: &Nbt| -> R<()> {
+        if !o.yes && ask("Reboot the head unit now? [Y/n] ").to_lowercase() == "n" {
+            return Ok(());
+        }
+        println!("Rebooting the head unit ...");
+        if ssh_reboot(nbt)? {
+            return Ok(println!("The head unit is rebooting."));
+        }
+        println!("nbt_reset is not on the unit, using the gateway instead");
+        gateway_reboot(&host, o.gateway.as_deref())
+    };
+    match o.action.as_str() {
+        "install" => {
+            let (version, files) = payload.unwrap();
+            let mut attempt = 1;
+            let nbt = loop {
+                let result = connect().and_then(|nbt| install(&nbt, &version, &files, o.slot, o.force).map(|_| nbt));
+                match result {
+                    Ok(nbt) => break nbt,
+                    Err(e) if attempt < TRIES && (e.starts_with(LINK) || e.starts_with("Read-back mismatch") || e.starts_with("No connection")) => {
+                        println!("\n{e}\nResuming (try {} of {TRIES}) - files already written are kept ...", attempt + 1);
+                        std::thread::sleep(Duration::from_secs(3));
+                        attempt += 1;
+                    }
+                    Err(e) => return Err(e),
+                }
+            };
+            println!("Took {:.1} s", start.elapsed().as_secs_f32());
+            if let Err(e) = reboot_now(&nbt) {
+                println!("\nCarPlay is installed. Only the automatic reboot did not work ({e}).");
+                println!("Reboot it yourself: hold the NBT's power (volume) button about 30 s until the screen restarts.");
+            }
+            println!("Then: HU Tool USB stick (if you used one) out of the NBT port, iPhone cable in.");
+            Ok(())
+        }
+        "uninstall" => {
+            let nbt = connect()?;
+            uninstall(&nbt)?;
+            if let Err(e) = reboot_now(&nbt) {
+                println!("\nRemoved. Only the automatic reboot did not work ({e}).");
+                println!("Reboot it yourself: hold the NBT's power (volume) button about 30 s until the screen restarts.");
+            }
+            Ok(())
+        }
+        "check" => check(&connect()?),
+        "logs" => {
+            let name = format!("nbt-logs-{}.zip", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0));
+            save_logs(&connect()?, &std::env::current_dir().unwrap_or_default().join(name))
+        }
+        _ => reboot_now(&connect()?),
+    }
+}
+
+#[cfg(windows)]
+#[link(name = "kernel32")]
+extern "system" {
+    fn AttachConsole(pid: u32) -> i32;
+    fn SetThreadExecutionState(flags: u32) -> u32;
+}
+
+fn main() {
+    let exe_dir = std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.to_path_buf())).unwrap_or_default();
+    if std::env::args().len() == 1 {
+        return gui::run(exe_dir); // double-clicked: the click window
+    }
+    // a window app has no console of its own: print into the PowerShell / cmd that started us (pipes need nothing)
+    #[cfg(windows)]
+    unsafe {
+        AttachConsole(u32::MAX);
+        // no sleep and no screen lock while a job runs (a remote helper's session would freeze); ends with the process
+        SetThreadExecutionState(0x8000_0000 | 0x1 | 0x2); // ES_CONTINUOUS | ES_SYSTEM_REQUIRED | ES_DISPLAY_REQUIRED
+    }
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let code = match parse(args, exe_dir) {
+        Err(e) => {
+            eprintln!("{e}\nusage: MAX-Screen-for-NBT [install|check|logs|reboot|uninstall|radxa-sd|radxa-setup|radxa-check] [--host IP] [--port N] [--user U] [--password PW] [--slot a|b] [--force] [--payload DIR] [--gateway IP] [--wifi SSID] [--yes]");
+            2
+        }
+        Ok(o) => {
+            println!("MAX Screen for NBT {} by E-Sys MAX (esysmax.com) - {}  (free; experimental, own risk; car parked, charger on)", env!("CARGO_PKG_VERSION"), o.action);
+            match run(&o) {
+                Ok(()) => 0,
+                Err(e) => {
+                    eprintln!("\nERROR: {e}");
+                    1
+                }
+            }
+        }
+    };
+    std::process::exit(code);
+}
+
+#[cfg(test)]
+mod tests {
+
+    #[test]
+    fn df_parse() {
+        assert_eq!(parse_df_avail("Filesystem 1K-blocks Used Available Use% Mounted on\n/dev/hd0t178 2048000 900000 1148000 44% /var\n"), Some(1148000));
+        assert_eq!(parse_df_avail("Filesystem 1k-blocks Used Available Capacity Mounted on\n/dev/a-very-long-name\n  2048000 900000 1148000 44% /var\n"), Some(1148000));
+        assert_eq!(parse_df_avail("df: not found"), None);
+        assert_eq!(parse_df_avail(""), None);
+    }
+
+    #[test]
+    fn iphone_hints() {
+        assert!(iphone_hint("usb: x\niap2: power: the iPhone may draw 1000 mA\nusb: the iPhone was unplugged", 0).unwrap().contains("500 mA"));
+        assert!(iphone_hint("power: the iPhone may draw 1000 mA\nairplay: auth-setup\nusb: the iPhone was unplugged", 0).is_none());
+        assert!(iphone_hint("lockdown: no answer", 0).unwrap().contains("cable"));
+        assert!(iphone_hint("", 5).unwrap().contains("cable"));
+        assert!(iphone_hint("usb: no CarPlay configuration (multiplexor + NCM) after the request", 0).unwrap().contains("Screen Time"));
+        assert!(iphone_hint("Tap Trust on the iPhone", 0).unwrap().contains("Trust"));
+        assert!(iphone_hint("Tap Trust on the iPhone\niap2: authentication succeeded", 0).is_none());
+    }
+    use super::*;
+
+    #[test]
+    fn cksum_matches_posix_tool() {
+        assert_eq!(posix_cksum(b"123456789"), 930766865); // printf 123456789 | cksum
+        assert_eq!(posix_cksum(b""), 4294967295);
+        let big: Vec<u8> = (0..70000u32).map(|i| (i * 7) as u8).collect();
+        assert_ne!(posix_cksum(&big), posix_cksum(&big[1..]));
+    }
+
+    #[test]
+    fn paths_outside_our_folders_are_refused() {
+        assert!(safe_path(&format!("{RT_DIR}/slot-a/boot.sh")));
+        assert!(safe_path(&format!("{PLUGIN_DIR}/libNbtAndroidAuto.so")));
+        for bad in [
+            "/etc/passwd".to_string(),
+            format!("{RT_DIR}/../../../../etc"),
+            format!("{RT_DIR}/./x"),
+            format!("{RT_DIR}/a b"),
+            format!("{RT_DIR}/x'; rm -rf /'"),
+            format!("{RT_DIR}/$(reboot)"),
+            format!("{RT_DIR}/`reboot`"),
+            format!("{RT_DIR}/*"),
+            format!("{RT_DIR}//x"),
+            format!("{RT_DIR}X/evil"),
+            format!("{RT_DIR}/"),
+            "/".to_string(),
+        ] {
+            assert!(!safe_path(&bad), "{bad}");
+            assert!(q(&bad).is_err());
+        }
+        assert!(safe_read_path(SLOT_INFO) && safe_read_path(&format!("{NATIVE_DIR}/knob.log")));
+        assert!(!safe_read_path("/fs/ram3/other") && !safe_read_path(&format!("{NATIVE_DIR}/../x")));
+    }
+
+    #[test]
+    fn cksum_output_parses() {
+        let m = parse_cksum(b"930766865 9 /var/opt/x\ngarbage\n1 2\n");
+        assert_eq!(m.get("/var/opt/x"), Some(&(930766865, 9)));
+        assert_eq!(m.len(), 1);
+    }
+
+    #[test]
+    fn options_parse() {
+        let o = parse(vec!["check".into(), "--port".into(), "31".into(), "--slot".into(), "B".into()], PathBuf::new()).unwrap();
+        assert_eq!((o.action.as_str(), o.port, o.slot), ("check", 31, Some('b')));
+        assert!(parse(vec!["--slot".into(), "c".into()], PathBuf::new()).is_err());
+        assert!(parse(vec!["--port".into()], PathBuf::new()).is_err());
+        assert!(parse(vec!["--bogus".into()], PathBuf::new()).is_err());
+    }
+
+    #[test]
+    fn hsfz_reset_frame() {
+        assert_eq!(hsfz_frame(1, &[0xF4, 0x63, 0x11, 0x01]), vec![0, 0, 0, 4, 0, 1, 0xF4, 0x63, 0x11, 0x01]);
+    }
+}

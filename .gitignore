@@ -1,0 +1,8 @@
+target/
+dist/
+*.part
+password.txt
+known-passwords.txt
+nbt-aa-history.txt
+nbt-logs-*.zip
+NBT-AndroidAuto-*.zip

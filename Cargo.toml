@@ -1,0 +1,31 @@
+[package]
+name = "max-screen-nbt"
+version = "1.0.0"
+edition = "2021"
+description = "MAX Screen for NBT by E-Sys MAX - works with Apple CarPlay: a free installer for the nbt-android-auto package"
+license = "GPL-3.0-only"
+build = "build.rs"
+publish = false
+
+[[bin]]
+name = "MAX-Screen-for-NBT"
+path = "src/main.rs"
+
+[dependencies]
+serde_json = "1"
+sha2 = "0.10"
+rpassword = "7"
+zip = { version = "9.9.0", default-features = false, features = ["deflate"] }
+russh = { version = "0.66", features = ["aws-lc-rs", "key-rsa", "des", "dsa"] }
+tokio = { version = "1.54.2", features = ["rt", "net", "time"] }
+eframe = { version = "0.38", default-features = false, features = ["default_fonts", "glow"] }
+
+[profile.release]
+opt-level = 3
+lto = true
+strip = true
+
+# release speed with the fake head unit tests' settings switched on (tests/run-all.sh); never shipped
+[profile.testhooks]
+inherits = "release"
+debug-assertions = true

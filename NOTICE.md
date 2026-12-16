@@ -1,0 +1,46 @@
+# NOTICE
+
+**MAX Screen for NBT** (works with Apple CarPlay) is published by E-Sys MAX (<https://esysmax.com>) as a free installer. It is
+based on nbt-android-auto by JayJay3071, Valentin Radu, nanaisu: <https://github.com/JayJay3071/nbt-android-auto>.
+
+## This installer
+
+- It is a Rust rewrite of the Python installer of nbt-android-auto. That installer is GPL-3.0-only. This
+  program is therefore licensed under the GNU General Public License version 3 only (GPL-3.0-only); see
+  [LICENSE](LICENSE). Its complete source is published with every copy of the program.
+- `radxa/` (embedded into the program for the wireless bridge set-up), except `nbt-light.sh`, is Valentin Radu's GPL-3.0-only code
+  from nbt-android-auto. Each file keeps its own copyright and SPDX header.
+- `radxa/nbt-light.sh` is not Valentin Radu's: E-Sys MAX wrote it for this installer (GPL-3.0-only, see its header).
+- E-Sys MAX's name, icon and link appear only as the publisher of this installer. The installer is free for
+  everyone. It has no licence check and does not need E-Sys MAX.
+
+## The CarPlay package (not part of this program)
+
+This program does not contain the CarPlay / Android Auto package. When the package is not on the PC yet, the
+installer downloads the official release zip of nbt-android-auto from its GitHub release:
+
+- release: <https://github.com/JayJay3071/nbt-android-auto/releases/tag/v2026.12.14>
+- file: `NBT-AndroidAuto-Python-2026.12.14.zip`
+- sha256: `8d73e42c5c69e4403a22ba83c05d0fe87f92498b71c0b85ef2bce10c5dd96aea` (as listed in that release's
+  SHA256SUMS.txt)
+
+The installer refuses any other file. It installs the package byte for byte as released, unmodified and
+unencrypted, with its About page and notices unchanged. The package is under its own licences: the PolyForm
+Noncommercial License 1.0.0 for the binary release, with Valentin Radu's GPL-3.0-only programs under his
+Additional Permission for Binary Releases. Its `nbt_carplay` (with FAAD2) is GPL-3.0. See the package's
+LICENSE.md and NOTICE.md.
+
+## Upstream notices (reproduced in full and unmodified; also shown on the installer's About tab)
+
+Required Notice: Copyright (c) 2026 the NBT Android Auto contributors
+
+Required Notice: Copyright (c) 2026 Valentin Radu <valentin.radu@valinet.ro>
+
+Required Notice: Copyright (c) 2026 JayJay3071 and the NBT Android Auto contributors
+
+Required Notice: Copyright (c) 2026 nanaisu - NBT-AAD (https://github.com/Sq00ky/Supra-iDrive6-Android-Auto)
+
+Source of the GPL-3.0-only contributions: <https://github.com/JayJay3071/nbt-android-auto>
+
+The full text of Valentin Radu's Additional Permission for Binary Releases is in
+[notices/PERMISSION-valinet-binary-releases.txt](notices/PERMISSION-valinet-binary-releases.txt), unmodified.
