@@ -1,9 +1,22 @@
 # NBT CarPlay - free CarPlay installer for BMW NBT (iDrive 4)
 
-A free one-click Windows installer that puts CarPlay / Android Auto on BMW NBT (iDrive 4) head units, and Android
-Auto on EntryNav2 head units, from the ENET cable or remotely. **[Download the latest version](../../releases/latest)**
+A free one-click Windows installer that puts CarPlay / Android Auto on BMW NBT (iDrive 4) head units, CarPlay
+Advanced Settings on NBT EVO (iDrive 5 / 6: it improves CarPlay that already works, it does not activate it) and Android Auto on EntryNav2 head units, from the ENET cable or remotely. **[Download the latest version](../../releases/latest)**
 
 Free for everyone: no licence, no account.
+
+▶ **[Watch the video on YouTube](https://youtu.be/HRrgjoR6nCI)** · Follow on [Instagram @esysmax](https://www.instagram.com/esysmax/)
+
+**Thanks to the people who made this possible.** NBT CarPlay only installs their work, unchanged; all the credit for
+what runs in the car goes to them:
+
+- **JayJay3071, Valentin Radu (valinet) and nanaisu**: [nbt-android-auto](https://github.com/JayJay3071/nbt-android-auto),
+  CarPlay and Android Auto on NBT
+- **Jiraiya43**: [EntryNav2-Android-Auto](https://github.com/Jiraiya43/EntryNav2-Android-Auto), Android Auto on EntryNav2
+- **st1ng**: [CarPlay Advanced Settings](https://github.com/st1ng/nbtevo-carplay-advanced), full-screen CarPlay, knob
+  and HUD directions on NBT EVO
+
+If it helps you, give their projects a star on GitHub.
 
 | | |
 |---|---|
@@ -73,7 +86,29 @@ already have BMW's own CarPlay. The same buttons do it; the app sees which head 
   "USB cable instead of wireless" in that menu (the app says so when the check finds it).
 - **Check**, **Save logs**, **Reboot** and **Uninstall** work there too.
 - [Compatibility list](https://github.com/Jiraiya43/EntryNav2-Android-Auto/blob/v1.0.0/docs/COMPATIBILITY.md)
-  (cars where it was tried). NBT EVO and CIC are not supported.
+  (cars where it was tried).
+
+## NBT EVO head units (iDrive 5 / 6): CarPlay Advanced Settings
+
+**This does not activate CarPlay.** It is only for NBT EVO cars where CarPlay already works (activated by BMW or a
+dealer); it adds to it. The open-source
+[CarPlay Advanced Settings](https://github.com/st1ng/nbtevo-carplay-advanced) project by st1ng adds to it: full-screen
+CarPlay, the iDrive knob and touchpad in CarPlay, and CarPlay's turn-by-turn directions in the cluster and the HUD.
+The same buttons do it; the app sees which head unit is on the cable.
+
+![NBT CarPlay on an NBT EVO: Check says what to do](docs/screenshot-nbtevo.png)
+
+- Its SSH must already be open, and CarPlay must already work (and the car be coded for apps for its menu). Type the root
+  password of your SSH access when asked (none is built in).
+- The app reads the head unit's software and finds it by hash in the project's own list, as the project's installer
+  does on a computer. A listed iDrive 5 software gets the full install; iDrive 6, and iDrive 5 software not on the
+  list yet, get the directions only, which change nothing in the HMI program (the project's installer from a Mac or
+  Linux computer can scan an unlisted software for the full install).
+- The official release (version 1.5.3, sha256 checked) is sent to the head unit and read back, then the project's own
+  installer runs there: it checks everything again, backs up every file it replaces, and puts all back if a step
+  fails. A copy of the one system file it changes (`/bin/start_screen.sh`, one line) is also kept on the laptop.
+- After the restart: Media/Radio > CarPlay Advanced Settings (every option starts off).
+- **Check**, **Save logs**, **Reboot** and **Uninstall** work there too; Uninstall puts the head unit back as it was.
 
 ## Remote install
 

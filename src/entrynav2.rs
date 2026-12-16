@@ -259,7 +259,7 @@ fn check(nbt: &Nbt, exe_dir: &PathBuf) -> R<()> {
         (sum.len() == 32).then(|| (sum.to_ascii_lowercase(), path.trim_start_matches('/').to_string()))
     }).collect();
     if on_car.is_empty() {
-        println!("Android Auto: not installed. Click Install.");
+        println!("Android Auto: not installed.\n\nTo do:\n  - Android Auto is not installed: click Install.");
         return Ok(());
     }
     let mut todo = Vec::new();
@@ -342,7 +342,7 @@ pub fn run(o: &Opts, nbt: &Nbt) -> R<()> {
             let path = official_package(&o.exe_dir, &PACKAGE)?;
             let data = std::fs::read(&path).map_err(|e| format!("cannot read {}: {e}", path.display()))?;
             let list = check_archive(&data)?;
-            println!("Package EntryNav2 Android Auto {VERSION}, {} files", list.len());
+            println!("Package EntryNav2 Android Auto {VERSION}, {} package files", list.len());
             let r = install(nbt, &data, &list);
             if r.is_err() {
                 let _ = nbt.run(&format!("rm -rf /tmp/{DIR} /tmp/{}", PACKAGE.file), b"", false);

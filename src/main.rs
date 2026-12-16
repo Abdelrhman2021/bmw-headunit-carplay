@@ -12,6 +12,7 @@
 #![windows_subsystem = "windows"]
 mod entrynav2;
 mod gui;
+mod nbtevo;
 mod radxa;
 
 use sha2::{Digest, Sha256};
@@ -1337,10 +1338,13 @@ fn run(o: &Opts) -> R<()> {
         }
         Ok(n)
     };
-    // which head unit (reads only): an EntryNav2 gets its own Android Auto package, everything else goes the NBT way
+    // which head unit (reads only): an EntryNav2 and an NBT EVO get their own package, everything else goes the NBT way
     let first = connect()?;
     if entrynav2::detect(&first)? {
         return entrynav2::run(o, &first);
+    }
+    if let Some(on) = nbtevo::detect(&first)? {
+        return nbtevo::run(o, &first, &on);
     }
     // the NBT package: a missing or damaged download is found before anything is written to the car
     let payload = if o.action == "install" {
