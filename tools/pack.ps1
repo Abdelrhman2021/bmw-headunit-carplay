@@ -9,6 +9,11 @@ $exeName = 'MAX-Screen-for-NBT.exe'
 Push-Location $root
 try {
     $env:AWS_LC_SYS_PREBUILT_NASM = '1'
+    # no build machine paths in the exe: the user folder (cargo's registry) and this folder become short neutral names
+    # (rustc applies the last prefix that matches, so the deeper one comes last)
+    $env:RUSTFLAGS = "--remap-path-prefix=$($env:USERPROFILE)=~ --remap-path-prefix=$root=max-screen-nbt"
+    # the same for the C code of the crypto library (its __FILE__ names): MSVC trims the user folder off
+    $env:CFLAGS = "/d1trimfile:$($env:USERPROFILE)\"
     cargo build --release
     if ($LASTEXITCODE -ne 0) { throw 'cargo build failed' }
 } finally { Pop-Location }

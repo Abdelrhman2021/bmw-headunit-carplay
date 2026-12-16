@@ -1,6 +1,6 @@
 [package]
 name = "max-screen-nbt"
-version = "1.0.0"
+version = "1.0.2"
 edition = "2021"
 description = "MAX Screen for NBT by E-Sys MAX - works with Apple CarPlay: a free installer for the nbt-android-auto package"
 license = "GPL-3.0-only"

@@ -83,6 +83,7 @@ struct App {
     wifi: String,
     wifi_pw: String,
     s: Arc<Mutex<Shared>>,
+    logo: Option<egui::TextureHandle>, // E-Sys MAX's, the window icon's picture
 }
 
 /// the password the command line tool would use first: password.txt, else the first line of known-passwords.txt
@@ -300,10 +301,20 @@ impl eframe::App for App {
         }
         egui::CentralPanel::default().show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 8.0;
+            // E-Sys MAX first: its logo and name, then the tool's name
+            let logo = self.logo.get_or_insert_with(|| {
+                let img = egui::ColorImage::from_rgba_unmultiplied([64, 64], include_bytes!("../icon/icon-64.rgba"));
+                ui.ctx().load_texture("esys-max-logo", img, egui::TextureOptions::LINEAR)
+            });
+            let logo = egui::load::SizedTexture::new(logo.id(), egui::vec2(48.0, 48.0));
             ui.horizontal(|ui| {
-                ui.heading(RichText::new("MAX Screen for NBT").size(26.0).strong());
+                ui.add(egui::Image::new(logo));
+                ui.vertical(|ui| {
+                    ui.label(RichText::new("E-Sys MAX").size(15.0).strong().color(Color32::from_rgb(224, 122, 47)));
+                    ui.heading(RichText::new("MAX Screen for NBT").size(26.0).strong());
+                });
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    link(ui, "by E-Sys MAX", ESYSMAX);
+                    link(ui, "esysmax.com", ESYSMAX);
                 });
             });
 
@@ -389,8 +400,6 @@ impl eframe::App for App {
                     self.button(ui, "uninstall", "Uninstall", true, &ctx);
                 });
             });
-            ui.label(RichText::new(BASED_ON).small());
-
             }
             // result
             if running {
@@ -479,12 +488,12 @@ pub fn run(exe_dir: PathBuf) {
         return; // the window is already open
     }
     let s = Arc::new(Mutex::new(Shared::default()));
-    let app = App { password: Some(saved_password(&exe_dir)).filter(|p| !p.is_empty()).unwrap_or_else(|| crate::DEFAULT_PASSWORD.to_string()), remember: true, exe_dir, confirm: None, close_warned: false, s: s.clone(), auto: None, tab: 0, wifi: String::new(), wifi_pw: String::new() };
+    let app = App { password: Some(saved_password(&exe_dir)).filter(|p| !p.is_empty()).unwrap_or_else(|| crate::DEFAULT_PASSWORD.to_string()), remember: true, exe_dir, confirm: None, close_warned: false, s: s.clone(), auto: None, tab: 0, wifi: String::new(), wifi_pw: String::new(), logo: None };
     let mut app = app;
-    app.auto = match std::env::var("NBT_GUI_TEST").as_deref() {
-        Ok("install") => Some("install"),
-        Ok("check") => Some("check"),
-        Ok("radxa-check") => Some("radxa-check"),
+    app.auto = match crate::test_hook("NBT_GUI_TEST").as_deref() {
+        Some("install") => Some("install"),
+        Some("check") => Some("check"),
+        Some("radxa-check") => Some("radxa-check"),
         _ => None,
     };
     let test = app.auto.is_some();

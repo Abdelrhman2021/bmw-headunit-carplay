@@ -1,8 +1,9 @@
-// The exe's icon and version details (compiled by build.rs with the Windows SDK's rc.exe).
+// The exe's icon and version details (compiled by build.rs with the Windows SDK's rc.exe; build.rs fills in
+// @VERSION@ / @VERSION_COMMAS@ from Cargo.toml, so the exe never shows another version).
 1 ICON "esys-max.ico"
 1 VERSIONINFO
-FILEVERSION 1,0,0,0
-PRODUCTVERSION 1,0,0,0
+FILEVERSION @VERSION_COMMAS@
+PRODUCTVERSION @VERSION_COMMAS@
 FILEOS 0x4
 FILETYPE 0x1
 BEGIN
@@ -12,9 +13,9 @@ BEGIN
     BEGIN
       VALUE "CompanyName", "E-Sys MAX (esysmax.com)"
       VALUE "FileDescription", "MAX Screen for NBT by E-Sys MAX - works with Apple CarPlay"
-      VALUE "FileVersion", "1.0.0"
+      VALUE "FileVersion", "@VERSION@"
       VALUE "ProductName", "MAX Screen for NBT"
-      VALUE "ProductVersion", "1.0.0"
+      VALUE "ProductVersion", "@VERSION@"
       VALUE "LegalCopyright", "GPL-3.0-only. Based on nbt-android-auto by JayJay3071, Valentin Radu, nanaisu"
       VALUE "OriginalFilename", "MAX-Screen-for-NBT.exe"
     END

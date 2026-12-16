@@ -19,8 +19,18 @@ fn main() {
         println!("cargo:warning=rc.exe not found: built without the icon and version details");
         return;
     };
-    let res = PathBuf::from(std::env::var("OUT_DIR").unwrap()).join("app.res");
-    let ok = std::process::Command::new(rc).args(["/nologo", "/fo"]).arg(&res).arg("icon/app.rc").status().map(|s| s.success()).unwrap_or(false);
+    let out = PathBuf::from(std::env::var("OUT_DIR").unwrap());
+    let res = out.join("app.res");
+    // the version from Cargo.toml, and the icon by its full path (the filled-in copy lives in OUT_DIR)
+    let version = std::env::var("CARGO_PKG_VERSION").unwrap();
+    let ico = std::fs::canonicalize("icon/esys-max.ico").unwrap().display().to_string().replace(r"\\?\", "").replace('\\', r"\\");
+    let text = std::fs::read_to_string("icon/app.rc").unwrap()
+        .replace("@VERSION_COMMAS@", &format!("{},0", version.replace('.', ",")))
+        .replace("@VERSION@", &version)
+        .replace("\"esys-max.ico\"", &format!("\"{ico}\""));
+    let filled = out.join("app.rc");
+    std::fs::write(&filled, text).unwrap();
+    let ok = std::process::Command::new(rc).args(["/nologo", "/fo"]).arg(&res).arg(&filled).status().map(|s| s.success()).unwrap_or(false);
     if !ok {
         panic!("rc.exe could not compile icon/app.rc");
     }
