@@ -22,6 +22,7 @@ Required Notice: Copyright (c) 2026 Valentin Radu <valentin.radu@valinet.ro>\n\n
 Required Notice: Copyright (c) 2026 JayJay3071 and the NBT Android Auto contributors\n\n\
 Required Notice: Copyright (c) 2026 nanaisu - NBT-AAD (https://github.com/Sq00ky/Supra-iDrive6-Android-Auto)";
 const PERMISSION: &str = include_str!("../notices/PERMISSION-valinet-binary-releases.txt");
+const AMBER: Color32 = Color32::from_rgb(230, 170, 60);
 const ENTRYNAV2: &str = "https://github.com/Jiraiya43/EntryNav2-Android-Auto";
 const ENCARPLAY: &str = "https://github.com/oguzkarcan/EntryNav2-CarPlay";
 const NBTEVO: &str = "https://github.com/st1ng/nbtevo-carplay-advanced";
@@ -214,9 +215,6 @@ fn watch_car(s: Arc<Mutex<Shared>>, ctx: egui::Context) {
 impl App {
     fn start(&mut self, action: &'static str, ctx: &egui::Context) {
         self.confirm = None;
-        if self.remember && !self.password.is_empty() {
-            let _ = std::fs::write(self.exe_dir.join("password.txt"), format!("{}\n", self.password));
-        }
         let car = {
             let mut g = self.s.lock().unwrap();
             if g.running {
@@ -254,6 +252,11 @@ impl App {
         cmd.current_dir(&self.exe_dir).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
         if !self.password.is_empty() && !radxa {
             cmd.env("NBT_PASSWORD", &self.password);
+        }
+        if self.remember {
+            cmd.env("NBT_REMEMBER", "1"); // saved by the job once it logged in with it: a typo never replaces a good one
+        } else {
+            cmd.env_remove("NBT_REMEMBER");
         }
         match (&remote, radxa) {
             (Some((_, _, code)), false) => { cmd.env("NBT_LINK_CODE", code); }
@@ -610,8 +613,14 @@ impl eframe::App for App {
                     let verdict = lines.iter().position(|l| l.starts_with("All good")).map(|i| lines[i].to_string()).or_else(|| {
                         lines.iter().position(|l| *l == "To do:").and_then(|i| lines.get(i + 1)).map(|l| format!("To do: {}", l.trim_start_matches("- ")))
                     });
+                    // installed or removed, but the restart did not happen: say so, with what to do
+                    let by_hand = log.lines().map(str::trim).find(|l| l.contains("it yourself:"));
                     match (action, verdict) {
-                        ("check" | "radxa-check", Some(v)) if v.starts_with("To do") => (Color32::from_rgb(230, 170, 60), v),
+                        ("install" | "uninstall", _) if by_hand.is_some() => {
+                            (AMBER, format!("{} But the automatic restart did not work. {}", if action == "install" { "Installed." } else { "Removed." }, by_hand.unwrap_or("")))
+                        }
+                        ("install", _) if log.contains("already installed: nothing to do") => (GREEN, "Already installed: nothing to do.".to_string()),
+                        ("check" | "radxa-check", Some(v)) if v.starts_with("To do") => (AMBER, v),
                         ("check" | "radxa-check", Some(v)) => (GREEN, v),
                         _ => (GREEN, t.to_string()),
                     }
@@ -619,9 +628,15 @@ impl eframe::App for App {
                     let e = log.lines().rev().find_map(|l| l.trim().strip_prefix("ERROR: ")).unwrap_or("Something went wrong - see the details below.");
                     (RED, e.to_string())
                 };
+                // under an error: what it means and what to do, in plain words
+                let help = (c != 0).then(|| log.lines().rev().find_map(|l| l.trim().strip_prefix("WHAT TO DO: "))).flatten();
                 egui::Frame::group(ui.style()).stroke(egui::Stroke::new(1.0, color)).inner_margin(10.0).show(ui, |ui| {
                     ui.set_width(ui.available_width());
-                    ui.label(RichText::new(text).color(color).strong());
+                    ui.add(egui::Label::new(RichText::new(text).color(color).strong()).wrap());
+                    if let Some(h) = help {
+                        ui.add_space(4.0);
+                        ui.add(egui::Label::new(RichText::new(format!("What to do: {h}"))).wrap());
+                    }
                 });
             }
 

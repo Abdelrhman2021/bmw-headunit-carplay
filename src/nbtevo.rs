@@ -173,7 +173,11 @@ fn unstage(nbt: &Nbt, on: &str) {
 
 /// the release's installer on the head unit, its lines shown indented; (exit code, output)
 fn on_unit(nbt: &Nbt, on: &str, args: &str, secs: u64) -> R<(i32, String)> {
-    let (code, out) = nbt.run_t(&format!("{on}/bin/sh {STAGE}/{SCRIPT} {args} 2>&1"), b"", false, secs)?;
+    // its output goes to a file on the unit, read after: a dropped link never cuts the installer off half way
+    // (writing to the closed link would stop it)
+    let (code, out) = nbt.run_t(&format!(
+        "{on}/bin/sh {STAGE}/{SCRIPT} {args} > {STAGE}/run.log 2>&1 < /dev/null; R=$?; cat {STAGE}/run.log; exit $R"
+    ), b"", false, secs)?;
     let out = String::from_utf8_lossy(&out).into_owned();
     out.lines().filter(|l| !l.trim().is_empty()).for_each(|l| println!("    {l}"));
     Ok((code, out))

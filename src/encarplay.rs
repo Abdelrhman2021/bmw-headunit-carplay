@@ -27,6 +27,7 @@ const STAGE: &str = "/tmp/carplay-stage";
 const DATA: &str = "/var/local/data/CarPlay";
 const BACKUP: &str = "/var/local/data/CarPlay/.install-backup";
 const PLUGIN: &str = "/opt/hmi/data/ro/Plugins/EntryCarPlay";
+const RUNLOG: &str = "/tmp/entrynav2-carplay-run.log";
 /// the installed files when the archive is not on this PC (check only); install takes them from the archive
 const FILES: [&str; 8] = [
     "opt/carplay/carplayd", "opt/carplay/THIRD_PARTY_NOTICES.md",
@@ -109,6 +110,12 @@ fn compat_verdict(out: &str) -> R<Vec<String>> {
     Ok(notes)
 }
 
+/// the command's output to a file on the unit, shown after: a dropped link never cuts the project's installer off
+/// half way (writing to the closed link would stop it), so it finishes or fails by itself
+fn detached(cmd: &str) -> String {
+    format!("{cmd} > {RUNLOG} 2>&1 < /dev/null; R=$?; cat {RUNLOG}; exit $R")
+}
+
 fn last_lines(out: &[u8]) -> String {
     let s = String::from_utf8_lossy(out);
     let v: Vec<&str> = s.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
@@ -135,11 +142,11 @@ fn install(nbt: &Nbt, gz: &[u8], list: &[(String, String)]) -> R<bool> {
     println!("  copy    {} ({} KB) to the head unit's memory", PACKAGE.file, gz.len() / 1024);
     let (_, got) = nbt.run(&format!("cat > {ARCHIVE} && wc -c < {ARCHIVE}"), gz, true)?;
     if String::from_utf8_lossy(&got).trim() != gz.len().to_string() {
-        return Err(format!("{LINK} (the package arrived incomplete)"));
+        return Err("The package arrived incomplete. Nothing was installed: click Install again.".into());
     }
     let (code, out) = nbt.run(&format!("mkdir -p {STAGE} && rm -rf {STAGE}/* && tar -xzf {ARCHIVE} -C {STAGE}"), b"", false)?;
     if code != 0 {
-        return Err(format!("{LINK} (the package did not unpack on the head unit: {})", last_lines(&out)));
+        return Err(format!("The package did not unpack on the head unit ({}). Nothing was installed: click Install again.", last_lines(&out)));
     }
     println!("  ok      unpacked");
     // 2. the package's compatibility check, changing nothing
@@ -156,7 +163,7 @@ fn install(nbt: &Nbt, gz: &[u8], list: &[(String, String)]) -> R<bool> {
     }
     println!("  ok      installer rehearsal");
     println!("  install {PLUGIN} and /opt/carplay (every changed file backed up in {BACKUP})");
-    let (code, out) = nbt.run_t(&installer, b"", false, 300)?;
+    let (code, out) = nbt.run_t(&detached(&installer), b"", false, 300)?;
     if code != 0 {
         return Err(format!("The installer stopped ({code}): {}. Click Uninstall to put back what it changed, then restart the head unit.", last_lines(&out)));
     }
@@ -166,7 +173,7 @@ fn install(nbt: &Nbt, gz: &[u8], list: &[(String, String)]) -> R<bool> {
         return Err(format!("Read back: {same} of {} files are right. Click Uninstall, restart the head unit, then click Install again.", list.len()));
     }
     println!("  ok      {} files read back", list.len());
-    let _ = nbt.run(&format!("rm -rf {STAGE} {ARCHIVE}"), b"", false);
+    let _ = nbt.run(&format!("rm -rf {STAGE} {ARCHIVE} {RUNLOG}"), b"", false);
     for n in &notes {
         println!("  note: {n}");
     }
@@ -187,7 +194,7 @@ fn uninstall(nbt: &Nbt) -> R<bool> {
     if code != 0 {
         return Err(format!("The uninstaller's rehearsal stopped ({code}): {}. Nothing was changed.", last_lines(&out)));
     }
-    let (code, out) = nbt.run_t(&script, b"", false, 300)?;
+    let (code, out) = nbt.run_t(&detached(&script), b"", false, 300)?;
     if code != 0 || nbt.read("test -e /opt/carplay/carplayd && echo CP_LEFT")?.contains("CP_LEFT") {
         return Err(format!("Could not remove Apple CarPlay ({code}): {}. Restart the head unit and try again.", last_lines(&out)));
     }
@@ -288,8 +295,15 @@ pub fn run(o: &Opts, nbt: &Nbt) -> R<()> {
             let list = check_archive(&data)?;
             println!("Package EntryNav2 Apple CarPlay {VERSION}, {} package files", list.len());
             let r = install(nbt, &data, &list);
-            if r.is_err() {
-                let _ = nbt.run(&format!("rm -rf {STAGE} {ARCHIVE}"), b"", false);
+            match &r {
+                // a dropped link: the installer may still be working from those files, so they stay
+                Err(e) if e.starts_with(LINK) => {
+                    return Err(format!("{e}\nThe installer goes on by itself on the head unit: wait 2 minutes, then click Check."));
+                }
+                Err(_) => {
+                    let _ = nbt.run(&format!("rm -rf {STAGE} {ARCHIVE} {RUNLOG}"), b"", false);
+                }
+                Ok(_) => {}
             }
             if !r? {
                 return Ok(());

@@ -10,6 +10,10 @@ Free for everyone: no licence, no account.
 > Without that the app finds no head unit ("No connection") and can only restart it. Not sure? Click **Save logs**:
 > it saves a report that says what is missing.
 
+It finds the car on any ENET setup: a plain ENET cable (169.254 addresses) or an adapter or router that hands out other
+addresses. It asks the same way E-Sys does (BMW's vehicle discovery) and only ever looks at a network where a BMW
+gateway answered, never at your home network. Every error comes with a plain "What to do" line.
+
 ▶ **[Watch the video on YouTube](https://youtu.be/HRrgjoR6nCI)** · Follow on [Instagram @esysmax](https://www.instagram.com/esysmax/)
 
 **Thanks to the people who made this possible.** NBT CarPlay only installs their work, unchanged; all the credit for

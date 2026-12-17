@@ -22,7 +22,7 @@ use std::borrow::Cow;
 use std::sync::Arc;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::io::{Read, Write};
-use std::net::{IpAddr, SocketAddr, TcpStream, ToSocketAddrs, UdpSocket};
+use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpStream, ToSocketAddrs, UdpSocket};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
@@ -411,7 +411,8 @@ impl Nbt {
     /// Write data to path.tmp and verify it in the same call (cksum); read back in full only if cksum is missing.
     fn upload(&self, path: &str, data: &[u8]) -> R<()> {
         let tmp = q(&format!("{path}.tmp"))?;
-        let (code, out) = self.run(&format!("cat > {tmp} && cksum {tmp}"), data, false)?;
+        // big files over a slow remote link: at least 20 KB/s before it counts as a dropped link
+        let (code, out) = self.run_t(&format!("cat > {tmp} && cksum {tmp}"), data, false, 180 + data.len() as u64 / 20_000)?;
         let ok = match parse_cksum(&out).into_values().next() {
             // a cksum that counts differently is no failure: then the full read-back decides
             Some(sum) => sum == (posix_cksum(data), data.len()) || self.run(&format!("cat {tmp}"), b"", false)?.1 == data,
@@ -922,7 +923,10 @@ fn gateway_reboot(host: &str, gateway: Option<&str>) -> R<()> {
         Some(g) => g.parse().map_err(|_| format!("bad gateway address {g}"))?,
         None => {
             println!("Looking for the car's gateway on ENET ...");
-            discover_gateway(source).ok_or("No gateway answered: ENET cable and ignition? Or hold the power button ~30 s.")?
+            let cars = car_networks();
+            cars.iter().find(|(l, _)| source == Some(IpAddr::V4(*l))).or(cars.first()).map(|(_, g)| IpAddr::V4(*g))
+                .or_else(|| discover_gateway(source))
+                .ok_or("No gateway answered: ENET cable and ignition? Or hold the power button ~30 s.")?
         }
     };
     println!("Reboot through the gateway {gw}");
@@ -1110,14 +1114,25 @@ fn port_state(host: &str, port: u16) -> &'static str {
     }
 }
 
-/// the 169.254 blocks of arp -a: the laptop's ENET address and what answered on the cable (no other network)
-fn enet_arp(text: &str) -> String {
+/// an arp -a block header ("Interface: 169.254.3.4 --- 0x5"; the word changes with the language, " --- 0x" does
+/// not): the laptop's address of that block
+fn arp_header(l: &str) -> Option<Ipv4Addr> {
+    l.contains(" --- 0x").then(|| l.split_whitespace().find_map(|w| w.parse().ok()))?
+}
+
+/// a block of the cable: link-local, or a laptop address where a BMW gateway answered the vehicle discovery
+fn car_block(ip: Ipv4Addr, car_ifs: &[Ipv4Addr]) -> bool {
+    ip.octets()[..2] == [169, 254] || car_ifs.contains(&ip)
+}
+
+/// the cable's blocks of arp -a: the laptop's ENET address and what answered on the cable (no other network)
+fn enet_arp(text: &str, car_ifs: &[Ipv4Addr]) -> String {
     let mut out = String::new();
     let mut on = false;
     for l in text.lines() {
         let t = l.trim();
-        if let Some(rest) = t.strip_prefix("Interface:").or_else(|| t.strip_prefix("Schnittstelle:")) {
-            on = rest.trim().starts_with("169.254.");
+        if t.contains(" --- 0x") {
+            on = arp_header(t).is_some_and(|ip| car_block(ip, car_ifs));
         }
         if on && !t.is_empty() {
             out.push_str(t);
@@ -1127,16 +1142,111 @@ fn enet_arp(text: &str) -> String {
     out
 }
 
+/// the devices of the cable's blocks (arp -a): no broadcast or multicast, not the laptop itself
+fn arp_neighbours(text: &str, car_ifs: &[Ipv4Addr]) -> Vec<String> {
+    let (mut v, mut on) = (Vec::new(), false);
+    for l in text.lines().map(str::trim) {
+        if let Some(ip) = arp_header(l) {
+            on = car_block(ip, car_ifs);
+            continue;
+        }
+        let Some(ip) = l.split_whitespace().next().and_then(|w| w.parse::<Ipv4Addr>().ok()) else { continue };
+        let o = ip.octets();
+        let broadcast = if o[..2] == [169, 254] { o[2..] == [255, 255] } else { o[3] == 255 };
+        if on && !ip.is_multicast() && !ip.is_broadcast() && !broadcast && !v.contains(&ip.to_string()) {
+            v.push(ip.to_string());
+        }
+    }
+    v
+}
+
+fn arp_text() -> String {
+    system_cmd(r"System32\arp.exe").arg("-a").output().map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).unwrap_or_default()
+}
+
+/// the laptop's IPv4 addresses from ipconfig (every language writes "IPv4" on that line); no loopback
+fn local_ipv4s(text: &str) -> Vec<Ipv4Addr> {
+    let mut v: Vec<Ipv4Addr> = text.lines().filter(|l| l.contains("IPv4"))
+        .filter_map(|l| l.rsplit(':').next()?.split(|c: char| !(c.is_ascii_digit() || c == '.')).find_map(|w| w.parse().ok()))
+        .filter(|ip: &Ipv4Addr| !ip.is_loopback() && !ip.is_unspecified())
+        .collect();
+    v.dedup();
+    v
+}
+
+/// a BMW gateway's answer to the vehicle discovery ("DIAGADR10BMWMAC...BMWVIN...")
+fn bmw_answer(b: &[u8]) -> bool {
+    b.len() > 6 && b.windows(3).any(|w| w == b"BMW")
+}
+
+/// Who answers BMW's vehicle discovery (UDP 6811 broadcast, the one E-Sys sends) from each laptop address:
+/// (laptop address, gateway). So a car is found on any address range (a Wi-Fi ENET adapter, a router), and only a
+/// network where a BMW gateway answered is ever looked at. A program on this laptop answering is not a car.
+fn discover(locals: &[Ipv4Addr], wait: Duration) -> Vec<(Ipv4Addr, Ipv4Addr)> {
+    let socks: Vec<(Ipv4Addr, UdpSocket)> = locals.iter().filter_map(|&ip| {
+        let s = UdpSocket::bind((ip, 0)).ok()?;
+        s.set_broadcast(true).ok()?;
+        s.set_nonblocking(true).ok()?;
+        let ask = [0, 0, 0, 0, 0, 0x11];
+        let _ = s.send_to(&ask, "255.255.255.255:6811");
+        if ip.octets()[..2] == [169, 254] {
+            let _ = s.send_to(&ask, "169.254.255.255:6811");
+        }
+        Some((ip, s))
+    }).collect();
+    let (mut found, mut buf, end) = (Vec::new(), [0u8; 512], Instant::now() + wait);
+    while !socks.is_empty() && Instant::now() < end {
+        for (ip, s) in &socks {
+            while let Ok((n, from)) = s.recv_from(&mut buf) {
+                if let IpAddr::V4(g) = from.ip() {
+                    if bmw_answer(&buf[..n]) && !locals.contains(&g) && !found.contains(&(*ip, g)) {
+                        found.push((*ip, g));
+                    }
+                }
+            }
+        }
+        std::thread::sleep(Duration::from_millis(30));
+    }
+    found
+}
+
+/// the cars on the laptop's networks, asked at most every 20 s (the window looks every few seconds); none in tests
+pub(crate) fn car_networks() -> Vec<(Ipv4Addr, Ipv4Addr)> {
+    static LAST: std::sync::Mutex<Option<(Instant, Vec<(Ipv4Addr, Ipv4Addr)>)>> = std::sync::Mutex::new(None);
+    if std::env::var("NBT_SCAN_HOSTS").is_ok() {
+        return Vec::new();
+    }
+    if let Some((t, v)) = LAST.lock().unwrap().as_ref() {
+        if t.elapsed() < Duration::from_secs(20) {
+            return v.clone();
+        }
+    }
+    let text = system_cmd(r"System32\ipconfig.exe").output().map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).unwrap_or_default();
+    let found = discover(&local_ipv4s(&text), Duration::from_millis(1500));
+    *LAST.lock().unwrap() = Some((Instant::now(), found.clone()));
+    found
+}
+
 /// Save logs when no head unit could be read: a text file of the cable, every address it tried with ports 22 and 31,
 /// and what that means. No user, PC or other network names in it.
 fn connection_report(o: &Opts, error: &str) -> R<()> {
-    let arp = system_cmd(r"System32\arp.exe").arg("-a").output().map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).unwrap_or_default();
+    let arp = arp_text();
+    let cars = car_networks();
+    let car_ifs: Vec<Ipv4Addr> = cars.iter().map(|c| c.0).collect();
+    let gateways: Vec<String> = cars.iter().map(|c| c.1.to_string()).collect();
     let ver = system_cmd(r"System32\cmd.exe").args(["/c", "ver"]).output().map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).unwrap_or_default();
     let mut hosts = vec![o.host.clone()];
     hosts.extend(car_hosts().into_iter().filter(|h| h != &o.host));
-    let mut r = format!("NBT CarPlay {} connection report\nWindows: {ver}\nError: {error}\n\nENET (arp -a, 169.254 only):\n", env!("CARGO_PKG_VERSION"));
-    let cable = enet_arp(&arp);
-    r.push_str(if cable.is_empty() { "  the laptop has no 169.254 address: no ENET connection\n" } else { &cable });
+    let mut r = format!("NBT CarPlay {} connection report\nWindows: {ver}\nError: {error}\n\nBMW gateways (vehicle discovery):\n", env!("CARGO_PKG_VERSION"));
+    if cars.is_empty() {
+        r.push_str("  none answered\n");
+    }
+    for (l, g) in &cars {
+        r.push_str(&format!("  {g} (laptop address {l})\n"));
+    }
+    r.push_str("\nENET (arp -a, the cable only):\n");
+    let cable = enet_arp(&arp, &car_ifs);
+    r.push_str(if cable.is_empty() { "  the laptop has no 169.254 address and no car answered: no ENET connection\n" } else { &cable });
     r.push_str("\nAddresses tried:\n");
     let mut seen = Vec::new();
     let mut ports = vec![22u16, 31];
@@ -1154,11 +1264,11 @@ fn connection_report(o: &Opts, error: &str) -> R<()> {
     let refused = seen.iter().find(|s| s.2.starts_with("refused"));
     let verdict = if let Some((h, p, _)) = ssh {
         format!("A head unit opens SSH at {h}:{p}, but the login failed: check the root password (the one from the SSH unlock).")
-    } else if let Some((h, _, _)) = refused.filter(|s| s.0 == DEFAULT_HOST || s.0 == EN_HOST) {
+    } else if let Some((h, _, _)) = refused.filter(|s| !gateways.contains(&s.0)) {
         format!("The head unit is at {h}, but SSH is closed: open it first (NBT: FeatureInstaller with a feature code, or an HU Tool USB stick in the NBT's USB port; NBT EVO / EntryNav2: their own SSH unlock).")
-    } else if cable.is_empty() {
+    } else if cable.is_empty() && cars.is_empty() {
         "No ENET connection: ENET cable from the laptop to the OBD port, ignition on, wait until iDrive has started.".to_string()
-    } else if arp_cable(&arp) {
+    } else if arp_cable(&arp) || !cars.is_empty() {
         "The car answers on the cable, but no head unit at its usual address. Turn the ignition off, wait until the screen is dark, \
          on again, wait until iDrive has started, then Check. If it still fails, SSH is not open yet (NBT: FeatureInstaller with a feature code, or an HU Tool USB stick)."
             .to_string()
@@ -1179,34 +1289,29 @@ fn connection_report(o: &Opts, error: &str) -> R<()> {
 pub(crate) fn cable_up() -> bool {
     let text = match std::env::var("NBT_TEST_ARP") {
         Ok(t) if cfg!(debug_assertions) => t,
-        _ => system_cmd(r"System32\arp.exe").arg("-a").output().map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).unwrap_or_default(),
+        _ => arp_text(),
     };
-    arp_cable(&text)
+    arp_cable(&text) || !car_networks().is_empty()
 }
 
 fn arp_cable(text: &str) -> bool {
-    let mut on_enet = false;
-    for l in text.lines().map(str::trim) {
-        if let Some(rest) = l.strip_prefix("Interface:").or_else(|| l.strip_prefix("Schnittstelle:")) {
-            on_enet = rest.trim().starts_with("169.254.");
-        } else if on_enet && l.split_whitespace().next().is_some_and(|ip| ip.starts_with("169.254.") && !ip.ends_with(".255.255")) {
-            return true;
-        }
-    }
-    false
+    !arp_neighbours(text, &[]).is_empty()
 }
 
-/// link-local neighbours Windows has seen on the ENET adapter (arp -a); NBT_SCAN_HOSTS replaces them in tests
+/// the devices on the cable (arp -a, plus the gateways that answered the vehicle discovery, last: they are not
+/// head units); NBT_SCAN_HOSTS replaces them in tests
 fn neighbours() -> Vec<String> {
-    let text = match std::env::var("NBT_SCAN_HOSTS") {
-        Ok(h) => h.replace(',', " "),
-        Err(_) => system_cmd(r"System32\arp.exe").arg("-a").output().map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).unwrap_or_default(),
-    };
-    text.split_whitespace()
-        .filter_map(|w| w.parse::<std::net::Ipv4Addr>().ok())
-        .filter(|ip| std::env::var("NBT_SCAN_HOSTS").is_ok() || (ip.octets()[..2] == [169, 254] && ip.octets()[2..] != [255, 255]))
-        .map(|ip| ip.to_string())
-        .collect()
+    if let Ok(h) = std::env::var("NBT_SCAN_HOSTS") {
+        return h.replace(',', " ").split_whitespace().filter(|w| w.parse::<Ipv4Addr>().is_ok()).map(String::from).collect();
+    }
+    let cars = car_networks();
+    let mut v = arp_neighbours(&arp_text(), &cars.iter().map(|c| c.0).collect::<Vec<_>>());
+    for (_, g) in cars {
+        if !v.contains(&g.to_string()) {
+            v.push(g.to_string());
+        }
+    }
+    v
 }
 
 /// the head unit: the usual address first, then every link-local neighbour; port 22, then 31 (HU Tool unlock).
@@ -1421,6 +1526,10 @@ fn run(o: &Opts) -> R<()> {
         for p in &candidates {
             match Nbt::connect(&host, port, &o.user, p) {
                 Ok(n) => {
+                    // the window's "Remember": its typed password is kept only once it has logged in
+                    if Some(p) == o.password.as_ref() && good.borrow().is_none() && std::env::var("NBT_REMEMBER").is_ok() {
+                        let _ = std::fs::write(o.exe_dir.join("password.txt"), format!("{p}\n"));
+                    }
                     *good.borrow_mut() = Some(p.clone());
                     return Ok(n);
                 }
@@ -1466,7 +1575,16 @@ fn run(o: &Opts) -> R<()> {
         if !o.payload.join("manifest.json").exists() {
             unpack_release(&o.exe_dir, &o.payload)?;
         }
-        Some(load_payload(&o.payload)?)
+        match load_payload(&o.payload) {
+            // the app's own unpacked folder, cut short or of an older release: unpacked again once from the release zip
+            Err(e) if o.payload == o.exe_dir.join("payload") => {
+                println!("The unpacked CarPlay files are not right ({e}): unpacking them again ...");
+                let _ = std::fs::remove_dir_all(&o.payload);
+                unpack_release(&o.exe_dir, &o.payload)?;
+                Some(load_payload(&o.payload)?)
+            }
+            r => Some(r?),
+        }
     } else {
         None
     };
@@ -1491,9 +1609,18 @@ fn run(o: &Opts) -> R<()> {
                 let result = conn().and_then(|nbt| install(&nbt, &version, &files, o.slot, o.force).map(|_| nbt));
                 match result {
                     Ok(nbt) => break nbt,
-                    Err(e) if attempt < TRIES && (e.starts_with(LINK) || e.starts_with("Read-back mismatch") || e.starts_with("No connection")) => {
+                    Err(e) if attempt < TRIES && (e.starts_with(LINK) || e.starts_with("Read-back mismatch") || e.starts_with("No connection")
+                        || e.starts_with("SSH handshake failed")) => {
                         println!("\n{e}\nResuming (try {} of {TRIES}) - files already written are kept ...", attempt + 1);
                         std::thread::sleep(Duration::from_secs(3));
+                        // a head unit that restarted needs up to 3 minutes before its SSH answers again
+                        let until = Instant::now() + Duration::from_secs(180);
+                        if !ssh_answers(&host, port) {
+                            println!("Waiting for the head unit to answer again (up to 3 minutes; keep the ignition on) ...");
+                            while !ssh_answers(&host, port) && Instant::now() < until {
+                                std::thread::sleep(Duration::from_secs(5));
+                            }
+                        }
                         attempt += 1;
                     }
                     Err(e) => return Err(e),
@@ -1532,6 +1659,39 @@ extern "system" {
     fn SetThreadExecutionState(flags: u32) -> u32;
 }
 
+const STUCK: &str = "Try once more. If it fails again, click Save logs and send the file to support at esysmax.com.";
+
+/// What an error means for a person and what to do next (printed under it; the window shows it too)
+fn explain(e: &str) -> Option<&'static str> {
+    let has = |k: &str| e.contains(k);
+    Some(if has("car link") {
+        return None; // those already say what to do
+    } else if e.starts_with("No connection") {
+        "No head unit opened SSH. Most often SSH was never opened on this head unit: a stock NBT has it closed and this app \
+         cannot open it. Unlock it once (FeatureInstaller with a feature code, or an HU Tool USB stick in the NBT's USB port), \
+         then try again. Already unlocked? ENET cable in, ignition on, wait until iDrive has fully started, then click Check. \
+         Restart works without SSH. Click Save logs: it saves a report of what answered on the cable."
+    } else if e.starts_with("Login failed") {
+        "A head unit answered, but not with this password. Type the root password that came with your SSH unlock, then try again."
+    } else if e.starts_with(LINK) || e.starts_with("SSH handshake") {
+        "The connection to the head unit dropped (cable moved, laptop asleep, ignition off, or the head unit restarted). \
+         Keep the ignition on, wait until iDrive has started, then click the same button again: what was written already is kept."
+    } else if e.starts_with("Payload missing") || e.starts_with("Payload damaged") || has("is not the official") || has("before the slots") {
+        "The package on this laptop is missing, cut short or not the official one. Put the laptop on the internet (Wi-Fi), then click \
+         Install again: it downloads the official package by itself and checks it. Nothing was sent to the car."
+    } else if e.starts_with("Unsupported head unit") || e.starts_with("This is not a QNX") {
+        "This is not an original NBT (iDrive 4) the CarPlay package runs on (it needs the NBT's own video and media parts). \
+         NBT EVO and EntryNav2 are found by themselves. Not sure which head unit it is? Click Save logs and send the file."
+    } else if has("gateway") || e.starts_with("nbt_reset failed") || has("refused the reset") {
+        "The restart did not go through. Restart it by hand: hold the head unit's power button about 30 s until the screen restarts."
+    } else if e.starts_with("Command failed") || e.starts_with("Cannot write") || e.starts_with("Read-back mismatch")
+        || e.starts_with("Could not remove") || has("read-only") || has("could not be made writable") {
+        "The head unit did not take a write. Click Reboot head unit, wait until iDrive has started, then try again."
+    } else {
+        return None;
+    })
+}
+
 fn main() {
     let exe_dir = std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.to_path_buf())).unwrap_or_default();
     if std::env::args().len() == 1 {
@@ -1562,6 +1722,7 @@ fn main() {
                 Ok(()) => 0,
                 Err(e) => {
                     eprintln!("\nERROR: {e}");
+                    eprintln!("WHAT TO DO: {}", explain(&e).unwrap_or(STUCK));
                     1
                 }
             }
@@ -1657,11 +1818,42 @@ mod tests {
         let alone = "Interface: 169.254.20.7 --- 0x9\n  169.254.255.255  ff-ff  static\n  224.0.0.22  01-00  static\n";
         assert!(!arp_cable(alone)); // our own address only: nothing answered on the cable
         assert!(!arp_cable("Interface: 192.168.1.5 --- 0x5\n  169.254.1.1  aa  dynamic\n"));
-        let only = enet_arp(up);
+        let only = enet_arp(up, &[]);
         assert!(only.contains("169.254.12.40") && !only.contains("192.168")); // the home network never goes in the report
+        // another language, the laptop's own address and the broadcast are not devices
+        let fr = "Interface : 169.254.20.7 --- 0x9\n  Adresse Internet  Adresse physique\n  169.254.12.255  00-01  dynamique\n  169.254.255.255  ff  statique\n";
+        assert_eq!(arp_neighbours(fr, &[]), vec!["169.254.12.255"]);
+        // a car on another range counts only where a BMW gateway answered from that laptop address
+        let wifi = "Interface: 192.168.16.5 --- 0x7\n  192.168.16.216  aa  dynamic\n  192.168.16.229  bb  dynamic\n  192.168.16.255  ff  static\n  224.0.0.22  01  static\n";
+        assert!(arp_neighbours(wifi, &[]).is_empty());
+        assert_eq!(arp_neighbours(wifi, &["192.168.16.5".parse().unwrap()]), vec!["192.168.16.216", "192.168.16.229"]);
+        assert!(enet_arp(wifi, &["192.168.16.5".parse().unwrap()]).contains("192.168.16.229"));
         assert!(parse(vec!["--slot".into(), "c".into()], PathBuf::new()).is_err());
         assert!(parse(vec!["--port".into()], PathBuf::new()).is_err());
         assert!(parse(vec!["--bogus".into()], PathBuf::new()).is_err());
+    }
+
+    #[test]
+    fn laptop_addresses_and_discovery() {
+        let en = "Ethernet adapter Ethernet 2:\n   IPv4 Address. . . . . . . . . . . : 169.254.20.7(Preferred)\n   Subnet Mask . . : 255.255.0.0\n";
+        let de = "   IPv4-Adresse  . . . . . . . . . . : 192.168.16.5(Bevorzugt)\n   IPv4-Adresse . . : 127.0.0.1\n";
+        assert_eq!(local_ipv4s(en), vec!["169.254.20.7".parse::<Ipv4Addr>().unwrap()]);
+        assert_eq!(local_ipv4s(de), vec!["192.168.16.5".parse::<Ipv4Addr>().unwrap()]);
+        assert!(bmw_answer(b"\0\0\0\x32\0\x11DIAGADR10BMWMAC001A37BMWVINWBA3A5C50CF256985"));
+        assert!(!bmw_answer(b"\0\0\0\0\0\x11") && !bmw_answer(b"hello there"));
+        assert!(discover(&[], Duration::from_millis(50)).is_empty());
+    }
+
+    #[test]
+    fn every_common_error_is_explained() {
+        for e in ["No connection: no head unit answered on the ENET cable (looked at 169.254.199.99)", "Login failed: the head unit did not accept",
+                  "Link lost (timeout: cat)", "SSH handshake failed: x", "Payload missing: the package could not be downloaded",
+                  "Unsupported head unit: Cinemo NmeCmdLine (video decoder) not found.", "No gateway answered: ENET cable and ignition?",
+                  "Read-back mismatch: /var/opt/x", "The HMI data directory is read-only: restart"] {
+            assert!(explain(e).is_some(), "{e}");
+        }
+        assert!(explain("No connection to the customer's car link at 10.0.0.2").is_none()); // says it itself
+        assert!(explain("something new").is_none());
     }
 
     #[test]
