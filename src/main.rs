@@ -10,7 +10,9 @@
 //! reboot. CLI: NBT-CarPlay [install|check|logs|reboot|uninstall|radxa-sd|radxa-setup|radxa-check] [--host IP] [--port 22] [--user root] [--password PW]
 //!      [--slot a|b] [--force] [--payload DIR] [--gateway IP]
 #![windows_subsystem = "windows"]
+mod entrynav2;
 mod gui;
+mod nbtevo;
 mod radxa;
 
 use sha2::{Digest, Sha256};
@@ -24,6 +26,8 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 const DEFAULT_HOST: &str = "169.254.199.99";
+/// where EntryNav2 head units answer on the ENET cable (the EntryNav2-Android-Auto guide's reference car)
+const EN_HOST: &str = "169.254.1.0";
 const RT_DIR: &str = "/var/opt/hmi/data/rw/NbtAndroidAutoRT";
 const PLUGIN_DIR: &str = "/var/opt/hmi/data/rw/Plugins/NbtAndroidAuto";
 const SLOT_INFO: &str = "/fs/ram3/nbt-aa-slot-info";
@@ -34,15 +38,15 @@ const SLOT_MARK: &str = "unproven";
 const SLOT_PROVEN: &str = "proven";
 const TRIES: u32 = 3;
 
-type R<T> = Result<T, String>;
+pub(crate) type R<T> = Result<T, String>;
 
 /// errors of the link itself (cable, ignition, a restart of the unit): worth reconnecting and resuming
-const LINK: &str = "Link lost";
+pub(crate) const LINK: &str = "Link lost";
 
 // ---------------------------------------------------------------------------------------------------------------
 // safety: every path that goes into a command is checked here, so no command can touch anything outside our folders
 
-fn safe_name(n: &str) -> bool {
+pub(crate) fn safe_name(n: &str) -> bool {
     !n.is_empty() && n != "." && n != ".." && n.bytes().all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
 }
 
@@ -288,13 +292,13 @@ fn ssh_offer(addr: &std::net::SocketAddr) -> String {
     go().unwrap_or_else(|e| format!("(could not read the offer: {e})"))
 }
 
-struct Nbt {
+pub(crate) struct Nbt {
     rt: tokio::runtime::Runtime,
     h: client::Handle<Client>,
 }
 
 impl Nbt {
-    fn connect(host: &str, port: u16, user: &str, password: &str) -> R<Nbt> {
+    pub(crate) fn connect(host: &str, port: u16, user: &str, password: &str) -> R<Nbt> {
         let addr = (host, port).to_socket_addrs().map_err(|e| format!("Bad address {host}: {e}"))?.next().ok_or("bad address")?;
         let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().map_err(|e| e.to_string())?;
         let mut last = String::new();
@@ -353,7 +357,7 @@ impl Nbt {
                 }
             }
             if !ok {
-                return Err("Login failed: the NBT did not accept this root password. The app also tried the public default (ts&SK412): this unit uses its own password - the one that came with its SSH unlock (HU Tool / FeatureInstaller). Saved a wrong one? Delete password.txt next to the exe.".to_string());
+                return Err("Login failed: the head unit did not accept this root password. The app also tried the public NBT default (ts&SK412): this unit uses its own password - the one that came with its SSH unlock (NBT: HU Tool / FeatureInstaller; EntryNav2: the unlock service). Saved a wrong one? Delete password.txt next to the exe.".to_string());
             }
             Ok(h)
         })?;
@@ -361,10 +365,10 @@ impl Nbt {
         Ok(Nbt { rt, h })
     }
 
-    fn run(&self, cmd: &str, stdin: &[u8], check: bool) -> R<(i32, Vec<u8>)> {
+    pub(crate) fn run(&self, cmd: &str, stdin: &[u8], check: bool) -> R<(i32, Vec<u8>)> {
         self.run_t(cmd, stdin, check, 180)
     }
-    fn run_t(&self, cmd: &str, stdin: &[u8], check: bool, secs: u64) -> R<(i32, Vec<u8>)> {
+    pub(crate) fn run_t(&self, cmd: &str, stdin: &[u8], check: bool, secs: u64) -> R<(i32, Vec<u8>)> {
         let (code, out, err) = self.rt.block_on(async {
             tokio::time::timeout(Duration::from_secs(secs), async {
                 let link = |what: &str, e: russh::Error| format!("{LINK} ({what}: {e})");
@@ -399,7 +403,7 @@ impl Nbt {
         Ok((code, out))
     }
 
-    fn read(&self, cmd: &str) -> R<String> {
+    pub(crate) fn read(&self, cmd: &str) -> R<String> {
         Ok(String::from_utf8_lossy(&self.run(cmd, b"", false)?.1).into_owned())
     }
 
@@ -484,7 +488,7 @@ fn free_kb(nbt: &Nbt) -> Option<u64> {
     parse_df_avail(&out).map(|b| if out.contains("512") { b / 2 } else { b })
 }
 
-fn parse_df_avail(out: &str) -> Option<u64> {
+pub(crate) fn parse_df_avail(out: &str) -> Option<u64> {
     let f: Vec<&str> = out.lines().rev().find(|l| !l.trim().is_empty())?.split_whitespace().collect();
     if f.len() < 4 || !f[f.len() - 2].ends_with('%') {
         return None;
@@ -977,7 +981,7 @@ fn gateway_reboot(host: &str, gateway: Option<&str>) -> R<()> {
 
 // ---------------------------------------------------------------------------------------------------------------
 
-fn ask(prompt: &str) -> String {
+pub(crate) fn ask(prompt: &str) -> String {
     print!("{prompt}");
     let _ = std::io::stdout().flush();
     let mut s = String::new();
@@ -985,21 +989,21 @@ fn ask(prompt: &str) -> String {
     s.trim().to_string()
 }
 
-struct Opts {
-    port_given: bool,
-    host_given: bool,
-    exe_dir: PathBuf,
-    action: String,
-    host: String,
-    port: u16,
-    user: String,
-    password: Option<String>,
-    slot: Option<char>,
-    force: bool,
-    payload: PathBuf,
-    gateway: Option<String>,
-    yes: bool,
-    wifi: Option<String>,
+pub(crate) struct Opts {
+    pub(crate) port_given: bool,
+    pub(crate) host_given: bool,
+    pub(crate) exe_dir: PathBuf,
+    pub(crate) action: String,
+    pub(crate) host: String,
+    pub(crate) port: u16,
+    pub(crate) user: String,
+    pub(crate) password: Option<String>,
+    pub(crate) slot: Option<char>,
+    pub(crate) force: bool,
+    pub(crate) payload: PathBuf,
+    pub(crate) gateway: Option<String>,
+    pub(crate) yes: bool,
+    pub(crate) wifi: Option<String>,
 }
 
 fn parse(args: Vec<String>, exe_dir: PathBuf) -> R<Opts> {
@@ -1071,6 +1075,124 @@ pub(crate) fn system_cmd(rel: &str) -> std::process::Command {
     c
 }
 
+/// where a head unit may answer: the NBT's usual address, the EntryNav2's, then every link-local neighbour
+pub(crate) fn car_hosts() -> Vec<String> {
+    let mut v = vec![DEFAULT_HOST.to_string()];
+    // tests list their own addresses only (NBT_SCAN_HOSTS)
+    if std::env::var("NBT_SCAN_HOSTS").is_err() {
+        v.push(EN_HOST.to_string());
+    }
+    for h in neighbours() {
+        if !v.contains(&h) {
+            v.push(h);
+        }
+    }
+    v
+}
+
+/// What one address does on a port: the SSH greeting, a refusal (a device is there, that port closed) or nothing.
+fn port_state(host: &str, port: u16) -> &'static str {
+    let Some(addr) = (host, port).to_socket_addrs().ok().and_then(|mut a| a.next()) else { return "bad address" };
+    match TcpStream::connect_timeout(&addr, Duration::from_millis(1500)) {
+        Err(e) if e.kind() == std::io::ErrorKind::ConnectionRefused => "refused (a device is there, this port is closed)",
+        Err(_) => "no answer",
+        Ok(mut s) => {
+            let _ = s.set_read_timeout(Some(Duration::from_secs(4)));
+            let mut b = [0u8; 4];
+            match s.read_exact(&mut b) {
+                Ok(()) if &b == b"SSH-" => "SSH open",
+                _ => "open, but not SSH",
+            }
+        }
+    }
+}
+
+/// the 169.254 blocks of arp -a: the laptop's ENET address and what answered on the cable (no other network)
+fn enet_arp(text: &str) -> String {
+    let mut out = String::new();
+    let mut on = false;
+    for l in text.lines() {
+        let t = l.trim();
+        if let Some(rest) = t.strip_prefix("Interface:").or_else(|| t.strip_prefix("Schnittstelle:")) {
+            on = rest.trim().starts_with("169.254.");
+        }
+        if on && !t.is_empty() {
+            out.push_str(t);
+            out.push('\n');
+        }
+    }
+    out
+}
+
+/// Save logs when no head unit could be read: a text file of the cable, every address it tried with ports 22 and 31,
+/// and what that means. No user, PC or other network names in it.
+fn connection_report(o: &Opts, error: &str) -> R<()> {
+    let arp = system_cmd(r"System32\arp.exe").arg("-a").output().map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).unwrap_or_default();
+    let ver = system_cmd(r"System32\cmd.exe").args(["/c", "ver"]).output().map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).unwrap_or_default();
+    let mut hosts = vec![o.host.clone()];
+    hosts.extend(car_hosts().into_iter().filter(|h| h != &o.host));
+    let mut r = format!("NBT CarPlay {} connection report\nWindows: {ver}\nError: {error}\n\nENET (arp -a, 169.254 only):\n", env!("CARGO_PKG_VERSION"));
+    let cable = enet_arp(&arp);
+    r.push_str(if cable.is_empty() { "  the laptop has no 169.254 address: no ENET connection\n" } else { &cable });
+    r.push_str("\nAddresses tried:\n");
+    let mut seen = Vec::new();
+    let mut ports = vec![22u16, 31];
+    if o.port_given && !ports.contains(&o.port) {
+        ports.insert(0, o.port);
+    }
+    for h in &hosts {
+        for &p in &ports {
+            let st = port_state(h, p);
+            r.push_str(&format!("  {h}:{p}  {st}\n"));
+            seen.push((h.clone(), p, st));
+        }
+    }
+    let ssh = seen.iter().find(|s| s.2 == "SSH open");
+    let refused = seen.iter().find(|s| s.2.starts_with("refused"));
+    let verdict = if let Some((h, p, _)) = ssh {
+        format!("A head unit opens SSH at {h}:{p}, but the login failed: check the root password (the one from the SSH unlock).")
+    } else if let Some((h, _, _)) = refused.filter(|s| s.0 == DEFAULT_HOST || s.0 == EN_HOST) {
+        format!("The head unit is at {h}, but SSH is closed: open it first (NBT: FeatureInstaller with a feature code, or an HU Tool USB stick in the NBT's USB port; NBT EVO / EntryNav2: their own SSH unlock).")
+    } else if cable.is_empty() {
+        "No ENET connection: ENET cable from the laptop to the OBD port, ignition on, wait until iDrive has started.".to_string()
+    } else if arp_cable(&arp) {
+        "The car answers on the cable, but no head unit at its usual address. Turn the ignition off, wait until the screen is dark, \
+         on again, wait until iDrive has started, then Check. If it still fails, SSH is not open yet (NBT: FeatureInstaller with a feature code, or an HU Tool USB stick)."
+            .to_string()
+    } else {
+        "The laptop has an ENET address but nothing answers on the cable: ignition on? Try another ENET cable or USB port.".to_string()
+    };
+    r.push_str(&format!("\nWhat it means: {verdict}\n"));
+    let name = format!("nbt-connection-report-{}.txt", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0));
+    let path = std::env::current_dir().unwrap_or_default().join(&name);
+    std::fs::write(&path, &r).map_err(|e| format!("cannot save {}: {e}", path.display()))?;
+    println!("No head unit to read, so this is a report of the connection:\n\n{r}\nSaved: {}", path.display());
+    println!("Send that file to support at esysmax.com (or as a photo of this window).");
+    Ok(())
+}
+
+/// The laptop has an ENET (169.254.x.x) address and the car answered on it: the cable and the car are there, only no
+/// head unit opened SSH. Read from arp -a: an "Interface: 169.254..." block with a 169.254 neighbour.
+pub(crate) fn cable_up() -> bool {
+    let text = match std::env::var("NBT_TEST_ARP") {
+        Ok(t) if cfg!(debug_assertions) => t,
+        _ => system_cmd(r"System32\arp.exe").arg("-a").output().map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).unwrap_or_default(),
+    };
+    arp_cable(&text)
+}
+
+fn arp_cable(text: &str) -> bool {
+    let mut on_enet = false;
+    for l in text.lines().map(str::trim) {
+        if let Some(rest) = l.strip_prefix("Interface:").or_else(|| l.strip_prefix("Schnittstelle:")) {
+            on_enet = rest.trim().starts_with("169.254.");
+        } else if on_enet && l.split_whitespace().next().is_some_and(|ip| ip.starts_with("169.254.") && !ip.ends_with(".255.255")) {
+            return true;
+        }
+    }
+    false
+}
+
 /// link-local neighbours Windows has seen on the ENET adapter (arp -a); NBT_SCAN_HOSTS replaces them in tests
 fn neighbours() -> Vec<String> {
     let text = match std::env::var("NBT_SCAN_HOSTS") {
@@ -1094,7 +1216,7 @@ fn find_car(o: &Opts) -> R<(String, u16)> {
     for round in 0..3 {
         let mut hosts = vec![o.host.clone()];
         if !o.host_given {
-            hosts.extend(neighbours().into_iter().filter(|h| h != &o.host));
+            hosts.extend(car_hosts().into_iter().filter(|h| h != &o.host));
         }
         for h in &hosts {
             for &p in &ports {
@@ -1117,7 +1239,7 @@ fn find_car(o: &Opts) -> R<(String, u16)> {
             if link_code().is_some() {
                 return Err(format!("No connection to the customer's car link at {}: is its window open, the VPN on at both ends, the ENET cable in and the ignition on?", hosts.join(", ")));
             }
-            return Err(format!("No connection: no head unit answered on the ENET cable (looked at {}). Cable in, ignition on, NBT started?", hosts.join(", ")));
+            return Err(format!("No connection: no head unit answered on the ENET cable (looked at {}). Cable in, ignition on, iDrive started?", hosts.join(", ")));
         }
     }
     unreachable!()
@@ -1134,26 +1256,42 @@ const MANIFEST_SHA256: &str = "12ff0ade4d95647adb2a1063b049c46b6f55d4cb10fc36f3d
 
 /// Test settings for the fake head unit tests (another package, URL or Downloads folder). They exist only in test
 /// builds (debug assertions on): a release build never reads them.
-fn test_hook(name: &str) -> Option<String> {
+pub(crate) fn test_hook(name: &str) -> Option<String> {
     if cfg!(debug_assertions) { std::env::var(name).ok() } else { None }
 }
 
-fn sha256_hex(data: &[u8]) -> String {
+pub(crate) fn sha256_hex(data: &[u8]) -> String {
     Sha256::digest(data).iter().map(|b| format!("{b:02x}")).collect()
 }
 
-/// The official release zip: one next to the exe or in Downloads whose sha256 is the release's, else downloaded
-/// (Windows' own curl.exe) and checked before it is used. Anything else is refused: nothing reaches the car.
-fn official_package(exe_dir: &PathBuf) -> R<PathBuf> {
-    // the fake head unit tests install a test package of their own
-    let want = test_hook("NBT_TEST_PACKAGE_SHA256").unwrap_or_else(|| PACKAGE_SHA256.to_string());
+/// An official release this installer can put on a head unit: never bundled, taken from this PC when it is here
+/// already (its sha256 is the release's), otherwise downloaded from the project's GitHub release.
+pub(crate) struct Package {
+    pub prefix: &'static str, // file names it may have on this PC (lower case)
+    pub ext: &'static str,
+    pub file: &'static str,
+    pub url: &'static str,
+    pub sha256: &'static str,
+    pub sha_hook: &'static str, // test builds only: another sha256 / URL (fake head unit tests)
+    pub url_hook: &'static str,
+    pub what: &'static str,
+}
+
+const NBT_PACKAGE: Package = Package {
+    prefix: "nbt-androidauto", ext: ".zip", file: PACKAGE_FILE, url: PACKAGE_URL, sha256: PACKAGE_SHA256,
+    sha_hook: "NBT_TEST_PACKAGE_SHA256", url_hook: "NBT_PACKAGE_URL", what: "CarPlay package",
+};
+
+/// The release file on this PC (next to the exe or in Downloads), checked; and whether another file of that name was seen.
+pub(crate) fn local_package(exe_dir: &PathBuf, p: &Package) -> (Option<PathBuf>, bool) {
+    let want = test_hook(p.sha_hook).unwrap_or_else(|| p.sha256.to_string());
     let downloads = test_hook("NBT_DOWNLOADS").map(PathBuf::from)
         .or_else(|| std::env::var("USERPROFILE").ok().map(|u| PathBuf::from(u).join("Downloads")));
     let mut found: Vec<(std::time::SystemTime, PathBuf)> = Vec::new();
     for dir in std::iter::once(exe_dir.clone()).chain(downloads) {
         for e in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
             let name = e.file_name().to_string_lossy().to_lowercase();
-            if name.starts_with("nbt-androidauto") && name.ends_with(".zip") {
+            if name.starts_with(p.prefix) && name.ends_with(p.ext) {
                 found.push((e.metadata().and_then(|m| m.modified()).unwrap_or(std::time::UNIX_EPOCH), e.path()));
             }
         }
@@ -1162,25 +1300,37 @@ fn official_package(exe_dir: &PathBuf) -> R<PathBuf> {
     let mut other = false;
     for (_, path) in found.iter().rev() {
         if std::fs::read(path).map(|d| sha256_hex(&d) == want).unwrap_or(false) {
-            return Ok(path.clone());
+            return (Some(path.clone()), other);
         }
         other = true;
     }
-    let dest = exe_dir.join(PACKAGE_FILE);
-    let part = exe_dir.join(format!("{PACKAGE_FILE}.part"));
-    let url = test_hook("NBT_PACKAGE_URL").unwrap_or_else(|| PACKAGE_URL.to_string());
-    println!("Downloading the official CarPlay package {PACKAGE_FILE} from the project's GitHub release...");
+    (None, other)
+}
+
+/// The official release file: one on this PC whose sha256 is the release's, else downloaded (Windows' own curl.exe)
+/// and checked before it is used. Anything else is refused: nothing reaches the car.
+pub(crate) fn official_package(exe_dir: &PathBuf, p: &Package) -> R<PathBuf> {
+    let (file, url) = (p.file, p.url);
+    let want = test_hook(p.sha_hook).unwrap_or_else(|| p.sha256.to_string());
+    let (here, other) = local_package(exe_dir, p);
+    if let Some(path) = here {
+        return Ok(path);
+    }
+    let dest = exe_dir.join(file);
+    let part = exe_dir.join(format!("{file}.part"));
+    let from = test_hook(p.url_hook).unwrap_or_else(|| url.to_string());
+    println!("Downloading the official {} {file} from the project's GitHub release...", p.what);
     let mut curl = system_cmd(r"System32\curl.exe");
-    curl.args(["-fsSL", "--retry", "2", "--connect-timeout", "20", "-o"]).arg(&part).arg(&url).stdin(std::process::Stdio::null());
+    curl.args(["-fsSL", "--retry", "2", "--connect-timeout", "20", "-o"]).arg(&part).arg(&from).stdin(std::process::Stdio::null());
     let fetched = curl.status().map(|s| s.success()).unwrap_or(false);
     let data = std::fs::read(&part).unwrap_or_default();
     let _ = std::fs::remove_file(&part);
     if !fetched || data.is_empty() {
-        return Err(format!("Payload missing: the CarPlay package could not be downloaded (internet on?). Or download {PACKAGE_FILE} from {PACKAGE_URL} into Downloads, then run again.{}",
-            if other { " The NBT-AndroidAuto zip found on this PC is not that release." } else { "" }));
+        return Err(format!("Payload missing: the {} could not be downloaded (internet on?). Or download {file} from {url} into Downloads, then run again.{}",
+            p.what, if other { format!(" The {file} found on this PC is not that release.") } else { String::new() }));
     }
     if sha256_hex(&data) != want {
-        return Err(format!("Payload damaged: the downloaded {PACKAGE_FILE} is not the official release (sha256 differs). Nothing was sent to the car; try again later."));
+        return Err(format!("Payload damaged: the downloaded {file} is not the official release (sha256 differs). Nothing was sent to the car; try again later."));
     }
     std::fs::write(&dest, &data).map_err(|e| format!("cannot save {}: {e}", dest.display()))?;
     println!("Downloaded and checked: sha256 {want}");
@@ -1189,7 +1339,7 @@ fn official_package(exe_dir: &PathBuf) -> R<PathBuf> {
 
 /// No payload folder yet: unpack the official release zip (found on this PC or downloaded, checked either way).
 fn unpack_release(exe_dir: &PathBuf, target: &PathBuf) -> R<()> {
-    let zip_path = official_package(exe_dir)?;
+    let zip_path = official_package(exe_dir, &NBT_PACKAGE)?;
     let file = std::fs::File::open(&zip_path).map_err(|e| format!("cannot open {}: {e}", zip_path.display()))?;
     let mut z = zip::ZipArchive::new(file).map_err(|e| format!("Payload damaged: {} is not a zip ({e})", zip_path.display()))?;
     let prefix = (0..z.len())
@@ -1242,17 +1392,12 @@ fn run(o: &Opts) -> R<()> {
     if o.action.starts_with("radxa") {
         return radxa::run(o);
     }
-    // payload first: a missing or damaged download is found before anything touches the car
-    let payload = if o.action == "install" {
-        if !o.payload.join("manifest.json").exists() {
-            unpack_release(&o.exe_dir, &o.payload)?;
-        }
-        Some(load_payload(&o.payload)?)
-    } else {
-        None
-    };
     let start = Instant::now();
     let car = find_car(o);
+    // Save logs with no head unit to read: a report of the cable instead, so support sees why
+    if let (Err(e), "logs", None) = (&car, o.action.as_str(), link_code()) {
+        return connection_report(o, e);
+    }
     if o.action == "reboot" {
         if let Err(e) = &car {
             println!("{e}\nNo SSH, trying the gateway");
@@ -1300,6 +1445,30 @@ fn run(o: &Opts) -> R<()> {
         }
         Ok(n)
     };
+    // which head unit (reads only): an EntryNav2 and an NBT EVO get their own package, everything else goes the NBT way
+    let first = match connect() {
+        Ok(n) => n,
+        // Save logs with no head unit to read: a report of the cable instead, so support sees why
+        Err(e) if o.action == "logs" && link_code().is_none() => return connection_report(o, &e),
+        Err(e) => return Err(e),
+    };
+    if entrynav2::detect(&first)? {
+        return entrynav2::run(o, &first);
+    }
+    if let Some(on) = nbtevo::detect(&first)? {
+        return nbtevo::run(o, &first, &on);
+    }
+    // the NBT package: a missing or damaged download is found before anything is written to the car
+    let payload = if o.action == "install" {
+        if !o.payload.join("manifest.json").exists() {
+            unpack_release(&o.exe_dir, &o.payload)?;
+        }
+        Some(load_payload(&o.payload)?)
+    } else {
+        None
+    };
+    let mut first = Some(first);
+    let mut conn = || first.take().map_or_else(&connect, Ok);
     let reboot_now = |nbt: &Nbt| -> R<()> {
         if !o.yes && ask("Reboot the head unit now? [Y/n] ").to_lowercase() == "n" {
             return Ok(());
@@ -1316,7 +1485,7 @@ fn run(o: &Opts) -> R<()> {
             let (version, files) = payload.unwrap();
             let mut attempt = 1;
             let nbt = loop {
-                let result = connect().and_then(|nbt| install(&nbt, &version, &files, o.slot, o.force).map(|_| nbt));
+                let result = conn().and_then(|nbt| install(&nbt, &version, &files, o.slot, o.force).map(|_| nbt));
                 match result {
                     Ok(nbt) => break nbt,
                     Err(e) if attempt < TRIES && (e.starts_with(LINK) || e.starts_with("Read-back mismatch") || e.starts_with("No connection")) => {
@@ -1336,7 +1505,7 @@ fn run(o: &Opts) -> R<()> {
             Ok(())
         }
         "uninstall" => {
-            let nbt = connect()?;
+            let nbt = conn()?;
             uninstall(&nbt)?;
             if let Err(e) = reboot_now(&nbt) {
                 println!("\nRemoved. Only the automatic reboot did not work ({e}).");
@@ -1344,12 +1513,12 @@ fn run(o: &Opts) -> R<()> {
             }
             Ok(())
         }
-        "check" => check(&connect()?),
+        "check" => check(&conn()?),
         "logs" => {
             let name = format!("nbt-logs-{}.zip", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0));
-            save_logs(&connect()?, &std::env::current_dir().unwrap_or_default().join(name))
+            save_logs(&conn()?, &std::env::current_dir().unwrap_or_default().join(name))
         }
-        _ => reboot_now(&connect()?),
+        _ => reboot_now(&conn()?),
     }
 }
 
@@ -1476,6 +1645,17 @@ mod tests {
     fn options_parse() {
         let o = parse(vec!["check".into(), "--port".into(), "31".into(), "--slot".into(), "B".into()], PathBuf::new()).unwrap();
         assert_eq!((o.action.as_str(), o.port, o.slot), ("check", 31, Some('b')));
+    }
+
+    #[test]
+    fn cable_from_arp() {
+        let up = "Interface: 192.168.1.5 --- 0x5\n  192.168.1.1  aa-bb  dynamic\n\nInterface: 169.254.20.7 --- 0x9\n  Internet Address  Physical\n  169.254.12.40  00-01  dynamic\n  169.254.255.255  ff-ff  static\n";
+        assert!(arp_cable(up));
+        let alone = "Interface: 169.254.20.7 --- 0x9\n  169.254.255.255  ff-ff  static\n  224.0.0.22  01-00  static\n";
+        assert!(!arp_cable(alone)); // our own address only: nothing answered on the cable
+        assert!(!arp_cable("Interface: 192.168.1.5 --- 0x5\n  169.254.1.1  aa  dynamic\n"));
+        let only = enet_arp(up);
+        assert!(only.contains("169.254.12.40") && !only.contains("192.168")); // the home network never goes in the report
         assert!(parse(vec!["--slot".into(), "c".into()], PathBuf::new()).is_err());
         assert!(parse(vec!["--port".into()], PathBuf::new()).is_err());
         assert!(parse(vec!["--bogus".into()], PathBuf::new()).is_err());

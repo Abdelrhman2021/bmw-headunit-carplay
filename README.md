@@ -1,9 +1,22 @@
 # NBT CarPlay - free CarPlay installer for BMW NBT (iDrive 4)
 
-A free one-click Windows installer that puts CarPlay / Android Auto on BMW NBT (iDrive 4) head units, from the
-ENET cable or remotely. **[Download the latest version](../../releases/latest)**
+A free one-click Windows installer that puts CarPlay / Android Auto on BMW NBT (iDrive 4) head units, CarPlay
+Advanced Settings on NBT EVO (iDrive 5 / 6: it improves CarPlay that already works, it does not activate it) and Android Auto on EntryNav2 head units, from the ENET cable or remotely. **[Download the latest version](../../releases/latest)**
 
 Free for everyone: no licence, no account.
+
+▶ **[Watch the video on YouTube](https://youtu.be/HRrgjoR6nCI)** · Follow on [Instagram @esysmax](https://www.instagram.com/esysmax/)
+
+**Thanks to the people who made this possible.** NBT CarPlay only installs their work, unchanged; all the credit for
+what runs in the car goes to them:
+
+- **JayJay3071, Valentin Radu (valinet) and nanaisu**: [nbt-android-auto](https://github.com/JayJay3071/nbt-android-auto),
+  CarPlay and Android Auto on NBT
+- **Jiraiya43**: [EntryNav2-Android-Auto](https://github.com/Jiraiya43/EntryNav2-Android-Auto), Android Auto on EntryNav2
+- **st1ng**: [CarPlay Advanced Settings](https://github.com/st1ng/nbtevo-carplay-advanced), full-screen CarPlay, knob
+  and HUD directions on NBT EVO
+
+If it helps you, give their projects a star on GitHub.
 
 | | |
 |---|---|
@@ -51,17 +64,58 @@ NBT-CarPlay install|check|logs|reboot|uninstall|radxa-sd|radxa-setup|radxa-check
 
 1. Windows laptop on its charger, ENET cable from the laptop to the car's OBD port.
 2. Car battery good (or a charger on it), ignition ON, iDrive fully started.
-3. HU Tool USB stick in the NBT's USB port (armrest): it stays in until the install is done.
+3. SSH open on the NBT. A stock NBT has it closed and this app does not open it: unlock it once with FeatureInstaller and a feature code (FC), or with an HU Tool USB stick in the NBT's USB port (armrest), which stays in until the install is done. Not sure? Click **Save logs**: with no head unit it saves a connection report that says what is missing.
 4. Coding: REMOTE_HMI and TERMINAL_UI on in HU_NBT (E-Sys).
 5. Click **Check** first, then **Install CarPlay**. Keep the ignition on 2 minutes after the restart.
 6. Stick out, iPhone in (unlocked), tap Trust. The first connection takes up to 3 minutes.
+
+## EntryNav2 head units: Android Auto
+
+Cars with the **EntryNav2** head unit (iDrive 6 "Entry", called EntryEvo inside; many F and G series BMW and MINI)
+get Android Auto, wireless or over USB, from the open-source
+[EntryNav2-Android-Auto](https://github.com/Jiraiya43/EntryNav2-Android-Auto) project by Jiraiya43. These cars
+already have BMW's own CarPlay. The same buttons do it; the app sees which head unit is on the cable.
+
+- Its SSH must already be open: type the root password that came with that unlock (none is built in).
+- Install follows the project's own guide, step by step: the official release archive (version 1.0.0, sha256
+  checked) is copied to the head unit's memory, every file is checked with its MD5SUMS, the car's loader checks every
+  library, and the package's own compatibility check runs. One blocking point and nothing is installed. Only then are
+  its two folders copied (the system is writable only for that copy), read back, and the head unit restarts.
+- If Android Auto is running, stop it first in iDrive (Media > Android Auto > Stop Android Auto).
+- After the restart: iDrive > Media > Android Auto > Start Android Auto. A car without the Wi-Fi it needs: tick
+  "USB cable instead of wireless" in that menu (the app says so when the check finds it).
+- **Check**, **Save logs**, **Reboot** and **Uninstall** work there too.
+- [Compatibility list](https://github.com/Jiraiya43/EntryNav2-Android-Auto/blob/v1.0.0/docs/COMPATIBILITY.md)
+  (cars where it was tried).
+
+## NBT EVO head units (iDrive 5 / 6): CarPlay Advanced Settings
+
+**This does not activate CarPlay.** It is only for NBT EVO cars where CarPlay already works (activated by BMW or a
+dealer); it adds to it. The open-source
+[CarPlay Advanced Settings](https://github.com/st1ng/nbtevo-carplay-advanced) project by st1ng adds to it: full-screen
+CarPlay, the iDrive knob and touchpad in CarPlay, and CarPlay's turn-by-turn directions in the cluster and the HUD.
+The same buttons do it; the app sees which head unit is on the cable.
+
+![NBT CarPlay on an NBT EVO: Check says what to do](docs/screenshot-nbtevo.png)
+
+- Its SSH must already be open, and CarPlay must already work (and the car be coded for apps for its menu). Type the root
+  password of your SSH access when asked (none is built in).
+- The app reads the head unit's software and finds it by hash in the project's own list, as the project's installer
+  does on a computer. A listed iDrive 5 software gets the full install; iDrive 6, and iDrive 5 software not on the
+  list yet, get the directions only, which change nothing in the HMI program (the project's installer from a Mac or
+  Linux computer can scan an unlisted software for the full install).
+- The official release (version 1.5.3, sha256 checked) is sent to the head unit and read back, then the project's own
+  installer runs there: it checks everything again, backs up every file it replaces, and puts all back if a step
+  fails. A copy of the one system file it changes (`/bin/start_screen.sh`, one line) is also kept on the laptop.
+- After the restart: Media/Radio > CarPlay Advanced Settings (every option starts off).
+- **Check**, **Save logs**, **Reboot** and **Uninstall** work there too; Uninstall puts the head unit back as it was.
 
 ## Remote install
 
 You are at home; the customer is at the car with their own laptop.
 
 - The customer needs: a Windows laptop on its charger, an ENET cable (OBD to laptop), a good car battery, the ignition
-  on, the HU Tool SSH stick in the NBT's USB port, and REMOTE_HMI + TERMINAL_UI coded on (you can code that remotely).
+  on, SSH open (FeatureInstaller, or the HU Tool SSH stick in the NBT's USB port), and REMOTE_HMI + TERMINAL_UI coded on (you can code that remotely).
 
 ### Way A: the installer stays on your PC
 

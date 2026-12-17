@@ -22,6 +22,8 @@ Required Notice: Copyright (c) 2026 Valentin Radu <valentin.radu@valinet.ro>\n\n
 Required Notice: Copyright (c) 2026 JayJay3071 and the NBT Android Auto contributors\n\n\
 Required Notice: Copyright (c) 2026 nanaisu - NBT-AAD (https://github.com/Sq00ky/Supra-iDrive6-Android-Auto)";
 const PERMISSION: &str = include_str!("../notices/PERMISSION-valinet-binary-releases.txt");
+const ENTRYNAV2: &str = "https://github.com/Jiraiya43/EntryNav2-Android-Auto";
+const NBTEVO: &str = "https://github.com/st1ng/nbtevo-carplay-advanced";
 
 /// The window icon (neutral, drawn for this app), 64 x 64 RGBA (made from the .ico by build.rs's helper, see icon/README).
 fn icon() -> egui::IconData {
@@ -39,9 +41,30 @@ fn link(ui: &mut egui::Ui, text: &str, url: &str) {
 fn about(ui: &mut egui::Ui) {
     egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
         ui.label(RichText::new(format!("NBT CarPlay {}", env!("CARGO_PKG_VERSION"))).strong().size(16.0));
+        ui.add_space(4.0);
+        ui.label(RichText::new("Thanks to the people who made this possible").strong());
+        ui.label("This app only installs their work, unchanged. All the credit for what runs in the car goes to them:");
+        for (who, what, url) in [
+            ("JayJay3071, Valentin Radu and nanaisu", "nbt-android-auto: CarPlay and Android Auto on NBT", UPSTREAM),
+            ("Jiraiya43", "EntryNav2-Android-Auto: Android Auto on EntryNav2", ENTRYNAV2),
+            ("st1ng", "CarPlay Advanced Settings: full-screen CarPlay, knob and HUD directions on NBT EVO", NBTEVO),
+        ] {
+            ui.horizontal_wrapped(|ui| {
+                ui.label(RichText::new(who).strong());
+                ui.label("-");
+                link(ui, what, url);
+            });
+        }
+        ui.label("If it helps you, give their projects a star on GitHub.");
+        ui.add_space(8.0);
         ui.horizontal(|ui| {
             ui.label("Free installer, made by");
             link(ui, "esysmax.com", ESYSMAX);
+        });
+        ui.horizontal(|ui| {
+            link(ui, "Watch the video (YouTube)", "https://youtu.be/HRrgjoR6nCI");
+            ui.label("·");
+            link(ui, "Instagram @esysmax", "https://www.instagram.com/esysmax/");
         });
         ui.label("Copyright (C) 2026 esysmax.com. This program comes with NO WARRANTY; see LICENSE.");
         ui.label(BASED_ON);
@@ -60,6 +83,22 @@ fn about(ui: &mut egui::Ui) {
         ui.add_space(8.0);
         ui.label(RichText::new("Additional Permission for Binary Releases (full text)").strong());
         ui.add(egui::Label::new(RichText::new(PERMISSION).monospace().size(12.0)).wrap());
+        ui.add_space(8.0);
+        ui.label(RichText::new("EntryNav2 head units: Android Auto").strong());
+        ui.label(format!("On an EntryNav2 head unit this installer puts EntryNav2-Android-Auto {} by Jiraiya43 on it: the project's \
+            official release archive, downloaded and checked against its sha256, installed exactly as released with the \
+            project's own steps. It is under its own licence, the PolyForm Noncommercial License 1.0.0: \
+            Copyright (c) 2026 Jiraiya43, free for any noncommercial use; commercial use is not allowed.", crate::entrynav2::VERSION));
+        link(ui, ENTRYNAV2, ENTRYNAV2);
+        ui.add_space(8.0);
+        ui.label(RichText::new("NBT EVO head units: CarPlay Advanced Settings").strong());
+        ui.label(format!("On an NBT EVO head unit this installer puts CarPlay Advanced Settings {} by st1ng on it (full-screen \
+            CarPlay, knob and touchpad, directions in the cluster and HUD). It does not activate CarPlay: CarPlay must already \
+            work in the car. It is the project's official release zip, downloaded and \
+            checked against its sha256, sent unchanged and installed by the project's own installer. It is under its own \
+            licence, the PolyForm Noncommercial License 1.0.0: Copyright 2026 nbtevo-carplay-advanced contributors, free for \
+            any noncommercial use; commercial use is not allowed.", crate::nbtevo::VERSION));
+        link(ui, NBTEVO, NBTEVO);
     });
 }
 
@@ -73,6 +112,7 @@ struct Shared {
     searched: bool,             // at least one search finished
     remote: Option<(String, u16, String)>, // remote install: the customer's car link (address, port, code)
     bad_code: bool,             // the car link refused the code
+    cable: bool,                // nothing opened SSH, but the car answers on the ENET cable
 }
 
 /// "100.101.102.103" or "host:port" (the car link listens on 2222 unless told otherwise)
@@ -140,12 +180,13 @@ fn watch_car(s: Arc<Mutex<Shared>>, ctx: egui::Context) {
                     None => None,
                 }
             } else {
-                let mut hosts = vec![crate::DEFAULT_HOST.to_string()];
-                hosts.extend(crate::neighbours().into_iter().filter(|h| h != crate::DEFAULT_HOST));
+                let hosts = crate::car_hosts(); // NBT / NBT EVO address, the EntryNav2 one, then the cable's neighbours
                 hosts.iter().find_map(|h| [22u16, 31].into_iter().find(|&p| crate::ssh_answers(h, p)).map(|p| (h.clone(), p)))
             };
+            let cable = found.is_none() && remote.is_none() && crate::cable_up();
             let mut g = s.lock().unwrap();
             if !g.running && g.remote == remote {
+                g.cable = cable;
                 g.bad_code = bad_code;
                 g.car = found;
                 g.searched = true;
@@ -313,7 +354,7 @@ impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         let remote = remote_target(&self.remote_addr, &self.remote_code);
-        let (running, code, log, action, car, searched, bad_code) = {
+        let (running, code, log, action, car, searched, bad_code, cable) = {
             let mut g = self.s.lock().unwrap();
             if g.remote != remote {
                 // another target: forget what the last search found
@@ -321,8 +362,9 @@ impl eframe::App for App {
                 g.car = None;
                 g.searched = false;
                 g.bad_code = false;
+                g.cable = false;
             }
-            (g.running, g.code, g.log.clone(), g.action, g.car.clone(), g.searched, g.bad_code)
+            (g.running, g.code, g.log.clone(), g.action, g.car.clone(), g.searched, g.bad_code, g.cable)
         };
         // never close in the middle of a job: the head unit would be left half written
         if ctx.input(|i| i.viewport().close_requested()) && running {
@@ -352,7 +394,7 @@ impl eframe::App for App {
             }
         }
         if let Some(a) = self.auto {
-            let ready = if a.starts_with("radxa") { searched } else { car.is_some() };
+            let ready = if a.starts_with("radxa") || a == "logs" { searched } else { car.is_some() }; // logs: a report even with no head unit
             if ready && code.is_none() && !running {
                 self.start(a, &ctx);
             } else if code.is_some() && !running {
@@ -413,6 +455,12 @@ impl eframe::App for App {
                         dot(ui, Color32::GRAY);
                         ui.label("No answer from the customer's car link: its window open, VPN on at both ends, ENET cable in, ignition on?");
                     }
+                    (None, true, _) if cable => {
+                        dot(ui, Color32::from_rgb(230, 170, 60));
+                        ui.add(egui::Label::new("The car answers on the ENET cable, but no head unit opens SSH (port 22 or 31). SSH must be open first: \
+                            NBT - unlocked once with an HU Tool USB stick (it stays in the NBT's USB port) or FeatureInstaller (FC); NBT EVO / EntryNav2 - their own SSH unlock. Just restarted? \
+                            The head unit can take another address for a few minutes: it keeps looking.").wrap());
+                    }
                     (None, true, _) => {
                         dot(ui, Color32::GRAY);
                         ui.label("No head unit yet: ENET cable in, ignition on, wait until iDrive has started.");
@@ -453,10 +501,12 @@ impl eframe::App for App {
                 for t in [
                     "1. Windows laptop on its charger, ENET cable from the laptop to the car's OBD port.",
                     "2. Car battery good (or a charger on it), ignition ON, iDrive fully started.",
-                    "3. HU Tool USB stick in the NBT's USB port (armrest) - it stays in until the install is done.",
+                    "3. SSH open on the NBT: unlocked once with FeatureInstaller (FC), or an HU Tool USB stick in the NBT's USB port (armrest) that stays in until the install is done.",
                     "4. Coding: REMOTE_HMI and TERMINAL_UI on in HU_NBT (E-Sys).",
                     "5. Click Check first, then Install CarPlay. Keep the ignition on 2 minutes after the restart.",
                     "6. Stick out, iPhone in (unlocked), tap Trust. First connection up to 3 minutes.",
+                    "EntryNav2 (iDrive 6 'Entry' unit, F and G series): the same buttons install Android Auto. Its SSH must already be open: type the root password that came with that unlock. If Android Auto runs, stop it first in iDrive (Media > Android Auto).",
+                    "NBT EVO (iDrive 5 / 6): only for cars where CarPlay ALREADY works - this does NOT activate CarPlay. The same buttons add CarPlay Advanced Settings to it (full-screen CarPlay, knob, directions in the cluster and HUD). Its SSH must already be open: type that root password.",
                     "Remote: any remote-desktop app the customer already has (or likes) works - they share the code, you connect.",
                 ] {
                     ui.label(t);
@@ -470,12 +520,28 @@ impl eframe::App for App {
             });
 
             ui.add_enabled_ui(!running, |ui| {
-                let install = egui::Button::new(RichText::new("Install CarPlay").size(19.0).strong().color(Color32::WHITE))
+                // after a Check (or any job) the log says which head unit this is: the button says what it installs there
+                let what = if log.contains("NBT EVO head unit") { "Install CarPlay Advanced Settings" }
+                    else if log.contains("EntryNav2 head unit") { "Install Android Auto" } else { "Install CarPlay" };
+                let install = egui::Button::new(RichText::new(what).size(19.0).strong().color(Color32::WHITE))
                     .fill(BLUE)
                     .min_size(egui::vec2(ui.available_width(), 48.0));
                 if ui.add(install).clicked() {
                     self.start("install", &ctx);
                 }
+                ui.add_space(2.0);
+                for (unit, does) in [
+                    ("NBT (iDrive 4)", "adds CarPlay / Android Auto"),
+                    ("NBT EVO (iDrive 5/6)", "improves CarPlay that already works (it does NOT activate CarPlay)"),
+                    ("EntryNav2", "adds Android Auto"),
+                ] {
+                    ui.horizontal(|ui| {
+                        ui.label(RichText::new(unit).strong().size(12.5));
+                        ui.label(RichText::new(does).size(12.5));
+                    });
+                }
+                ui.label(RichText::new("The app finds out which one your car has by itself.").weak().size(12.5));
+                ui.add_space(2.0);
                 ui.horizontal_wrapped(|ui| {
                     self.button(ui, "check", "Check", false, &ctx);
                     self.button(ui, "logs", "Save logs", false, &ctx);
@@ -510,9 +576,10 @@ impl eframe::App for App {
                 let (color, text) = if c == 0 {
                     let t = match action {
                         "install" => "Done. The head unit is restarting: keep the ignition on 2 minutes.",
+                        "uninstall" if log.contains("nothing to remove") => "Not installed: nothing to remove.",
                         "uninstall" => "Removed. The head unit is restarting.",
                         "reboot" => "The head unit is restarting.",
-                        "logs" => "Logs saved next to this program (nbt-logs-....zip).",
+                        "logs" => "Saved: the file is named in the details below. Send it to support at esysmax.com.",
                         "radxa-sd" => "SD card ready. Put it into the Radxa and power it; Set up Radxa after 3 minutes.",
                         "radxa-setup" => "Radxa set up: it restarts by itself as the car Wi-Fi. Then plug it into the NBT.",
                         "radxa-check" => "Radxa checked - see the details below.",
@@ -577,6 +644,7 @@ pub fn run(exe_dir: PathBuf) {
     app.auto = match crate::test_hook("NBT_GUI_TEST").as_deref() {
         Some("install") => Some("install"),
         Some("check") => Some("check"),
+        Some("logs") => Some("logs"),
         Some("radxa-check") => Some("radxa-check"),
         _ => None,
     };
