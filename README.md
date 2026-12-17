@@ -159,7 +159,7 @@ The same buttons do it; the app sees which head unit is on the cable.
 
 ## NBT EVO head units (iDrive 5 / 6): Android Auto
 
-*In the next release.* Pick **Android Auto** in the NBT EVO row under the Install button. It installs
+New in 1.0.6. Pick **Android Auto** in the NBT EVO row under the Install button. It installs
 [NBT-AAD](https://github.com/Sq00ky/Supra-iDrive6-Android-Auto) by nanaisu: Android Auto in iDrive (Media/Radio >
 Android Auto), with directions in the cluster and the HUD.
 
