@@ -5,6 +5,11 @@ Advanced Settings on NBT EVO (iDrive 5 / 6: it improves CarPlay that already wor
 
 Free for everyone: no licence, no account.
 
+> **Before you download: the head unit's SSH must be open.** A stock NBT has it closed and this app does not open it.
+> Unlock it once first: FeatureInstaller with a feature code (FC), or an HU Tool USB stick in the NBT's USB port.
+> Without that the app finds no head unit ("No connection") and can only restart it. Not sure? Click **Save logs**:
+> it saves a report that says what is missing.
+
 ▶ **[Watch the video on YouTube](https://youtu.be/HRrgjoR6nCI)** · Follow on [Instagram @esysmax](https://www.instagram.com/esysmax/)
 
 **Thanks to the people who made this possible.** NBT CarPlay only installs their work, unchanged; all the credit for
