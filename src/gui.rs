@@ -175,6 +175,7 @@ struct App {
     en_carplay: bool, // EntryNav2: install Apple CarPlay instead of Android Auto
     evo_aa: bool, // NBT EVO: Android Auto instead of CarPlay Advanced Settings
     unlock_file: String, // Open SSH: the user's own HU Tool unlock file
+    app_for: Option<Unit>, // the Apps list: the next install / uninstall is for this kind of head unit only
 }
 
 /// the password the command line tool would use first: password.txt, else the first line of known-passwords.txt
@@ -234,6 +235,7 @@ fn watch_car(s: Arc<Mutex<Shared>>, ctx: egui::Context) {
 impl App {
     fn start(&mut self, action: &'static str, ctx: &egui::Context) {
         self.confirm = None;
+        let app_for = self.app_for.take(); // one job only: a later Check or Reboot is for any head unit
         let radxa = action.starts_with("radxa");
         let remote = remote_target(&self.remote_addr, &self.remote_code);
         if !radxa && remote.is_none() && self.link_requested() { return; }
@@ -269,6 +271,9 @@ impl App {
             if let Ok(h) = std::env::var("NBT_RADXA_HOST") {
                 cmd.args(["--host", &h, "--port", &std::env::var("NBT_RADXA_PORT").unwrap_or_else(|_| "22".into())]);
             }
+        }
+        if let Some(u) = app_for.filter(|_| matches!(action, "install" | "uninstall")) {
+            cmd.args(["--for", u.arg()]); // the job refuses another kind of head unit before sending anything
         }
         if action == "ssh-stick" {
             cmd.arg("--format"); // the app makes the stick ready (erases it, FAT32); the button asked twice first
@@ -440,6 +445,82 @@ impl App {
                     from then on SSH answers on port 22 without the stick.");
             });
         });
+    }
+
+    /// the Apps list: your head unit's add-ons first; the others folded away (before a Check: all of them)
+    fn apps_ui(&mut self, ui: &mut egui::Ui, unit: Option<Unit>, ctx: &egui::Context) {
+        ui.label(RichText::new(match unit {
+            Some(u) => format!("Apps for your {}", u.name()),
+            None => "Apps - not sure which head unit you have? Click Check: the app finds out.".to_string(),
+        }).strong().size(15.0));
+        let all = [Unit::Nbt, Unit::Evo, Unit::EntryNav2];
+        match unit {
+            Some(u) => {
+                self.app_group(ui, u, true, ctx);
+                egui::CollapsingHeader::new("Other head units").default_open(false).show(ui, |ui| {
+                    for g in all.into_iter().filter(|g| *g != u) {
+                        self.app_group(ui, g, false, ctx);
+                    }
+                });
+            }
+            None => {
+                // all of them, one line each, so the window still shows the result and Details
+                for g in all {
+                    self.app_group(ui, g, false, ctx);
+                }
+            }
+        }
+    }
+
+    /// full: each app with its description below (your head unit); else one line each, description on hover
+    fn app_group(&mut self, ui: &mut egui::Ui, g: Unit, full: bool, ctx: &egui::Context) {
+        egui::Frame::group(ui.style()).inner_margin(if full { 8.0 } else { 5.0 }).show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.spacing_mut().item_spacing.y = if full { 6.0 } else { 3.0 };
+            ui.horizontal_wrapped(|ui| {
+                ui.label(RichText::new(g.name()).strong().color(BLUE).size(14.0));
+                ui.label(RichText::new(g.note()).weak().size(12.0));
+            });
+            for a in APPS.iter().filter(|a| a.unit == g) {
+                let about = format!("{}  By {}.", a.what, a.by);
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new(a.name).strong().size(14.5)).on_hover_text(&about);
+                    if a.new {
+                        ui.label(RichText::new("new").small().color(AMBER));
+                    }
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        let armed = self.confirm == Some(a.id);
+                        let mut rm = egui::Button::new(if armed { "Sure? Remove" } else { "Remove" }).min_size(egui::vec2(84.0, 28.0));
+                        if armed {
+                            rm = rm.fill(RED.gamma_multiply(0.35));
+                        }
+                        if ui.add(rm).clicked() {
+                            if armed {
+                                self.pick(a);
+                                self.start("uninstall", ctx);
+                            } else {
+                                self.confirm = Some(a.id);
+                            }
+                        }
+                        let inst = egui::Button::new(RichText::new("Install").strong().color(Color32::WHITE)).fill(BLUE).min_size(egui::vec2(96.0, 28.0));
+                        if ui.add(inst).clicked() {
+                            self.pick(a);
+                            self.start("install", ctx);
+                        }
+                    });
+                });
+                if full {
+                    ui.add(egui::Label::new(RichText::new(about).weak().size(12.0)).wrap());
+                }
+            }
+        });
+    }
+
+    /// what the next install / uninstall is: the app's own choices, and its head unit kind only
+    fn pick(&mut self, a: &AppEntry) {
+        self.en_carplay = a.carplay;
+        self.evo_aa = a.android_auto;
+        self.app_for = Some(a.unit);
     }
 
     fn button(&mut self, ui: &mut egui::Ui, action: &'static str, label: &str, confirm: bool, ctx: &egui::Context) {
@@ -634,10 +715,10 @@ impl eframe::App for App {
                     "2. Car battery good (or a charger on it), ignition ON, iDrive fully started.",
                     "3. SSH open on the NBT: the Open SSH tab (HU Tool unlock file on a USB stick in the NBT's USB port, armrest), or FeatureInstaller (FC).",
                     "4. Coding: REMOTE_HMI and TERMINAL_UI on in HU_NBT (E-Sys).",
-                    "5. Click Check first, then Install CarPlay. Keep the ignition on 2 minutes after the restart.",
+                    "5. Click Check first, then Install on your app in the Apps list. Keep the ignition on 2 minutes after the restart.",
                     "6. Stick out, iPhone in (unlocked), tap Trust. First connection up to 3 minutes.",
-                    "EntryNav2 (iDrive 6 'Entry' unit, F and G series): pick Android Auto or Apple CarPlay under the Install button (both can be on the car: install one, then the other). Its SSH must already be open: type the root password that came with that unlock. If Android Auto runs, stop it first in iDrive (Media > Android Auto).",
-                    "NBT EVO (iDrive 5 / 6): only for cars where CarPlay ALREADY works - this does NOT activate CarPlay. Pick under the Install button: CarPlay Advanced (full-screen CarPlay, knob, directions in the cluster and HUD) or Android Auto (NBT-AAD, runs on CarPlay's Wi-Fi). One of them at a time: to change, Uninstall the one that is on first. Its SSH must already be open: type that root password.",
+                    "EntryNav2 (iDrive 6 'Entry' unit, F and G series): Android Auto and Apple CarPlay are separate apps in the Apps list (both can be on the car). Its SSH must already be open: type the root password that came with that unlock. If Android Auto runs, stop it first in iDrive (Media > Android Auto).",
+                    "NBT EVO (iDrive 5 / 6): only for cars where CarPlay ALREADY works - this does NOT activate CarPlay. Two apps in the Apps list: CarPlay Advanced (full-screen CarPlay, knob, directions in the cluster and HUD) or Android Auto (NBT-AAD, runs on CarPlay's Wi-Fi). One of them at a time: to change, Uninstall the one that is on first. Its SSH must already be open: type that root password.",
                     "Remote: any remote-desktop app the customer already has (or likes) works - they share the code, you connect.",
                 ] {
                     ui.label(t);
@@ -652,45 +733,13 @@ impl eframe::App for App {
 
             let target_ready = !self.link_requested() || remote_target(&self.remote_addr, &self.remote_code).is_some();
             ui.add_enabled_ui(!running && target_ready, |ui| {
-                // after a Check (or any job) the log says which head unit this is: the button says what it installs there
-                let what = match unit {
-                    Some(Unit::Evo) => if self.evo_aa { "Install Android Auto" } else { "Install CarPlay Advanced Settings" },
-                    Some(Unit::EntryNav2) => if self.en_carplay { "Install Apple CarPlay" } else { "Install Android Auto" },
-                    Some(Unit::Nbt) => "Install CarPlay",
-                    None => "Install", // not known before the first job: the app finds out itself
-                };
-                let install = egui::Button::new(RichText::new(what).size(19.0).strong().color(Color32::WHITE))
-                    .fill(BLUE)
-                    .min_size(egui::vec2(ui.available_width(), 48.0));
-                // clickable with no head unit found too: the job then says why, with what to do
-                if ui.add(install).clicked() {
-                    self.start("install", &ctx);
-                }
-                ui.add_space(2.0);
-                ui.horizontal(|ui| {
-                    ui.label(RichText::new("NBT (iDrive 4)").strong().size(12.5));
-                    ui.label(RichText::new("adds CarPlay / Android Auto").size(12.5));
-                });
-                ui.horizontal(|ui| {
-                    ui.label(RichText::new("NBT EVO (iDrive 5/6)").strong().size(12.5));
-                    ui.label(RichText::new("CarPlay must already work:").size(12.5));
-                    ui.radio_value(&mut self.evo_aa, false, RichText::new("CarPlay Advanced").size(12.5));
-                    ui.radio_value(&mut self.evo_aa, true, RichText::new("Android Auto (new)").size(12.5));
-                });
-                ui.horizontal(|ui| {
-                    ui.label(RichText::new("EntryNav2").strong().size(12.5));
-                    ui.label(RichText::new("adds").size(12.5));
-                    ui.radio_value(&mut self.en_carplay, false, RichText::new("Android Auto").size(12.5));
-                    ui.radio_value(&mut self.en_carplay, true, RichText::new("Apple CarPlay (new, still being tested)").size(12.5));
-                });
-                ui.label(RichText::new("The app finds out which one your car has by itself.").weak().size(12.5));
-                ui.add_space(2.0);
                 ui.horizontal_wrapped(|ui| {
                     self.button(ui, "check", "Check", false, &ctx);
                     self.button(ui, "logs", "Save logs", false, &ctx);
                     self.button(ui, "reboot", "Reboot head unit", true, &ctx);
-                    self.button(ui, "uninstall", "Uninstall", true, &ctx);
                 });
+                // every add-on on its own row: Install / Remove; a click works with no head unit found too (the job says why)
+                self.apps_ui(ui, unit, &ctx);
             });
             }
             // result
@@ -797,7 +846,7 @@ pub fn run(exe_dir: PathBuf) {
     let s = Arc::new(Mutex::new(Shared::default()));
     let app = App { password: Some(saved_password(&exe_dir)).filter(|p| !p.is_empty()).unwrap_or_else(|| crate::DEFAULT_PASSWORD.to_string()), remember: true, host_key: std::env::var("NBT_HOST_KEY").unwrap_or_default(), radxa_key: std::env::var("NBT_RADXA_HOST_KEY").unwrap_or_default(), exe_dir, confirm: None, close_warned: false, s: s.clone(), auto: None, tab: 0, wifi: String::new(), wifi_pw: String::new(), remote_addr: String::new(), remote_code: String::new(),
         shot: crate::test_hook("NBT_GUI_SHOT").map(|p| (PathBuf::from(p), crate::test_hook("NBT_GUI_SHOT_REMOTE").is_some(), std::time::Instant::now())), shot_sent: false,
-        en_carplay: crate::test_hook("NBT_GUI_CARPLAY").is_some(), evo_aa: crate::test_hook("NBT_GUI_EVOAA").is_some(), unlock_file: String::new() };
+        en_carplay: crate::test_hook("NBT_GUI_CARPLAY").is_some(), evo_aa: crate::test_hook("NBT_GUI_EVOAA").is_some(), unlock_file: String::new(), app_for: None };
     let mut app = app;
     app.unlock_file = crate::sshopen::find_unlock_file(&app.exe_dir).map(|p| p.display().to_string()).unwrap_or_default();
     app.auto = match crate::test_hook("NBT_GUI_TEST").as_deref() {
@@ -859,6 +908,44 @@ fn save_bmp(path: &std::path::Path, img: &egui::ColorImage) -> std::io::Result<(
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Unit { Nbt, Evo, EntryNav2 }
+
+/// one add-on in the Apps list: its author's official release, installed unchanged (pinned and checked by the job)
+struct AppEntry {
+    id: &'static str, // also the Remove button's confirm key
+    unit: Unit,
+    name: &'static str,
+    by: &'static str,
+    what: &'static str,
+    new: bool,
+    carplay: bool,      // EntryNav2: Apple CarPlay
+    android_auto: bool, // NBT EVO: Android Auto
+}
+
+static APPS: [AppEntry; 5] = [
+    AppEntry { id: "app-nbt", unit: Unit::Nbt, name: "CarPlay + Android Auto", by: "JayJay3071, valinet, nanaisu (nbt-android-auto)",
+        what: "Wired Apple CarPlay and Android Auto on the NBT screen, iDrive knob and steering wheel buttons.", new: false, carplay: false, android_auto: false },
+    AppEntry { id: "app-evo-cpa", unit: Unit::Evo, name: "CarPlay Advanced Settings", by: "st1ng",
+        what: "Full-screen CarPlay, the knob, directions in the cluster and HUD. CarPlay must already work on the car.", new: false, carplay: false, android_auto: false },
+    AppEntry { id: "app-evo-aa", unit: Unit::Evo, name: "Android Auto", by: "nanaisu (NBT-AAD)",
+        what: "Android Auto over CarPlay's Wi-Fi. CarPlay must already work. One EVO app at a time: remove the other first.", new: true, carplay: false, android_auto: true },
+    AppEntry { id: "app-en-aa", unit: Unit::EntryNav2, name: "Android Auto", by: "Jiraiya43 (EntryNav2-Android-Auto)",
+        what: "Android Auto on the EntryNav2 screen.", new: false, carplay: false, android_auto: false },
+    AppEntry { id: "app-en-cp", unit: Unit::EntryNav2, name: "Apple CarPlay", by: "Oğuz Karcan (EntryNav2-CarPlay)",
+        what: "Apple CarPlay on the EntryNav2 screen. Still being tested by its author. Can sit next to Android Auto.", new: true, carplay: true, android_auto: false },
+];
+
+impl Unit {
+    fn arg(self) -> &'static str {
+        match self { Unit::Nbt => "nbt", Unit::Evo => "evo", Unit::EntryNav2 => "entrynav2" }
+    }
+    fn note(self) -> &'static str {
+        match self {
+            Unit::Nbt => "BMW and MINI 2013-2016, iDrive 4. SSH must be open: Open SSH tab.",
+            Unit::Evo => "iDrive 5 / 6. These improve CarPlay that already works: they do not activate it.",
+            Unit::EntryNav2 => "iDrive 6 'Entry' unit, F and G series. SSH must already be open (root password of that unlock).",
+        }
+    }
+}
 
 impl Unit {
     fn name(self) -> &'static str {

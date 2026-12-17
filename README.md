@@ -11,8 +11,9 @@ Free for everyone: no licence, no account.
    has started.
 2. Open `NBT-CarPlay.exe`. When it says **Head unit connected**, click **Check** (the head unit's default password is
    tried by itself; if your unlock set another root password, type it).
-3. Pick what to install where your head unit has a choice (NBT EVO: CarPlay Advanced or Android Auto; EntryNav2:
-   Android Auto or Apple CarPlay), then click the blue **Install** button. Something wrong? Every error says what to do.
+3. Under **Apps**, every add-on is listed under the head unit it is for (after Check, yours comes first). Click
+   **Install** on the one you want; **Remove** takes it off again (second click to confirm). Something wrong? Every
+   error says what to do.
 
 > **The head unit's SSH must be open.** A stock NBT has it closed. On an original NBT the **Open SSH** tab helps:
 > it copies your HU Tool unlock file to a USB stick, shows the iDrive steps, then makes SSH permanent (details below).
@@ -106,8 +107,12 @@ If it helps you, give their projects a star on GitHub.
     release.
   - Otherwise it downloads the zip from the project's GitHub release and checks the sha256.
   - It installs it exactly as released into the free A/B slot. Nothing else is written to the car.
-- **Check** says what to fix. **Save logs** collects the head unit's logs into a zip. **Reboot** and
-  **Uninstall** each need a second click.
+- **Apps**: each add-on has its own row with **Install** and **Remove**, grouped by head unit (NBT, NBT EVO,
+  EntryNav2). An app only installs on the head unit it is listed under: on another kind the job stops before
+  anything is sent (command line: `--for nbt|evo|entrynav2`). Every app is its author's official release,
+  downloaded on click and checked by sha256; nothing is copied into this app.
+- **Check** says what to fix. **Save logs** collects the head unit's logs into a zip. **Reboot** and **Remove**
+  each need a second click.
 - **Wireless (Radxa)** prepares and sets up a Radxa ZERO 3W bridge for wireless CarPlay.
 
 Experimental: use at your own risk. Keep the car parked and a charger on the battery.
@@ -127,7 +132,7 @@ NBT-CarPlay install|check|logs|reboot|uninstall|radxa-sd|radxa-setup|radxa-check
 2. Car battery good (or a charger on it), ignition ON, iDrive fully started.
 3. SSH open on the NBT. A stock NBT has it closed: open it once with the **Open SSH** tab (HU Tool unlock file on a USB stick in the NBT's USB port, armrest), or with FeatureInstaller and a feature code (FC). Not sure? Click **Save logs**: with no head unit it saves a connection report that says what is missing.
 4. Coding: REMOTE_HMI and TERMINAL_UI on in HU_NBT (E-Sys).
-5. Click **Check** first, then **Install CarPlay**. Keep the ignition on 2 minutes after the restart.
+5. Click **Check** first, then **Install** on your app in the Apps list. Keep the ignition on 2 minutes after the restart.
 6. Stick out, iPhone in (unlocked), tap Trust. The first connection takes up to 3 minutes.
 
 ## EntryNav2 head units: Android Auto
@@ -135,8 +140,8 @@ NBT-CarPlay install|check|logs|reboot|uninstall|radxa-sd|radxa-setup|radxa-check
 Cars with the **EntryNav2** head unit (iDrive 6 "Entry", called EntryEvo inside; many F and G series BMW and MINI)
 get Android Auto, wireless or over USB, from the open-source
 [EntryNav2-Android-Auto](https://github.com/Jiraiya43/EntryNav2-Android-Auto) project by Jiraiya43. The same buttons
-do it; the app sees which head unit is on the cable. Under the Install button, pick **Android Auto** (the default) or
-**Apple CarPlay** (next section); both can be on the same car.
+do it: **Install** on **Android Auto** in the EntryNav2 group of the Apps list. **Apple CarPlay** (next section) is its
+own app there; both can be on the same car.
 
 - Its SSH must already be open: type the root password that came with that unlock (none is built in).
 - Install follows the project's own guide, step by step: the official release archive (version 1.0.0, sha256
@@ -152,7 +157,7 @@ do it; the app sees which head unit is on the cable. Under the Install button, p
 
 ## EntryNav2 head units: Apple CarPlay
 
-Pick **Apple CarPlay** under the Install button (command line: `--carplay`) and an EntryNav2 gets Apple CarPlay, over
+Click **Install** on **Apple CarPlay** in the EntryNav2 group of the Apps list (command line: `--carplay`) and an EntryNav2 gets Apple CarPlay, over
 USB (wireless is still being tested), from the open-source
 [EntryNav2-CarPlay](https://github.com/oguzkarcan/EntryNav2-CarPlay) project by Oğuz Karcan. It opens from iDrive
 Media > Apple CarPlay and sits next to Android Auto. **New and still being tested:** some cars restarted by themselves
@@ -195,7 +200,7 @@ The same buttons do it; the app sees which head unit is on the cable.
 
 ## NBT EVO head units (iDrive 5 / 6): Android Auto
 
-New in 1.0.6. Pick **Android Auto** in the NBT EVO row under the Install button. It installs
+New in 1.0.6. Click **Install** on **Android Auto** in the NBT EVO group of the Apps list. It installs
 [NBT-AAD](https://github.com/Sq00ky/Supra-iDrive6-Android-Auto) by nanaisu: Android Auto in iDrive (Media/Radio >
 Android Auto), with directions in the cluster and the HUD.
 
@@ -229,9 +234,9 @@ The customer gets only `car-link.exe`, a small link program (about 280 KB) with 
 2. Send the customer `car-link.exe`. They run it: it finds the head unit and shows a 6-digit code and the laptop's
    addresses. They read you the code and their VPN address. (Windows may ask about network access: Allow.)
 3. On your PC: open "Remote install" in the window, type the address and the code. The status turns green ->
-   **Check** -> **Install CarPlay**. The package (about 10 MB) goes over the internet.
+   **Check** -> **Install** on your app. The package (about 10 MB) goes over the internet.
 4. The code works only for that session: closing car-link ends it, 10 wrong codes stop it, and it ends by itself
-   after 3 hours. If the link drops mid-install, click **Install CarPlay** again: it carries on.
+   after 3 hours. If the link drops mid-install, click **Install** again: it carries on.
 
 ### Way B: remote desktop
 
@@ -239,11 +244,11 @@ Use any remote-desktop app the customer already has or likes: they share the cod
 only the session you arranged, and closes the app when the install is done.
 
 1. Copy `NBT-CarPlay.exe` to the customer's laptop.
-2. Open it: green "Head unit connected" -> **Check** -> **Install CarPlay**. Nothing to type. Read the "Before you
+2. Open it: green "Head unit connected" -> **Check** -> **Install** on your app. Nothing to type. Read the "Before you
    start" list above to the customer first.
 3. The laptop does not sleep or lock during a job. If your remote link drops, the job keeps running on their laptop:
    reconnect and look at the result, or click "Open history" (every job is in `nbt-aa-history.txt`).
-4. If the ENET link drops mid-install, click **Install CarPlay** again: it carries on. The running system is never
+4. If the ENET link drops mid-install, click **Install** again: it carries on. The running system is never
    touched.
 
 After the restart (both ways): ignition on 2 minutes, stick out, iPhone in, Trust. A problem: **Check**, then

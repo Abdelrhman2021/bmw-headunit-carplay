@@ -1061,6 +1061,7 @@ pub(crate) struct Opts {
     pub(crate) file: Option<PathBuf>, // ssh-stick: the user's own unlock file
     pub(crate) drive: Option<String>, // ssh-stick: which USB stick
     pub(crate) format: bool, // ssh-stick: format the stick FAT32 first (erases it)
+    pub(crate) for_unit: Option<String>, // install / uninstall from the Apps list: nbt, evo or entrynav2 only
 }
 
 fn parse(args: Vec<String>, exe_dir: PathBuf) -> R<Opts> {
@@ -1068,7 +1069,7 @@ fn parse(args: Vec<String>, exe_dir: PathBuf) -> R<Opts> {
         host_key: std::env::var("NBT_HOST_KEY").unwrap_or_default(),
         port_given: false, host_given: false, exe_dir: exe_dir.clone(), action: "install".into(), host: DEFAULT_HOST.into(),
         port: 22, user: "root".into(), password: std::env::var("NBT_PASSWORD").ok(), slot: None, force: false,
-        payload: exe_dir.join("payload"), gateway: None, yes: false, wifi: None, carplay: false, android_auto: false, file: None, drive: None, format: false,
+        payload: exe_dir.join("payload"), gateway: None, yes: false, wifi: None, carplay: false, android_auto: false, file: None, drive: None, format: false, for_unit: None,
     };
     let mut it = args.into_iter();
     while let Some(a) = it.next() {
@@ -1078,6 +1079,10 @@ fn parse(args: Vec<String>, exe_dir: PathBuf) -> R<Opts> {
             "--file" => o.file = Some(PathBuf::from(val("--file")?)),
             "--drive" => o.drive = Some(val("--drive")?),
             "--format" => o.format = true,
+            "--for" => o.for_unit = Some(match val("--for")?.to_lowercase().as_str() {
+                u @ ("nbt" | "evo" | "entrynav2") => u.to_string(),
+                _ => return Err("--for must be nbt, evo or entrynav2".into()),
+            }),
             "--wifi" => o.wifi = Some(val("--wifi")?),
             "--host" => {
                 o.host = val("--host")?;
@@ -1634,13 +1639,26 @@ fn run(o: &Opts) -> R<()> {
         // USB mode: the unlock stick's SSH; every job works, only with the stick in
         println!("SSH: USB stick mode (port 31). Keep the stick in the NBT for every job, or click Make SSH permanent (Open SSH tab).");
     }
+    // an app picked in the Apps list says which head unit it is for: another kind gets nothing
+    let for_unit = |is: &str| -> R<()> {
+        let nice = |u: &str| match u { "evo" => "an NBT EVO (iDrive 5/6)", "entrynav2" => "an EntryNav2", _ => "an NBT (iDrive 4)" };
+        match &o.for_unit {
+            Some(f) if f != is && matches!(o.action.as_str(), "install" | "uninstall") => Err(format!(
+                "This app is for {}, but this head unit is {}. Nothing was sent. Pick an app listed under your head unit in the Apps list.",
+                nice(f), nice(is))),
+            _ => Ok(()),
+        }
+    };
     if entrynav2::detect(&first)? {
+        for_unit("entrynav2")?;
         return if o.carplay { encarplay::run(o, &first) } else { entrynav2::run(o, &first) };
     }
     if let Some(on) = nbtevo::detect(&first)? {
+        for_unit("evo")?;
         // Android Auto or CarPlay Advanced Settings, as picked; a restart is the same for both
         return if o.android_auto && o.action != "reboot" { evoaa::run(o, &first, &on, &host) } else { nbtevo::run(o, &first, &on) };
     }
+    for_unit("nbt")?;
     // the NBT package: a missing or damaged download is found before anything is written to the car
     let payload = if o.action == "install" {
         if !o.payload.join("manifest.json").exists() {
@@ -1744,6 +1762,9 @@ fn explain(e: &str) -> Option<&'static str> {
          head unit changed. Once CarPlay works in the car (iPhone by cable or wireless), come back and click Install."
     } else if has("parts of an NBT EVO") || e.starts_with(crate::nbtevo::NOT_YET) {
         return None; // those already say what to do
+    } else if e.starts_with("This app is for") {
+        "Each app is listed under the head unit it is for. Click Check: the Apps list then shows your head unit first, with \
+         its own apps. Install one of those. Nothing on the car changed."
     } else if e.starts_with(KEY_MISMATCH) {
         "The head unit on the cable is not the one whose SSH key was given. On the right car with a changed head unit? \
          Clear the SSH key field (or leave out --host-key): the app then shows the new key. Not sure? Nothing was sent: \
@@ -1801,7 +1822,7 @@ fn main() {
     }
     let code = match parse(args, exe_dir) {
         Err(e) => {
-            eprintln!("{e}\nusage: NBT-CarPlay [install|check|logs|reboot|uninstall|ssh-stick|ssh-open|radxa-sd|radxa-setup|radxa-check] [--host IP] [--port N] [--user U] [--host-key SHA256:...] [--password PW] [--slot a|b] [--force] [--payload DIR] [--gateway IP] [--carplay] [--android-auto] [--wifi SSID] [--file UNLOCK.bin] [--drive E:] [--format] [--code CARLINK-CODE] [--yes]");
+            eprintln!("{e}\nusage: NBT-CarPlay [install|check|logs|reboot|uninstall|ssh-stick|ssh-open|radxa-sd|radxa-setup|radxa-check] [--host IP] [--port N] [--user U] [--host-key SHA256:...] [--password PW] [--slot a|b] [--force] [--payload DIR] [--gateway IP] [--carplay] [--android-auto] [--wifi SSID] [--file UNLOCK.bin] [--drive E:] [--format] [--for nbt|evo|entrynav2] [--code CARLINK-CODE] [--yes]");
             2
         }
         Ok(o) => {
