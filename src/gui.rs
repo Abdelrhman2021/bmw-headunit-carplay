@@ -174,6 +174,7 @@ struct App {
     shot_sent: bool,
     en_carplay: bool, // EntryNav2: install Apple CarPlay instead of Android Auto
     evo_aa: bool, // NBT EVO: Android Auto instead of CarPlay Advanced Settings
+    unlock_file: String, // Open SSH: the user's own HU Tool unlock file
 }
 
 /// the password the command line tool would use first: password.txt, else the first line of known-passwords.txt
@@ -268,6 +269,9 @@ impl App {
             if let Ok(h) = std::env::var("NBT_RADXA_HOST") {
                 cmd.args(["--host", &h, "--port", &std::env::var("NBT_RADXA_PORT").unwrap_or_else(|_| "22".into())]);
             }
+        }
+        if action == "ssh-stick" && !self.unlock_file.trim().is_empty() {
+            cmd.args(["--file", self.unlock_file.trim()]);
         }
         if action == "radxa-sd" {
             cmd.args(["--wifi", self.wifi.trim()]).env("NBT_WIFI_PASSWORD", &self.wifi_pw);
@@ -389,6 +393,43 @@ impl App {
         });
     }
 
+    fn ssh_ui(&mut self, ui: &mut egui::Ui, running: bool, car: &Option<(String, u16)>, ctx: &egui::Context) {
+        ui.add(egui::Label::new("Open SSH on an original NBT (iDrive 4), the public way. You need the unlock file from HU Tool \
+            (Patching > NBT-SSH > Generate): this app does not include or make it. Free, at your own risk, car parked.").wrap());
+        let step = |ui: &mut egui::Ui, n: &str, text: &str| {
+            ui.horizontal_wrapped(|ui| {
+                ui.label(RichText::new(n).strong().color(BLUE).size(16.0));
+                ui.label(text);
+            });
+        };
+        ui.add_enabled_ui(!running, |ui| {
+            egui::Frame::group(ui.style()).inner_margin(10.0).show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                step(ui, "1", "Unlock file (drop it on this window, or it is found in Downloads):");
+                ui.add(egui::TextEdit::singleline(&mut self.unlock_file).hint_text("C:\\...\\NBT_SSH.bin").desired_width(ui.available_width()));
+                step(ui, "2", "An empty USB stick formatted FAT32 in this laptop, then:");
+                if ui.add(egui::Button::new("Prepare USB stick").min_size(egui::vec2(180.0, 34.0))).clicked() {
+                    self.start("ssh-stick", ctx);
+                }
+                step(ui, "3", "In the car: ignition on, ENET cable in, stick into the NBT's USB port (armrest), iDrive > Settings > \
+                    Software update > Update software. It ends with an error: normal. Leave the stick in.");
+                step(ui, "4", "The light on the Head unit tab turns green (port 31). Then make it permanent, so the stick is not needed again:");
+                let on31 = car.as_ref().is_some_and(|(_, p)| *p == 31);
+                let b = egui::Button::new(RichText::new("Make SSH permanent").size(17.0).strong().color(Color32::WHITE)).fill(BLUE).min_size(egui::vec2(ui.available_width(), 42.0));
+                if ui.add_enabled(on31 || crate::test_hook("NBT_TEST_STICK_SSH").is_some(), b).clicked() {
+                    self.start("ssh-open", ctx);
+                }
+                ui.label(RichText::new(match car {
+                    Some((_, 31)) => "Head unit found on port 31 (the stick's SSH): ready.",
+                    Some((_, 22)) => "SSH already answers on port 22: it is open for good. Go to the Head unit tab and Install.",
+                    _ => "Waiting for the head unit on port 31 (steps 3 and 4).",
+                }).small());
+                step(ui, "5", "Install CarPlay on the Head unit tab (the stick may stay in). Later: stick out, lock the car and let it sleep; \
+                    from then on SSH answers on port 22 without the stick.");
+            });
+        });
+    }
+
     fn button(&mut self, ui: &mut egui::Ui, action: &'static str, label: &str, confirm: bool, ctx: &egui::Context) {
         let armed = self.confirm == Some(action);
         let text = if armed { format!("Sure? Click again") } else { label.to_string() };
@@ -468,6 +509,10 @@ impl eframe::App for App {
                 });
             }
         }
+        if let Some(p) = ctx.input(|i| i.raw.dropped_files.first().map(|f| f.path().to_path_buf())) {
+            self.unlock_file = p.display().to_string();
+            self.tab = 3;
+        }
         // the only mark of who made it: a small link at the bottom
         egui::Panel::bottom("footer").show(ui, |ui| {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -482,6 +527,7 @@ impl eframe::App for App {
 
             ui.horizontal(|ui| {
                 ui.selectable_value(&mut self.tab, 0, RichText::new("Head unit").size(15.0));
+                ui.selectable_value(&mut self.tab, 3, RichText::new("Open SSH").size(15.0));
                 ui.selectable_value(&mut self.tab, 1, RichText::new("Wireless (Radxa)").size(15.0));
                 ui.selectable_value(&mut self.tab, 2, RichText::new("About").size(15.0));
             });
@@ -491,6 +537,8 @@ impl eframe::App for App {
             }
             if self.tab == 1 {
                 self.radxa_ui(ui, running, &ctx);
+            } else if self.tab == 3 {
+                self.ssh_ui(ui, running, &car, &ctx);
             } else {
             // car status
             egui::Frame::group(ui.style()).inner_margin(10.0).show(ui, |ui| {
@@ -522,8 +570,11 @@ impl eframe::App for App {
                     (None, true, _) if cable => {
                         dot(ui, Color32::from_rgb(230, 170, 60));
                         ui.add(egui::Label::new("The car answers on the ENET cable, but no head unit opens SSH (port 22 or 31). SSH must be open first: \
-                            NBT - unlocked once with an HU Tool USB stick (it stays in the NBT's USB port) or FeatureInstaller (FC); NBT EVO / EntryNav2 - their own SSH unlock. Just restarted? \
+                            NBT - see the Open SSH tab (HU Tool unlock file on a USB stick) or FeatureInstaller (FC); NBT EVO / EntryNav2 - their own SSH unlock. Just restarted? \
                             The head unit can take another address for a few minutes: it keeps looking.").wrap());
+                        if ui.button("Open SSH").clicked() {
+                            self.tab = 3;
+                        }
                     }
                     (None, true, _) => {
                         dot(ui, Color32::GRAY);
@@ -569,7 +620,7 @@ impl eframe::App for App {
                 for t in [
                     "1. Windows laptop on its charger, ENET cable from the laptop to the car's OBD port.",
                     "2. Car battery good (or a charger on it), ignition ON, iDrive fully started.",
-                    "3. SSH open on the NBT: unlocked once with FeatureInstaller (FC), or an HU Tool USB stick in the NBT's USB port (armrest) that stays in until the install is done.",
+                    "3. SSH open on the NBT: the Open SSH tab (HU Tool unlock file on a USB stick in the NBT's USB port, armrest), or FeatureInstaller (FC).",
                     "4. Coding: REMOTE_HMI and TERMINAL_UI on in HU_NBT (E-Sys).",
                     "5. Click Check first, then Install CarPlay. Keep the ignition on 2 minutes after the restart.",
                     "6. Stick out, iPhone in (unlocked), tap Trust. First connection up to 3 minutes.",
@@ -663,6 +714,8 @@ impl eframe::App for App {
                         "radxa-sd" => "SD card ready. Put it into the Radxa and power it; Set up Radxa after 3 minutes.",
                         "radxa-setup" => "Radxa set up: it restarts by itself as the car Wi-Fi. Then plug it into the NBT.",
                         "radxa-check" => "Radxa checked - see the details below.",
+                        "ssh-stick" => "USB stick ready. Now steps 3 and 4 in the car.",
+                        "ssh-open" => "SSH set for good. Install CarPlay now; later let the car sleep: SSH then answers on port 22.",
                         _ => "Done.",
                     };
                     // a check says its own verdict: "All good ..." or the first thing to do
@@ -732,8 +785,9 @@ pub fn run(exe_dir: PathBuf) {
     let s = Arc::new(Mutex::new(Shared::default()));
     let app = App { password: Some(saved_password(&exe_dir)).filter(|p| !p.is_empty()).unwrap_or_else(|| crate::DEFAULT_PASSWORD.to_string()), remember: true, host_key: std::env::var("NBT_HOST_KEY").unwrap_or_default(), radxa_key: std::env::var("NBT_RADXA_HOST_KEY").unwrap_or_default(), exe_dir, confirm: None, close_warned: false, s: s.clone(), auto: None, tab: 0, wifi: String::new(), wifi_pw: String::new(), remote_addr: String::new(), remote_code: String::new(),
         shot: crate::test_hook("NBT_GUI_SHOT").map(|p| (PathBuf::from(p), crate::test_hook("NBT_GUI_SHOT_REMOTE").is_some(), std::time::Instant::now())), shot_sent: false,
-        en_carplay: crate::test_hook("NBT_GUI_CARPLAY").is_some(), evo_aa: crate::test_hook("NBT_GUI_EVOAA").is_some() };
+        en_carplay: crate::test_hook("NBT_GUI_CARPLAY").is_some(), evo_aa: crate::test_hook("NBT_GUI_EVOAA").is_some(), unlock_file: String::new() };
     let mut app = app;
+    app.unlock_file = crate::sshopen::find_unlock_file(&app.exe_dir).map(|p| p.display().to_string()).unwrap_or_default();
     app.auto = match crate::test_hook("NBT_GUI_TEST").as_deref() {
         Some("install") => Some("install"),
         Some("check") => Some("check"),
@@ -741,6 +795,9 @@ pub fn run(exe_dir: PathBuf) {
         Some("radxa-check") => Some("radxa-check"),
         _ => None,
     };
+    if let Some(t) = crate::test_hook("NBT_GUI_TAB").and_then(|t| t.parse().ok()) {
+        app.tab = t; // README pictures of another tab (tests only)
+    }
     let test = app.auto.is_some();
     if app.auto == Some("radxa-check") {
         app.tab = 1;

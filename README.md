@@ -14,10 +14,27 @@ Free for everyone: no licence, no account.
 3. Pick what to install where your head unit has a choice (NBT EVO: CarPlay Advanced or Android Auto; EntryNav2:
    Android Auto or Apple CarPlay), then click the blue **Install** button. Something wrong? Every error says what to do.
 
-> **Before you download: the head unit's SSH must be open.** A stock NBT has it closed and this app does not open it.
-> Unlock it once first: FeatureInstaller with a feature code (FC), or an HU Tool USB stick in the NBT's USB port.
-> Without that the app finds no head unit ("No connection") and can only restart it. Not sure? Click **Save logs**:
-> it saves a report that says what is missing.
+> **The head unit's SSH must be open.** A stock NBT has it closed. On an original NBT the **Open SSH** tab helps:
+> it copies your HU Tool unlock file to a USB stick, shows the iDrive steps, then makes SSH permanent (details below).
+> Or use FeatureInstaller with a feature code (FC). Without open SSH the app finds no head unit ("No connection") and
+> can only restart it. Not sure? Click **Save logs**: it saves a report that says what is missing.
+
+### Open SSH (original NBT)
+
+The public way (Bimmerfest "Enable SSH", tested by its author on NBT ID4), in the **Open SSH** tab:
+
+1. Make the unlock file with HU Tool (Patching > NBT-SSH > Generate). **This app does not include or make it.** Drop
+   the `.bin` on the window, or leave it in Downloads: the app finds it.
+2. **Prepare USB stick**: an empty FAT32 stick; the app copies the file onto it as `UPD12345.bin` and reads it back.
+   It never formats or deletes anything.
+3. In the car: ignition on, ENET cable in, stick into the NBT's USB port, iDrive > Settings > Software update >
+   Update software. It ends with an error: normal. Leave the stick in: SSH answers on port 31 and the app finds it.
+4. **Make SSH permanent**: the app types the guide's lines in `sysetshell` (`connect`, `login Diagnose`,
+   `setk SYS_DEBUG=0x01`, `store`), reads the value back and stores only if every answer was clean. Then Install.
+   Afterwards: stick out, lock the car and let it sleep; from then on SSH answers on port 22 without the stick.
+
+At your own risk. BMW's dealer diagnostic may then list a fault that the head unit was accessed. Command line:
+`NBT-CarPlay ssh-stick [--file X.bin] [--drive E:]` and `NBT-CarPlay ssh-open`.
 
 It finds the car on any ENET setup: a plain ENET cable (169.254 addresses) or an adapter or router that hands out other
 addresses. It asks the same way E-Sys does (BMW's vehicle discovery) and only ever looks at a network where a BMW
@@ -89,7 +106,7 @@ NBT-CarPlay install|check|logs|reboot|uninstall|radxa-sd|radxa-setup|radxa-check
 
 1. Windows laptop on its charger, ENET cable from the laptop to the car's OBD port.
 2. Car battery good (or a charger on it), ignition ON, iDrive fully started.
-3. SSH open on the NBT. A stock NBT has it closed and this app does not open it: unlock it once with FeatureInstaller and a feature code (FC), or with an HU Tool USB stick in the NBT's USB port (armrest), which stays in until the install is done. Not sure? Click **Save logs**: with no head unit it saves a connection report that says what is missing.
+3. SSH open on the NBT. A stock NBT has it closed: open it once with the **Open SSH** tab (HU Tool unlock file on a USB stick in the NBT's USB port, armrest), or with FeatureInstaller and a feature code (FC). Not sure? Click **Save logs**: with no head unit it saves a connection report that says what is missing.
 4. Coding: REMOTE_HMI and TERMINAL_UI on in HU_NBT (E-Sys).
 5. Click **Check** first, then **Install CarPlay**. Keep the ignition on 2 minutes after the restart.
 6. Stick out, iPhone in (unlocked), tap Trust. The first connection takes up to 3 minutes.

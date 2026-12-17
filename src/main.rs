@@ -7,7 +7,7 @@
 //! together, no full read-back), batched chmod/mv/mkdir, one preflight call, unchanged files never re-sent.
 //!
 //! Double-click: asks the root password, installs into the free slot (resumes by itself if the link drops), offers a
-//! reboot. CLI: NBT-CarPlay [install|check|logs|reboot|uninstall|radxa-sd|radxa-setup|radxa-check] [--host IP] [--port 22] [--user root] [--password PW]
+//! reboot. CLI: NBT-CarPlay [install|check|logs|reboot|uninstall|ssh-stick|ssh-open|radxa-sd|radxa-setup|radxa-check] [--host IP] [--port 22] [--user root] [--password PW]
 //!      [--slot a|b] [--force] [--payload DIR] [--gateway IP] [--carplay (EntryNav2: Apple CarPlay, not Android Auto)]
 #![windows_subsystem = "windows"]
 mod encarplay;
@@ -16,6 +16,7 @@ mod entrynav2;
 mod gui;
 mod nbtevo;
 mod radxa;
+mod sshopen;
 
 use sha2::{Digest, Sha256};
 use russh::{cipher, client, kex, mac, ChannelMsg, Preferred};
@@ -1057,6 +1058,8 @@ pub(crate) struct Opts {
     pub(crate) wifi: Option<String>,
     pub(crate) carplay: bool, // EntryNav2: Apple CarPlay instead of Android Auto
     pub(crate) android_auto: bool, // NBT EVO: Android Auto (NBT-AAD) instead of CarPlay Advanced Settings
+    pub(crate) file: Option<PathBuf>, // ssh-stick: the user's own unlock file
+    pub(crate) drive: Option<String>, // ssh-stick: which USB stick
 }
 
 fn parse(args: Vec<String>, exe_dir: PathBuf) -> R<Opts> {
@@ -1064,13 +1067,15 @@ fn parse(args: Vec<String>, exe_dir: PathBuf) -> R<Opts> {
         host_key: std::env::var("NBT_HOST_KEY").unwrap_or_default(),
         port_given: false, host_given: false, exe_dir: exe_dir.clone(), action: "install".into(), host: DEFAULT_HOST.into(),
         port: 22, user: "root".into(), password: std::env::var("NBT_PASSWORD").ok(), slot: None, force: false,
-        payload: exe_dir.join("payload"), gateway: None, yes: false, wifi: None, carplay: false, android_auto: false,
+        payload: exe_dir.join("payload"), gateway: None, yes: false, wifi: None, carplay: false, android_auto: false, file: None, drive: None,
     };
     let mut it = args.into_iter();
     while let Some(a) = it.next() {
         let mut val = |name: &str| it.next().ok_or(format!("{name} needs a value"));
         match a.as_str() {
-            "install" | "uninstall" | "reboot" | "check" | "logs" | "radxa-sd" | "radxa-setup" | "radxa-check" => o.action = a,
+            "install" | "uninstall" | "reboot" | "check" | "logs" | "radxa-sd" | "radxa-setup" | "radxa-check" | "ssh-stick" | "ssh-open" => o.action = a,
+            "--file" => o.file = Some(PathBuf::from(val("--file")?)),
+            "--drive" => o.drive = Some(val("--drive")?),
             "--wifi" => o.wifi = Some(val("--wifi")?),
             "--host" => {
                 o.host = val("--host")?;
@@ -1550,6 +1555,9 @@ fn run(o: &Opts) -> R<()> {
     if o.action.starts_with("radxa") {
         return radxa::run(o);
     }
+    if o.action == "ssh-stick" {
+        return sshopen::stick(o); // the laptop's USB stick only: no head unit needed
+    }
     let start = Instant::now();
     let car = find_car(o);
     // Save logs with no head unit to read: a report of the cable instead, so support sees why
@@ -1617,6 +1625,13 @@ fn run(o: &Opts) -> R<()> {
         Err(e) if o.action == "logs" && link_code().is_none() && !e.starts_with(KEY_MISMATCH) => return connection_report(o, &e),
         Err(e) => return Err(e),
     };
+    if o.action == "ssh-open" {
+        return sshopen::make_permanent(&first, &host, port);
+    }
+    if port == 31 {
+        // USB mode: the unlock stick's SSH; every job works, only with the stick in
+        println!("SSH: USB stick mode (port 31). Keep the stick in the NBT for every job, or click Make SSH permanent (Open SSH tab).");
+    }
     if entrynav2::detect(&first)? {
         return if o.carplay { encarplay::run(o, &first) } else { entrynav2::run(o, &first) };
     }
@@ -1732,10 +1747,14 @@ fn explain(e: &str) -> Option<&'static str> {
          Clear the SSH key field (or leave out --host-key): the app then shows the new key. Not sure? Nothing was sent: \
          click Save logs and send the file to support at esysmax.com."
     } else if e.starts_with("No connection") {
-        "No head unit opened SSH. Most often SSH was never opened on this head unit: a stock NBT has it closed and this app \
-         cannot open it. Unlock it once (FeatureInstaller with a feature code, or an HU Tool USB stick in the NBT's USB port), \
+        "No head unit opened SSH. Most often SSH was never opened on this head unit: a stock NBT has it closed. Open it once: \
+         the Open SSH tab copies your HU Tool unlock file to a USB stick and shows the iDrive steps (or use FeatureInstaller), \
          then try again. Already unlocked? ENET cable in, ignition on, wait until iDrive has fully started, then click Check. \
          Restart works without SSH. Click Save logs: it saves a report of what answered on the cable."
+    } else if has("did not work (the head unit said") || has("NOT stored") || has("Maybe not stored") {
+        "The head unit refused a step of the SSH setting; the answers are in Details. Nothing harmful was stored. Keep the \
+         stick in, click Reboot head unit, wait until iDrive has started, then click Make SSH permanent again. Install also \
+         works on port 31 with the stick in."
     } else if e.starts_with("Login failed") {
         "A head unit answered, but not with this password. Type the root password that came with your SSH unlock, then try again."
     } else if e.starts_with(LINK) || e.starts_with("SSH handshake") {
@@ -1780,7 +1799,7 @@ fn main() {
     }
     let code = match parse(args, exe_dir) {
         Err(e) => {
-            eprintln!("{e}\nusage: NBT-CarPlay [install|check|logs|reboot|uninstall|radxa-sd|radxa-setup|radxa-check] [--host IP] [--port N] [--user U] [--host-key SHA256:...] [--password PW] [--slot a|b] [--force] [--payload DIR] [--gateway IP] [--carplay] [--android-auto] [--wifi SSID] [--code CARLINK-CODE] [--yes]");
+            eprintln!("{e}\nusage: NBT-CarPlay [install|check|logs|reboot|uninstall|ssh-stick|ssh-open|radxa-sd|radxa-setup|radxa-check] [--host IP] [--port N] [--user U] [--host-key SHA256:...] [--password PW] [--slot a|b] [--force] [--payload DIR] [--gateway IP] [--carplay] [--android-auto] [--wifi SSID] [--file UNLOCK.bin] [--drive E:] [--code CARLINK-CODE] [--yes]");
             2
         }
         Ok(o) => {
