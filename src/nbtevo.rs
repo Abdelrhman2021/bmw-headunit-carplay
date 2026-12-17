@@ -332,7 +332,37 @@ fn check(nbt: &Nbt, on: &str, rel: &Release) -> R<()> {
     Ok(())
 }
 
-/// Logs ZIP: the installer's status, the menu plugin's log, the software version
+/// What the unit is made of, for the support and for new features (screen, USB, sound, the Apple authentication
+/// chip CarPlay needs, the CarPlay parts): only commands that read, a short limit each, no addresses or VIN asked for.
+const INVENTORY: [(&str, &str); 9] = [
+    ("system", "uname -a"),
+    ("processes", "pidin arg | head -400"),
+    ("devices", "ls -l /dev | head -300"),
+    ("apple authentication chip, i2c", "ls -l /dev/i2c* /dev/ipod* /dev/mfi* /dev/apple* /dev/acp* 2>&1"),
+    ("usb", "usb -v 2>&1 | head -200"),
+    ("display", "ls -l /dev/layermanager* /dev/screen* /dev/fb* 2>&1; ls /etc/system/config 2>&1 | head -100"),
+    ("sound", "ls -l /dev/snd 2>&1"),
+    ("carplay parts", "ls -lR /opt/conn/bin/carplay /opt/conn/lib/carplay /opt/conn/data/carplay 2>&1 | head -200"),
+    ("mounts", "mount 2>&1 | head -60"),
+];
+
+fn inventory(nbt: &Nbt, on: &str) -> String {
+    let nodes: &[(&str, &str)] = if on.is_empty() { &[("this node", "")] } else { &[("this node", ""), ("hu-omap", on)] };
+    let mut r = String::new();
+    for (title, cmd) in INVENTORY {
+        for (node, pre) in nodes {
+            r.push_str(&format!("== {title} ({node}) ==\n"));
+            match nbt.run_t(&format!("{pre}/bin/sh -c '{cmd}'"), b"", false, 30) {
+                Ok((_, out)) => r.push_str(&String::from_utf8_lossy(&out)),
+                Err(e) => r.push_str(&format!("(no answer: {e})\n")),
+            }
+            r.push('\n');
+        }
+    }
+    r
+}
+
+/// Logs ZIP: the installer's status, the menu plugin's log, the software version, what the unit is made of
 fn save_logs(nbt: &Nbt, on: &str, rel: &Release, target: &PathBuf) -> R<()> {
     let status = status(nbt, on, rel)?;
     let file = std::fs::File::create(target).map_err(|e| format!("cannot write {}: {e}", target.display()))?;
@@ -343,7 +373,8 @@ fn save_logs(nbt: &Nbt, on: &str, rel: &Release, target: &PathBuf) -> R<()> {
         zip.write_all(data).map_err(|e| e.to_string())
     };
     add("status.txt", status.as_bytes())?;
-    let mut count = 1;
+    add("inventory.txt", inventory(nbt, on).as_bytes())?;
+    let mut count = 2;
     for (name, path) in [("carplaymenu.log", MENU_LOG), ("version.txt", HMI_VERSION)] {
         if let Some(d) = fetch(nbt, on, path, 60)? {
             add(name, &d)?;
