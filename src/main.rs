@@ -8,8 +8,9 @@
 //!
 //! Double-click: asks the root password, installs into the free slot (resumes by itself if the link drops), offers a
 //! reboot. CLI: NBT-CarPlay [install|check|logs|reboot|uninstall|radxa-sd|radxa-setup|radxa-check] [--host IP] [--port 22] [--user root] [--password PW]
-//!      [--slot a|b] [--force] [--payload DIR] [--gateway IP]
+//!      [--slot a|b] [--force] [--payload DIR] [--gateway IP] [--carplay (EntryNav2: Apple CarPlay, not Android Auto)]
 #![windows_subsystem = "windows"]
+mod encarplay;
 mod entrynav2;
 mod gui;
 mod nbtevo;
@@ -1004,13 +1005,14 @@ pub(crate) struct Opts {
     pub(crate) gateway: Option<String>,
     pub(crate) yes: bool,
     pub(crate) wifi: Option<String>,
+    pub(crate) carplay: bool, // EntryNav2: Apple CarPlay instead of Android Auto
 }
 
 fn parse(args: Vec<String>, exe_dir: PathBuf) -> R<Opts> {
     let mut o = Opts {
         port_given: false, host_given: false, exe_dir: exe_dir.clone(), action: "install".into(), host: DEFAULT_HOST.into(),
         port: 22, user: "root".into(), password: std::env::var("NBT_PASSWORD").ok(), slot: None, force: false,
-        payload: exe_dir.join("payload"), gateway: None, yes: false, wifi: None,
+        payload: exe_dir.join("payload"), gateway: None, yes: false, wifi: None, carplay: false,
     };
     let mut it = args.into_iter();
     while let Some(a) = it.next() {
@@ -1032,6 +1034,7 @@ fn parse(args: Vec<String>, exe_dir: PathBuf) -> R<Opts> {
             "--payload" => o.payload = PathBuf::from(val("--payload")?),
             "--gateway" => o.gateway = Some(val("--gateway")?),
             "--force" => o.force = true,
+            "--carplay" => o.carplay = true,
             "--yes" | "-y" => o.yes = true,
             _ => return Err(format!("unknown option {a}")),
         }
@@ -1453,7 +1456,7 @@ fn run(o: &Opts) -> R<()> {
         Err(e) => return Err(e),
     };
     if entrynav2::detect(&first)? {
-        return entrynav2::run(o, &first);
+        return if o.carplay { encarplay::run(o, &first) } else { entrynav2::run(o, &first) };
     }
     if let Some(on) = nbtevo::detect(&first)? {
         return nbtevo::run(o, &first, &on);
@@ -1550,7 +1553,7 @@ fn main() {
     }
     let code = match parse(args, exe_dir) {
         Err(e) => {
-            eprintln!("{e}\nusage: NBT-CarPlay [install|check|logs|reboot|uninstall|radxa-sd|radxa-setup|radxa-check] [--host IP] [--port N] [--user U] [--password PW] [--slot a|b] [--force] [--payload DIR] [--gateway IP] [--wifi SSID] [--code CARLINK-CODE] [--yes]");
+            eprintln!("{e}\nusage: NBT-CarPlay [install|check|logs|reboot|uninstall|radxa-sd|radxa-setup|radxa-check] [--host IP] [--port N] [--user U] [--password PW] [--slot a|b] [--force] [--payload DIR] [--gateway IP] [--carplay] [--wifi SSID] [--code CARLINK-CODE] [--yes]");
             2
         }
         Ok(o) => {

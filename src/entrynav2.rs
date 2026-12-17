@@ -32,7 +32,7 @@ const FILES: [&str; 7] = [
     "opt/hmi/data/ro/Plugins/EntryAad/EntryAad_ALL_Texts.zip", "opt/hmi/data/ro/Plugins/EntryAad/libEntryAad.so",
 ];
 /// the head unit's library folders, as the project's guide gives them
-const LIBS: &str = "/usr/local/lib:/opt/hmi/lib:/usr/lib:/lib";
+pub(crate) const LIBS: &str = "/usr/local/lib:/opt/hmi/lib:/usr/lib:/lib";
 const MIN_FREE_KB: u64 = 16 * 1024;
 
 /// An EntryNav2: Linux with the BMW HMI, the ARM loader and /etc/version (an NBT says QNX). Reads only.
@@ -43,8 +43,8 @@ pub fn detect(nbt: &Nbt) -> R<bool> {
 }
 
 /// The regular files of a tar archive (ustar / pax). Links are refused: unpacked on the car they could point anywhere.
-fn tar_files(data: &[u8]) -> R<Vec<(String, &[u8])>> {
-    let bad = |what: &str| format!("Payload damaged: {} ({what})", PACKAGE.file);
+pub(crate) fn tar_files<'a>(data: &'a [u8], file: &str) -> R<Vec<(String, &'a [u8])>> {
+    let bad = |what: &str| format!("Payload damaged: {file} ({what})");
     let mut files = Vec::new();
     let mut i = 0;
     while i + 512 <= data.len() {
@@ -72,7 +72,7 @@ fn tar_files(data: &[u8]) -> R<Vec<(String, &[u8])>> {
 }
 
 /// "md5  path" (text mode) or "md5 *path" (binary mode): md5sum writes either, md5sum -c reads both
-fn md5_line(l: &str) -> Option<(&str, &str)> {
+pub(crate) fn md5_line(l: &str) -> Option<(&str, &str)> {
     let (sum, rest) = l.split_once(' ')?;
     Some((sum, rest.strip_prefix(' ').or_else(|| rest.strip_prefix('*'))?))
 }
@@ -96,7 +96,7 @@ fn sums_list(md5sums: &str) -> R<Vec<(String, String)>> {
 
 /// The archive's files, every name under its folder and plain; returns MD5SUMS' list.
 fn check_archive(data: &[u8]) -> R<Vec<(String, String)>> {
-    let files = tar_files(data)?;
+    let files = tar_files(data, PACKAGE.file)?;
     for (name, _) in &files {
         let rel = name.strip_prefix(&format!("{DIR}/")).ok_or_else(|| format!("Refused, nothing sent: {name} is outside {DIR}"))?;
         if !rel.split('/').all(safe_name) {
@@ -321,7 +321,7 @@ fn save_logs(nbt: &Nbt, target: &PathBuf) -> R<()> {
     Ok(())
 }
 
-fn reboot(nbt: &Nbt) -> R<()> {
+pub(crate) fn reboot(nbt: &Nbt) -> R<()> {
     match nbt.run_t("reboot", b"", false, 30) {
         Ok((0, _)) => Ok(println!("The head unit is rebooting.")),
         Err(e) if e.starts_with(LINK) => Ok(println!("The head unit is rebooting (if the screen did not restart within a minute: hold iDrive's on/off button about 30 s).")),

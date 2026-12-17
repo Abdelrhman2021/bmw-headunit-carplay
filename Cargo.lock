@@ -1616,6 +1616,8 @@ name = "max-screen-nbt"
 version = "1.0.4"
 dependencies = [
  "eframe",
+ "flate2",
+ "md5",
  "rpassword",
  "russh",
  "serde_json",

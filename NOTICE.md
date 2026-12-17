@@ -46,6 +46,24 @@ It is installed exactly as released, with the project's own install steps. It is
 Noncommercial License 1.0.0, © 2026 Jiraiya43: any noncommercial use, commercial use not allowed. See the
 LICENSE.md in that archive.
 
+## The EntryNav2 Apple CarPlay package (not part of this program)
+
+When Apple CarPlay is picked for an EntryNav2 head unit, the installer puts EntryNav2-CarPlay by Oğuz Karcan on it
+(<https://github.com/oguzkarcan/EntryNav2-CarPlay>). It is not part of this program: the installer downloads the
+project's official release archive when it is not on the PC yet and refuses any other file.
+
+- release: <https://github.com/oguzkarcan/EntryNav2-CarPlay/releases/tag/v0.4.1>
+- file: `entrynav2-carplay-v0.4.1-armhf.tar.gz`
+- sha256: `04ec7dcf66d42deadddace49f41f085a8498a202640d27006f5e9e40154ce716` (as published in the release's SHA256SUMS)
+
+It is sent unchanged and its own installer and uninstaller do the work. It is licensed under the GNU General Public
+License v3.0 or later, except platform files derived from EntryNav2-Android-Auto, which stay under the PolyForm
+Noncommercial License 1.0.0: not for commercial use as a whole. See LICENSE and THIRD_PARTY_NOTICES.md in that project.
+
+> Required Notice: Copyright (c) 2026 Oğuz Karcan - EntryNav2-CarPlay
+>
+> Required Notice: Copyright (c) 2026 Jiraiya43 - EntryNav2 (EntryEvo) Android Auto
+
 ## The NBT EVO CarPlay Advanced Settings package (not part of this program)
 
 On an NBT EVO head unit the installer puts CarPlay Advanced Settings by st1ng on it

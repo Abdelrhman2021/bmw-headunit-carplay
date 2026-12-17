@@ -1,7 +1,7 @@
 # NBT CarPlay - free CarPlay installer for BMW NBT (iDrive 4)
 
 A free one-click Windows installer that puts CarPlay / Android Auto on BMW NBT (iDrive 4) head units, CarPlay
-Advanced Settings on NBT EVO (iDrive 5 / 6: it improves CarPlay that already works, it does not activate it) and Android Auto on EntryNav2 head units, from the ENET cable or remotely. **[Download the latest version](../../releases/latest)**
+Advanced Settings on NBT EVO (iDrive 5 / 6: it improves CarPlay that already works, it does not activate it) and Android Auto or Apple CarPlay on EntryNav2 head units, from the ENET cable or remotely. **[Download the latest version](../../releases/latest)**
 
 Free for everyone: no licence, no account.
 
@@ -13,6 +13,8 @@ what runs in the car goes to them:
 - **JayJay3071, Valentin Radu (valinet) and nanaisu**: [nbt-android-auto](https://github.com/JayJay3071/nbt-android-auto),
   CarPlay and Android Auto on NBT
 - **Jiraiya43**: [EntryNav2-Android-Auto](https://github.com/Jiraiya43/EntryNav2-Android-Auto), Android Auto on EntryNav2
+- **Oğuz Karcan (oguzkarcan)**: [EntryNav2-CarPlay](https://github.com/oguzkarcan/EntryNav2-CarPlay), Apple CarPlay
+  on EntryNav2
 - **st1ng**: [CarPlay Advanced Settings](https://github.com/st1ng/nbtevo-carplay-advanced), full-screen CarPlay, knob
   and HUD directions on NBT EVO
 
@@ -73,8 +75,9 @@ NBT-CarPlay install|check|logs|reboot|uninstall|radxa-sd|radxa-setup|radxa-check
 
 Cars with the **EntryNav2** head unit (iDrive 6 "Entry", called EntryEvo inside; many F and G series BMW and MINI)
 get Android Auto, wireless or over USB, from the open-source
-[EntryNav2-Android-Auto](https://github.com/Jiraiya43/EntryNav2-Android-Auto) project by Jiraiya43. These cars
-already have BMW's own CarPlay. The same buttons do it; the app sees which head unit is on the cable.
+[EntryNav2-Android-Auto](https://github.com/Jiraiya43/EntryNav2-Android-Auto) project by Jiraiya43. The same buttons
+do it; the app sees which head unit is on the cable. Under the Install button, pick **Android Auto** (the default) or
+**Apple CarPlay** (next section); both can be on the same car.
 
 - Its SSH must already be open: type the root password that came with that unlock (none is built in).
 - Install follows the project's own guide, step by step: the official release archive (version 1.0.0, sha256
@@ -87,6 +90,27 @@ already have BMW's own CarPlay. The same buttons do it; the app sees which head 
 - **Check**, **Save logs**, **Reboot** and **Uninstall** work there too.
 - [Compatibility list](https://github.com/Jiraiya43/EntryNav2-Android-Auto/blob/v1.0.0/docs/COMPATIBILITY.md)
   (cars where it was tried).
+
+## EntryNav2 head units: Apple CarPlay
+
+Pick **Apple CarPlay** under the Install button (command line: `--carplay`) and an EntryNav2 gets Apple CarPlay, over
+USB (wireless is still being tested), from the open-source
+[EntryNav2-CarPlay](https://github.com/oguzkarcan/EntryNav2-CarPlay) project by Oğuz Karcan. It opens from iDrive
+Media > Apple CarPlay and sits next to Android Auto. **New and still being tested:** some cars restarted by themselves
+with it ([issue #11](https://github.com/oguzkarcan/EntryNav2-CarPlay/issues/11)); if yours keeps restarting, click
+Uninstall.
+
+- Its SSH must already be open: type the root password that came with that unlock (none is built in).
+- Install runs the project's own steps, the ones its README and its own iPhone installer use: the official release
+  archive (version 0.4.1, sha256 checked) goes to the head unit's memory and is unpacked there, the package's
+  compatibility check runs (one blocking point and nothing is installed), its installer rehearses, then installs in
+  safe mode. That installer backs up every file it changes. The files are read back and the head unit restarts (the
+  screen can stay black about 3 minutes).
+- After the restart: pair the iPhone with the car by Bluetooth (for sound), iDrive > Media > Apple CarPlay, turn on
+  "USB cable instead of wireless", plug in the iPhone, choose Start Apple CarPlay.
+- **Uninstall** runs the package's own uninstaller: every file it changed is put back, then the head unit restarts.
+  Another version already on the car: Uninstall first, then Install.
+- **Check**, **Save logs** (its logs only, not its settings) and **Reboot** work there too.
 
 ## NBT EVO head units (iDrive 5 / 6): CarPlay Advanced Settings
 
