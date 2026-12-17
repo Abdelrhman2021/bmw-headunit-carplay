@@ -49,20 +49,34 @@ const ISSUES: &str = "https://github.com/st1ng/nbtevo-carplay-advanced/issues";
 
 /// An NBT EVO: QNX with the ID5 HMI, on node hu-omap or hu-jacinto (an NBT has no ID5). Reads only.
 /// Some(prefix) runs a command on hu-omap: empty there, `on -f hu-omap ` from hu-jacinto (as the project's installer does).
+/// the start of the error when the head unit could not be told apart yet
+pub(crate) const NOT_YET: &str = "Could not tell yet whether this is an NBT or an NBT EVO";
+
 pub fn detect(nbt: &Nbt) -> R<Option<String>> {
-    let out = nbt.read("uname -s; uname -n; test -d /opt/hmi/ID5 -o -d /net/hu-omap/fs/sda0/opt/hmi/ID5 && echo EVO_ID5")?;
-    let mut l = out.lines().map(str::trim);
-    let (sys, node) = (l.next().unwrap_or(""), l.next().unwrap_or(""));
-    let (id5, node) = (out.lines().any(|l| l.trim() == "EVO_ID5"), node.split('.').next().unwrap_or(""));
-    // hu-jacinto and the ID5 HMI are NBT EVO only: an odd one is refused here, never sent the NBT way
-    if sys != "QNX" || (!id5 && node != "hu-jacinto") {
+    // one marker per line, each test on its own (no -o): a banner line or a picky test never shifts or hides an answer
+    let out = nbt.read("echo S=$(uname -s); echo N=$(uname -n); test -d /opt/hmi/ID5 && echo EVO_ID5; \
+        test -d /net/hu-omap/fs/sda0/opt/hmi/ID5 && echo EVO_ID5; test -d /net/hu-omap && echo EVO_OMAP; \
+        ls -d /net/hu-intel* >/dev/null 2>&1 && echo NBT_INTEL")?;
+    let val = |k: &str| out.lines().find_map(|l| l.trim().strip_prefix(k)).unwrap_or("").trim().to_string();
+    let has = |k: &str| out.lines().any(|l| l.trim() == k);
+    let (sys, full_node) = (val("S="), val("N="));
+    let node = full_node.split('.').next().unwrap_or("");
+    let (id5, omap, intel) = (has("EVO_ID5"), has("EVO_OMAP"), has("NBT_INTEL"));
+    if sys != "QNX" {
         return Ok(None);
     }
+    let odd = |seen: &str| format!("This looks like an NBT EVO, but not one this app knows (node {full_node}, {seen}). Nothing was written. \
+        Click Save logs and send the file to support at esysmax.com.");
     match (node, id5) {
         ("hu-omap", true) => Ok(Some(String::new())),
         ("hu-jacinto", true) => Ok(Some("on -f hu-omap ".into())),
-        _ => Err(format!("This looks like an NBT EVO, but not one this app knows (node {node}, HMI folder {}). Nothing was written. \
-            Write to support at esysmax.com.", if id5 { "found" } else { "not found" })),
+        (_, true) => Err(odd("HMI folder found")),
+        // an NBT EVO's hu-jacinto whose hu-omap is not answering yet looks like an NBT's Jacinto board: an NBT shows its
+        // Intel board (hu-intel.nbt); with neither one it waits, it never guesses
+        ("hu-jacinto", false) if omap => Err(odd("HMI folder not found")),
+        ("hu-jacinto", false) if !intel => Err(format!("{NOT_YET} (node {full_node}: no hu-intel and no hu-omap board seen). Nothing was written. \
+            Wait until iDrive has fully started (about 2 minutes after the ignition), then try again. Still this? Click Save logs and send the file to support at esysmax.com.")),
+        _ => Ok(None),
     }
 }
 
@@ -224,6 +238,10 @@ fn install(nbt: &Nbt, on: &str, rel: &Release) -> R<()> {
     let version = nbt.read(&format!("{on}/bin/cat {HMI_VERSION} 2>/dev/null"))?;
     let version: String = version.lines().next().unwrap_or("").chars().filter(|c| !c.is_control()).collect();
     println!("  software {}", if version.is_empty() { "unknown" } else { &version });
+    if !nbt.read(&format!("{on}/bin/ksh -c '[ -f {CONN_LIB} ] && echo CARPLAY_SW; true'"))?.contains("CARPLAY_SW") {
+        return Err("This head unit's software has no CarPlay part, and CarPlay Advanced Settings improves CarPlay that already works: \
+            it cannot work here. Nothing was installed.".into());
+    }
     // 1. which software, by hash: read here, the head unit has no hash tool
     println!("  reading the HMI program to identify the software (about 60 MB, up to a few minutes) ...");
     let zipped = nbt.read(&format!("{on}/bin/ksh -c '[ -f {HMI_BIN} ] && echo EVO_ZIPPED'"))?.contains("EVO_ZIPPED");
@@ -355,6 +373,10 @@ fn reboot(nbt: &Nbt, on: &str, rel: &Release) -> R<()> {
     }
 }
 
+fn cpa_installed(nbt: &Nbt, on: &str) -> R<bool> {
+    Ok(nbt.read(&format!("{on}/bin/ksh -c '[ -d {CPA_PLUGIN} ] && echo CPA_ON; true'"))?.contains("CPA_ON"))
+}
+
 pub fn run(o: &Opts, nbt: &Nbt, on: &str) -> R<()> {
     let release = || -> R<Release> {
         let path = official_package(&o.exe_dir, &PACKAGE)?;
@@ -387,6 +409,10 @@ pub fn run(o: &Opts, nbt: &Nbt, on: &str) -> R<()> {
             }
             Ok(())
         }
+        "uninstall" if !cpa_installed(nbt, on)? => {
+            Ok(println!("CarPlay Advanced Settings: Not installed: nothing to remove.{}", if aa_installed(nbt, on)? {
+                " Android Auto (NBT-AAD) is installed: to remove it, pick Android Auto, then Uninstall." } else { "" }))
+        }
         "uninstall" => {
             let rel = release()?;
             if uninstall(nbt, on, &rel)? {
@@ -395,12 +421,14 @@ pub fn run(o: &Opts, nbt: &Nbt, on: &str) -> R<()> {
             Ok(())
         }
         // Android Auto on and CarPlay Advanced not: said without the package
-        "check" if aa_installed(nbt, on)? && !nbt.read(&format!("{on}/bin/ksh -c '[ -d {CPA_PLUGIN} ] && echo CPA_ON; true'"))?.contains("CPA_ON") => {
+        "check" if aa_installed(nbt, on)? && !cpa_installed(nbt, on)? => {
             Ok(println!("NBT EVO head unit: what is installed (reads only)\n\nTo do:\n  - CarPlay Advanced Settings is not installed. Android Auto (NBT-AAD) is: only one of them at a time (pick Android Auto to see it)."))
         }
         "check" => check(nbt, on, &release()?),
         "logs" => save_logs(nbt, on, &release()?, &std::env::current_dir().unwrap_or_default().join(format!("nbtevo-logs-{}.zip", now()))),
-        _ => reboot_now(&release()?),
+        // the restart: the project's own when it is installed, else iDrive's appreset (nothing uploaded)
+        _ if cpa_installed(nbt, on)? => reboot_now(&release()?),
+        _ => crate::evoaa::appreset(o, nbt, on),
     }
 }
 

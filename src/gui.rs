@@ -138,6 +138,7 @@ struct Shared {
     bad_code: bool,             // the car link refused the code
     cable: bool,                // nothing opened SSH, but the car answers on the ENET cable
     incomplete_link: bool,
+    job_car: Option<(String, u16)>, // the head unit the last job ran on: its kind is shown only while that one is connected
 }
 
 /// "100.101.102.103" or "host:port" (the car link listens on 2222 unless told otherwise)
@@ -250,6 +251,7 @@ impl App {
             (Some((h, p, _)), _) => Some((h.clone(), *p)), // always the car link: its own error text if it does not answer
             (None, c) => c,
         };
+        self.s.lock().unwrap().job_car = car.clone();
         let mut cmd = Command::new(std::env::current_exe().unwrap_or_else(|_| self.exe_dir.join("NBT-CarPlay.exe")));
         cmd.arg(action).arg("--yes");
         if self.en_carplay {
@@ -409,7 +411,7 @@ impl eframe::App for App {
         let ctx = ui.ctx().clone();
         let remote = remote_target(&self.remote_addr, &self.remote_code);
         let incomplete_link = self.link_requested() && remote.is_none();
-        let (running, code, log, action, car, searched, bad_code, cable) = {
+        let (running, code, log, action, car, searched, bad_code, cable, unit) = {
             let mut g = self.s.lock().unwrap();
             if g.remote != remote || g.incomplete_link != incomplete_link {
                 // another target: forget what the last search found
@@ -421,7 +423,9 @@ impl eframe::App for App {
                 g.bad_code = false;
                 g.cable = false;
             }
-            (g.running, g.code, g.log.clone(), g.action, g.car.clone(), g.searched, g.bad_code, g.cable)
+            // the kind the last job saw, only while that same head unit is connected (another car, unplugged: not known)
+            let unit = if g.car.is_some() && g.car == g.job_car { unit_kind(&g.log) } else { None };
+            (g.running, g.code, g.log.clone(), g.action, g.car.clone(), g.searched, g.bad_code, g.cable, unit)
         };
         // never close in the middle of a job: the head unit would be left half written
         if ctx.input(|i| i.viewport().close_requested()) && running {
@@ -497,7 +501,7 @@ impl eframe::App for App {
                     }
                     (Some((h, p)), _, _) => {
                         dot(ui, GREEN);
-                        ui.label(RichText::new(format!("Head unit connected  ({h}, port {p})")).strong());
+                        ui.label(RichText::new(format!("Head unit connected{}  ({h}, port {p})", unit.map(|u| format!(": {}", u.name())).unwrap_or_default())).strong());
                     }
                     (None, _, true) => {
                         ui.spinner();
@@ -586,8 +590,12 @@ impl eframe::App for App {
             let target_ready = !self.link_requested() || remote_target(&self.remote_addr, &self.remote_code).is_some();
             ui.add_enabled_ui(!running && target_ready, |ui| {
                 // after a Check (or any job) the log says which head unit this is: the button says what it installs there
-                let what = if log.contains("NBT EVO head unit") { if self.evo_aa { "Install Android Auto" } else { "Install CarPlay Advanced Settings" } }
-                    else if log.contains("EntryNav2 head unit") { if self.en_carplay { "Install Apple CarPlay" } else { "Install Android Auto" } } else { "Install CarPlay" };
+                let what = match unit {
+                    Some(Unit::Evo) => if self.evo_aa { "Install Android Auto" } else { "Install CarPlay Advanced Settings" },
+                    Some(Unit::EntryNav2) => if self.en_carplay { "Install Apple CarPlay" } else { "Install Android Auto" },
+                    Some(Unit::Nbt) => "Install CarPlay",
+                    None => "Install", // not known before the first job: the app finds out itself
+                };
                 let install = egui::Button::new(RichText::new(what).size(19.0).strong().color(Color32::WHITE))
                     .fill(BLUE)
                     .min_size(egui::vec2(ui.available_width(), 48.0));
@@ -780,8 +788,40 @@ fn save_bmp(path: &std::path::Path, img: &egui::ColorImage) -> std::io::Result<(
     std::fs::write(path, b)
 }
 
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Unit { Nbt, Evo, EntryNav2 }
+
+impl Unit {
+    fn name(self) -> &'static str {
+        match self { Unit::Nbt => "NBT (iDrive 4)", Unit::Evo => "NBT EVO (iDrive 5/6)", Unit::EntryNav2 => "EntryNav2" }
+    }
+}
+
+/// which head unit the last job saw, from its own lines (None before the first job)
+fn unit_kind(log: &str) -> Option<Unit> {
+    if log.contains("NBT EVO head unit") {
+        Some(Unit::Evo)
+    } else if log.contains("EntryNav2 head unit") {
+        Some(Unit::EntryNav2)
+    } else if log.contains("System: QNX") {
+        Some(Unit::Nbt)
+    } else {
+        None
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn unit_kind_from_the_log() {
+        use super::{unit_kind, Unit};
+        assert_eq!(unit_kind(""), None);
+        assert_eq!(unit_kind("System: QNX 6.5.0\n  ok      HMI data directory"), Some(Unit::Nbt));
+        assert_eq!(unit_kind("System: QNX 6.5.0\nERROR: This head unit has parts of an NBT EVO"), Some(Unit::Nbt));
+        assert_eq!(unit_kind("NBT EVO head unit: Android Auto 1.9.133"), Some(Unit::Evo));
+        assert_eq!(unit_kind("EntryNav2 head unit: Android Auto 1.0.0"), Some(Unit::EntryNav2));
+    }
+
     #[test]
     fn remote_address_and_code() {
         assert_eq!(super::remote_target(" 100.64.1.2 ", "482913"), Some(("100.64.1.2".into(), 2222, "482913".into())));

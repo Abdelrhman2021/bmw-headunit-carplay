@@ -225,7 +225,12 @@ fn install(nbt: &Nbt, data: &[u8], list: &[(String, String)]) -> R<bool> {
     Ok(usb_only)
 }
 
-fn uninstall(nbt: &Nbt) -> R<()> {
+/// true when it was removed, false when nothing of it was there (no restart then)
+fn uninstall(nbt: &Nbt) -> R<bool> {
+    if !nbt.read(&format!("test -e {AA_DIR} && echo EN_HAS; test -e {PLUGIN} && echo EN_HAS"))?.contains("EN_HAS") {
+        println!("Android Auto: Not installed: nothing to remove. (Apple CarPlay is removed with Apple CarPlay picked under the Install button.)");
+        return Ok(false);
+    }
     if running(nbt)? {
         return Err(STOP_FIRST.into());
     }
@@ -237,7 +242,7 @@ fn uninstall(nbt: &Nbt) -> R<()> {
     }
     println!("  removed {AA_DIR}, {PLUGIN} and its settings ({DATA})");
     println!("Uninstalled. Restart the head unit now.");
-    Ok(())
+    Ok(true)
 }
 
 /// installed files against the release's MD5SUMS (the archive on this PC), service, guard, last log lines. Reads only.
@@ -355,8 +360,10 @@ pub fn run(o: &Opts, nbt: &Nbt) -> R<()> {
             Ok(())
         }
         "uninstall" => {
-            uninstall(nbt)?;
-            reboot_now()
+            if uninstall(nbt)? {
+                reboot_now()?;
+            }
+            Ok(())
         }
         "check" => check(nbt, &o.exe_dir),
         "logs" => {

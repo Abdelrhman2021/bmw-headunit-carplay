@@ -521,6 +521,18 @@ pub(crate) fn parse_df_avail(out: &str) -> Option<u64> {
     f[f.len() - 3].parse().ok()
 }
 
+/// a second check after the NBT EVO one, on the NBT way's own reads: QNX, and no part of an iDrive 5 / 6 unit
+fn nbt_family(out: &str) -> R<()> {
+    if !out.lines().any(|l| l.trim() == "QNX") {
+        return Err("This is not a QNX head unit: check the IP address.".into());
+    }
+    if out.lines().any(|l| l.trim() == "EVO_SIGN") {
+        return Err("This head unit has parts of an NBT EVO (iDrive 5 / 6), so the NBT package is not for it. Nothing was written. \
+            If iDrive just started: wait 2 minutes, then try again. Still this? Click Save logs and send the file to support at esysmax.com.".into());
+    }
+    Ok(())
+}
+
 fn preflight(nbt: &Nbt, write: bool) -> R<Vec<String>> {
     let probe = q(&format!("{RT_DIR}/.write-test"))?;
     let cmd = "uname -s; uname -r; \
@@ -529,14 +541,13 @@ fn preflight(nbt: &Nbt, write: bool) -> R<Vec<String>> {
          test -f /opt/mm/lib/cinemo/cinemo_classes.xml && echo OK_CINEMO; \
          test -f /opt/sys/lib/libsys_dsi_colibry.so.3 && echo OK_DSI; \
          test -e '/dev/DisplayManager:0' && echo OK_DM; \
-         test -d /opt/hmi/ID5/data/ro/Plugins/NbtAad -o -d /var/opt/hmi/data/rw/Plugins/NbtAad && echo AAD"
+         test -d /var/opt/hmi/data/rw/Plugins/NbtAad && echo AAD; \
+         test -d /opt/hmi/ID5 && echo EVO_SIGN; test -d /net/hu-omap && echo EVO_SIGN"
         .to_string();
     let out = nbt.read(&cmd)?;
     let has = |k: &str| out.lines().any(|l| l.trim() == k);
     println!("System: {}", out.lines().take(2).collect::<Vec<_>>().join(" "));
-    if out.lines().next().map(str::trim) != Some("QNX") {
-        return Err("This is not a QNX head unit: check the IP address.".into());
-    }
+    nbt_family(&out)?;
     let mut warnings = Vec::new();
     for (k, what, required) in [
         ("OK_HMI", "HMI data directory", true),
@@ -710,8 +721,16 @@ fn install_steps(nbt: &Nbt, version: &str, files: &[(String, String, Vec<u8>)], 
     Ok(())
 }
 
-fn uninstall(nbt: &Nbt) -> R<()> {
+/// Some(()) when it was removed, None when nothing of it was there (then no restart is needed)
+fn uninstall(nbt: &Nbt) -> R<Option<()>> {
     let rt = q(RT_DIR)?;
+    let seen = nbt.read(&format!("uname -s; test -d /opt/hmi/ID5 && echo EVO_SIGN; test -d /net/hu-omap && echo EVO_SIGN; \
+        test -e {rt} && echo OURS; test -e {} && echo OURS", q(PLUGIN_DIR)?))?;
+    nbt_family(&seen)?;
+    if !seen.lines().any(|l| l.trim() == "OURS") {
+        println!("Not installed: nothing to remove.");
+        return Ok(None);
+    }
     nbt.run(&format!("test -d {rt} && touch {}", q(&format!("{RT_DIR}/disabled"))?), b"", false)?;
     println!("  stopping the Android Auto service");
     nbt.run("slay -f -Q -s TERM native_service; slay -f -Q -s TERM nbt_cluster", b"", false)?;
@@ -726,7 +745,7 @@ fn uninstall(nbt: &Nbt) -> R<()> {
         println!("  removed {dir}");
     }
     println!("Uninstalled. Reboot the head unit now.");
-    Ok(())
+    Ok(Some(()))
 }
 
 /// What is on the unit and what to do next. Reads only.
@@ -1671,7 +1690,9 @@ fn run(o: &Opts) -> R<()> {
         }
         "uninstall" => {
             let nbt = conn()?;
-            uninstall(&nbt)?;
+            if uninstall(&nbt)?.is_none() {
+                return Ok(());
+            }
             if let Err(e) = reboot_now(&nbt) {
                 println!("\nRemoved. Only the automatic reboot did not work ({e}).");
                 println!("Reboot it yourself: hold the NBT's power (volume) button about 30 s until the screen restarts.");
@@ -1700,6 +1721,11 @@ const STUCK: &str = "Try once more. If it fails again, click Save logs and send 
 fn explain(e: &str) -> Option<&'static str> {
     let has = |k: &str| e.contains(k);
     Some(if has("car link") {
+        return None; // those already say what to do
+    } else if has("has no CarPlay part") {
+        "This car's head unit has no working CarPlay, and this package only adds to CarPlay that works. Nothing on this \
+         head unit changed. Once CarPlay works in the car (iPhone by cable or wireless), come back and click Install."
+    } else if has("parts of an NBT EVO") || e.starts_with(crate::nbtevo::NOT_YET) {
         return None; // those already say what to do
     } else if e.starts_with(KEY_MISMATCH) {
         "The head unit on the cable is not the one whose SSH key was given. On the right car with a changed head unit? \

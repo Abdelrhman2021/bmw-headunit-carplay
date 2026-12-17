@@ -309,6 +309,18 @@ fn restart(o: &Opts, nbt: &Nbt, on: &str, host: &str, full: bool) -> R<()> {
         println!("The firewall rules changed: the whole head unit restarts ...");
         return crate::gateway_reboot(host, o.gateway.as_deref());
     }
+    appreset_now(nbt, on)
+}
+
+/// Restart on an NBT EVO with nothing of the project's on it: iDrive's own appreset
+pub(crate) fn appreset(o: &Opts, nbt: &Nbt, on: &str) -> R<()> {
+    if !o.yes && ask("Restart the head unit now? [Y/n] ").to_lowercase() == "n" {
+        return Ok(());
+    }
+    appreset_now(nbt, on)
+}
+
+fn appreset_now(nbt: &Nbt, on: &str) -> R<()> {
     match nbt.run_t(&format!("{on}/bin/ksh -c 'OnOffDSICommander appreset'"), b"", false, 60) {
         Ok((0, _)) => Ok(println!("iDrive is restarting; it is back in about a minute.")),
         Err(e) if e.starts_with(LINK) => Ok(println!("iDrive is restarting (if the screen did not restart within 2 minutes: turn the ignition off and on).")),
