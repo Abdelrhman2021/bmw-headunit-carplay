@@ -334,14 +334,19 @@ fn check(nbt: &Nbt, on: &str, rel: &Release) -> R<()> {
 
 /// What the unit is made of, for the support and for new features (screen, USB, sound, the Apple authentication
 /// chip CarPlay needs, the CarPlay parts): only commands that read, a short limit each, no addresses or VIN asked for.
-const INVENTORY: [(&str, &str); 9] = [
+const INVENTORY: [(&str, &str); 12] = [
     ("system", "uname -a"),
     ("processes", "pidin arg | head -400"),
     ("devices", "ls -l /dev | head -300"),
-    ("apple authentication chip, i2c", "ls -l /dev/i2c* /dev/ipod* /dev/mfi* /dev/apple* /dev/acp* 2>&1"),
+    // the original NBT has its chip as /dev/i2c/i2c_0/acp, named in dev-i2c's config: a folder, so -R
+    ("apple authentication chip, i2c", "ls -lR /dev/i2c* /dev/ipod* /dev/mfi* /dev/apple* /dev/acp* 2>&1 | head -80"),
+    ("i2c and iap2 config", "for f in /etc/system/config/*i2c* /opt/sys/etc/*i2c* /etc/*i2c* /etc/mm/*iap* /etc/mm/*ipod* /opt/conn/etc/*iap* /opt/conn/etc/*ipod*; do [ -f $f ] && echo \"-- $f\" && head -60 $f; done 2>&1"),
+    // how mm-ipod is started per iPhone (QNX passes the chip as acp=i2c:addr=..:path=..)
+    ("usb launcher rules", "for d in /etc /etc/system/config /opt/sys/etc /opt/conn/etc; do grep -n -i -E \"acp|mm-ipod|iap2\" $d/*usblauncher* $d/*.lua; done 2>/dev/null | head -80"),
     ("usb", "usb -v 2>&1 | head -200"),
-    ("display", "ls -l /dev/layermanager* /dev/screen* /dev/fb* 2>&1; ls /etc/system/config 2>&1 | head -100"),
-    ("sound", "ls -l /dev/snd 2>&1"),
+    ("display", "ls -l /dev/layermanager* /dev/screen* /dev/fb* 2>&1; ls /etc/system/config 2>&1 | head -100; head -120 /etc/system/config/graphics.conf 2>&1"),
+    ("sound", "ls -l /dev/snd 2>&1; ls /opt/mm/bin 2>&1 | head -60"),
+    ("carplay settings", "head -120 /opt/conn/data/carplay/carplay.ini 2>&1"),
     ("carplay parts", "ls -lR /opt/conn/bin/carplay /opt/conn/lib/carplay /opt/conn/data/carplay 2>&1 | head -200"),
     ("mounts", "mount 2>&1 | head -60"),
 ];
