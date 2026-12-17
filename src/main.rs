@@ -1060,6 +1060,7 @@ pub(crate) struct Opts {
     pub(crate) android_auto: bool, // NBT EVO: Android Auto (NBT-AAD) instead of CarPlay Advanced Settings
     pub(crate) file: Option<PathBuf>, // ssh-stick: the user's own unlock file
     pub(crate) drive: Option<String>, // ssh-stick: which USB stick
+    pub(crate) format: bool, // ssh-stick: format the stick FAT32 first (erases it)
 }
 
 fn parse(args: Vec<String>, exe_dir: PathBuf) -> R<Opts> {
@@ -1067,7 +1068,7 @@ fn parse(args: Vec<String>, exe_dir: PathBuf) -> R<Opts> {
         host_key: std::env::var("NBT_HOST_KEY").unwrap_or_default(),
         port_given: false, host_given: false, exe_dir: exe_dir.clone(), action: "install".into(), host: DEFAULT_HOST.into(),
         port: 22, user: "root".into(), password: std::env::var("NBT_PASSWORD").ok(), slot: None, force: false,
-        payload: exe_dir.join("payload"), gateway: None, yes: false, wifi: None, carplay: false, android_auto: false, file: None, drive: None,
+        payload: exe_dir.join("payload"), gateway: None, yes: false, wifi: None, carplay: false, android_auto: false, file: None, drive: None, format: false,
     };
     let mut it = args.into_iter();
     while let Some(a) = it.next() {
@@ -1076,6 +1077,7 @@ fn parse(args: Vec<String>, exe_dir: PathBuf) -> R<Opts> {
             "install" | "uninstall" | "reboot" | "check" | "logs" | "radxa-sd" | "radxa-setup" | "radxa-check" | "ssh-stick" | "ssh-open" => o.action = a,
             "--file" => o.file = Some(PathBuf::from(val("--file")?)),
             "--drive" => o.drive = Some(val("--drive")?),
+            "--format" => o.format = true,
             "--wifi" => o.wifi = Some(val("--wifi")?),
             "--host" => {
                 o.host = val("--host")?;
@@ -1799,7 +1801,7 @@ fn main() {
     }
     let code = match parse(args, exe_dir) {
         Err(e) => {
-            eprintln!("{e}\nusage: NBT-CarPlay [install|check|logs|reboot|uninstall|ssh-stick|ssh-open|radxa-sd|radxa-setup|radxa-check] [--host IP] [--port N] [--user U] [--host-key SHA256:...] [--password PW] [--slot a|b] [--force] [--payload DIR] [--gateway IP] [--carplay] [--android-auto] [--wifi SSID] [--file UNLOCK.bin] [--drive E:] [--code CARLINK-CODE] [--yes]");
+            eprintln!("{e}\nusage: NBT-CarPlay [install|check|logs|reboot|uninstall|ssh-stick|ssh-open|radxa-sd|radxa-setup|radxa-check] [--host IP] [--port N] [--user U] [--host-key SHA256:...] [--password PW] [--slot a|b] [--force] [--payload DIR] [--gateway IP] [--carplay] [--android-auto] [--wifi SSID] [--file UNLOCK.bin] [--drive E:] [--format] [--code CARLINK-CODE] [--yes]");
             2
         }
         Ok(o) => {

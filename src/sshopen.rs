@@ -59,6 +59,39 @@ fn removable_drives() -> Vec<(String, String)> {
     Vec::new()
 }
 
+/// format a removable drive as FAT32 (erases it). Only ever called on a drive `removable_drives()` returned,
+/// so it can never touch a laptop disk. shortcut: Windows Format-Volume refuses FAT32 over 32 GB; a bigger stick
+/// falls back to the "format it yourself" message. Upgrade to diskpart only if users ask for huge sticks.
+#[cfg(windows)]
+fn format_fat32(root: &str) -> R<()> {
+    if let Some(dir) = crate::test_hook("NBT_TEST_STICK") {
+        for e in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
+            let _ = std::fs::remove_file(e.path()); // tests run on a folder: empty it to stand in for a format
+        }
+        return Ok(());
+    }
+    let letter = root.chars().next().ok_or("bad drive")?;
+    use std::os::windows::process::CommandExt;
+    let out = std::process::Command::new("powershell")
+        .args(["-NoProfile", "-NonInteractive", "-Command",
+            &format!("Format-Volume -DriveLetter {letter} -FileSystem FAT32 -NewFileSystemLabel NBTSSH -Force -Confirm:$false -ErrorAction Stop")])
+        .creation_flags(0x0800_0000) // CREATE_NO_WINDOW
+        .output()
+        .map_err(|e| format!("Could not format {root}: {e}"))?;
+    if !out.status.success() {
+        let msg = String::from_utf8_lossy(&out.stderr);
+        let over32 = msg.contains("size") || msg.contains("32");
+        return Err(format!(
+            "Could not format {root} as FAT32{}. Format it yourself (right-click the drive > Format > FAT32), then click Prepare USB stick again.",
+            if over32 { " (Windows formats FAT32 only up to 32 GB: use a smaller stick)" } else { "" }));
+    }
+    Ok(())
+}
+#[cfg(not(windows))]
+fn format_fat32(_root: &str) -> R<()> {
+    Ok(())
+}
+
 /// the unlock file: what the user gave, else the newest likely one in Downloads, Desktop or the app's folder
 pub(crate) fn find_unlock_file(exe_dir: &Path) -> Option<PathBuf> {
     let home = std::env::var("USERPROFILE").map(PathBuf::from).unwrap_or_default();
@@ -115,17 +148,26 @@ pub(crate) fn stick(o: &Opts) -> R<()> {
             }
         },
     };
-    if !fs.eq_ignore_ascii_case("FAT32") {
-        return Err(format!("The stick {root} is {fs}: the NBT reads only FAT32. Format it as FAT32 (Windows: right-click the drive > Format), then try again."));
+    // with --format the app makes the stick ready itself (erases it, FAT32); the GUI gets a second click first.
+    // the drive is one removable_drives() returned (DRIVE_REMOVABLE), never a laptop disk.
+    let empty = |root: &str| -> R<Vec<String>> {
+        Ok(std::fs::read_dir(root)
+            .map_err(|e| format!("Cannot open the stick {root}: {e}"))?
+            .flatten()
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .filter(|n| !n.eq_ignore_ascii_case("System Volume Information"))
+            .collect())
+    };
+    if o.format && (!fs.eq_ignore_ascii_case("FAT32") || !empty(&root)?.is_empty()) {
+        println!("Formatting the stick {root} as FAT32 (this erases it)...");
+        format_fat32(&root)?;
+        println!("Formatted {root} (FAT32, empty).");
+    } else if !fs.eq_ignore_ascii_case("FAT32") {
+        return Err(format!("The stick {root} is {fs}: the NBT reads only FAT32. Click Prepare USB stick (it formats it for you), or format it yourself as FAT32."));
     }
-    let others: Vec<String> = std::fs::read_dir(&root)
-        .map_err(|e| format!("Cannot open the stick {root}: {e}"))?
-        .flatten()
-        .map(|e| e.file_name().to_string_lossy().into_owned())
-        .filter(|n| !n.eq_ignore_ascii_case("System Volume Information"))
-        .collect();
+    let others = empty(&root)?;
     if !others.is_empty() {
-        return Err(format!("The stick {root} is not empty ({}). The unlock file must be alone on it: use an empty stick. Nothing was deleted.", others.join(", ")));
+        return Err(format!("The stick {root} is not empty ({}). The unlock file must be alone on it: use an empty stick, or let Prepare USB stick format it. Nothing was deleted.", others.join(", ")));
     }
     let target = Path::new(&root).join(STICK_NAME);
     {

@@ -270,8 +270,11 @@ impl App {
                 cmd.args(["--host", &h, "--port", &std::env::var("NBT_RADXA_PORT").unwrap_or_else(|_| "22".into())]);
             }
         }
-        if action == "ssh-stick" && !self.unlock_file.trim().is_empty() {
-            cmd.args(["--file", self.unlock_file.trim()]);
+        if action == "ssh-stick" {
+            cmd.arg("--format"); // the app makes the stick ready (erases it, FAT32); the button asked twice first
+            if !self.unlock_file.trim().is_empty() {
+                cmd.args(["--file", self.unlock_file.trim()]);
+            }
         }
         if action == "radxa-sd" {
             cmd.args(["--wifi", self.wifi.trim()]).env("NBT_WIFI_PASSWORD", &self.wifi_pw);
@@ -407,9 +410,18 @@ impl App {
                 ui.set_width(ui.available_width());
                 step(ui, "1", "Unlock file (drop it on this window, or it is found in Downloads):");
                 ui.add(egui::TextEdit::singleline(&mut self.unlock_file).hint_text("C:\\...\\NBT_SSH.bin").desired_width(ui.available_width()));
-                step(ui, "2", "An empty USB stick formatted FAT32 in this laptop, then:");
-                if ui.add(egui::Button::new("Prepare USB stick").min_size(egui::vec2(180.0, 34.0))).clicked() {
-                    self.start("ssh-stick", ctx);
+                step(ui, "2", "Put one USB stick in this laptop. Prepare USB stick erases it, formats it FAT32 and copies the file on. Leave only that one stick in.");
+                let armed = self.confirm == Some("ssh-stick");
+                let mut b = egui::Button::new(if armed { "Erases the stick - click again" } else { "Prepare USB stick" }).min_size(egui::vec2(220.0, 34.0));
+                if armed {
+                    b = b.fill(RED.gamma_multiply(0.35));
+                }
+                if ui.add(b).clicked() {
+                    if armed {
+                        self.start("ssh-stick", ctx);
+                    } else {
+                        self.confirm = Some("ssh-stick");
+                    }
                 }
                 step(ui, "3", "In the car: ignition on, ENET cable in, stick into the NBT's USB port (armrest), iDrive > Settings > \
                     Software update > Update software. It ends with an error: normal. Leave the stick in.");

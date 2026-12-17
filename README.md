@@ -21,12 +21,15 @@ Free for everyone: no licence, no account.
 
 ### Open SSH (original NBT)
 
+![The Open SSH tab](docs/screenshot-openssh.png)
+
 The public way (Bimmerfest "Enable SSH", tested by its author on NBT ID4), in the **Open SSH** tab:
 
 1. Make the unlock file with HU Tool (Patching > NBT-SSH > Generate). **This app does not include or make it.** Drop
    the `.bin` on the window, or leave it in Downloads: the app finds it.
-2. **Prepare USB stick**: an empty FAT32 stick; the app copies the file onto it as `UPD12345.bin` and reads it back.
-   It never formats or deletes anything.
+2. **Prepare USB stick**: put one USB stick in. The button asks once more (it erases the stick), then formats it FAT32,
+   copies the file onto it as `UPD12345.bin` and reads it back. Leave only that one stick in. It only ever touches a
+   removable USB drive, never a disk in the laptop. A stick already empty and FAT32 is not reformatted.
 3. In the car: ignition on, ENET cable in, stick into the NBT's USB port, iDrive > Settings > Software update >
    Update software. It ends with an error: normal. Leave the stick in: SSH answers on port 31 and the app finds it.
 4. **Make SSH permanent**: the app types the guide's lines in `sysetshell` (`connect`, `login Diagnose`,
@@ -38,7 +41,7 @@ The public way (Bimmerfest "Enable SSH", tested by its author on NBT ID4), in th
 | Step | Who | What happens |
 |---|---|---|
 | Unlock file | HU Tool (you make it) | A small update file for the NBT. |
-| USB stick | This app | Checks the stick is empty and FAT32, copies the file as `UPD12345.bin`, reads it back. |
+| USB stick | This app | Formats the stick FAT32 (after a second click; removable USB only), copies the file as `UPD12345.bin`, reads it back. |
 | Software update | The head unit | iDrive reads the stick, the file starts SSH on port 31 (and turns the head unit's firewall off). iDrive shows an error: normal, nothing was flashed. |
 | Connect | This app | Finds the head unit on port 31 and logs in with the head unit's default password by itself. Check and Install already work now, while the stick is in ("USB mode"). |
 | Make permanent | This app | Sets `SYS_DEBUG` to 1 so SSH stays on port 22 after the car sleeps, without the stick. A refused step stops before anything is saved ("Nothing was written"): you stay in USB mode and can still install. |
