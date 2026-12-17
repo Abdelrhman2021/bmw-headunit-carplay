@@ -16,6 +16,12 @@
   everyone and has no licence check. Its icon (`icon/nbt-carplay.ico`, `icon/icon-64.rgba`) was drawn for it and is
   GPL-3.0-only like the rest.
 
+## The NBT-SSH unlock file (built in, not GPL)
+
+`unlock/NBT_SSH.BIN` is HU Tool's NBT-SSH unlock file, built into the program unchanged for the Open SSH tab. Its
+author gave permission to share and include it: [notices/PERMISSION-hutool-nbt-ssh.txt](notices/PERMISSION-hutool-nbt-ssh.txt).
+It is not covered by this program's GPL-3.0 licence and stays its author's work.
+
 ## The CarPlay package (not part of this program)
 
 This program does not contain the CarPlay / Android Auto package. When the package is not on the PC yet, the

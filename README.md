@@ -16,7 +16,7 @@ Free for everyone: no licence, no account.
    error says what to do.
 
 > **The head unit's SSH must be open.** A stock NBT has it closed. On an original NBT the **Open SSH** tab helps:
-> it copies your HU Tool unlock file to a USB stick, shows the iDrive steps, then makes SSH permanent (details below).
+> it copies the built-in HU Tool unlock file to a USB stick, shows the iDrive steps, then makes SSH permanent (details below).
 > Or use FeatureInstaller with a feature code (FC). Without open SSH the app finds no head unit ("No connection") and
 > can only restart it. Not sure? Click **Save logs**: it saves a report that says what is missing.
 
@@ -28,8 +28,9 @@ This is the known, public way, in the **Open SSH** tab. The commands it sends ar
 and Telnet (`sysetshell` > `connect` > `login Diagnose` > `setk SYS_DEBUG=0x01` > `store`) — the same ones used over the
 debug serial port; here they run over the SSH the HU Tool stick opens, so no serial adapter and no opening the unit:
 
-1. Make the unlock file with HU Tool (Patching > NBT-SSH > Generate). **This app does not include or make it.** Leave it
-   in Downloads or on the Desktop (OneDrive too), under any name: the app finds it by its content. Or drop it on the window.
+1. The unlock file is **built in**: HU Tool's NBT-SSH file, shared with its author's permission
+   ([notices/PERMISSION-hutool-nbt-ssh.txt](notices/PERMISSION-hutool-nbt-ssh.txt)). Nothing to download. To use your
+   own file instead, drop it on the window.
 2. **Prepare USB stick**: put one USB stick in. The button asks once more (it erases the stick), then formats it FAT32,
    copies the file onto it as `UPD12345.bin` and reads it back. Leave only that one stick in. It only ever touches a
    removable USB drive, never a disk in the laptop. A stick already empty and FAT32 is not reformatted.
@@ -43,7 +44,7 @@ debug serial port; here they run over the SSH the HU Tool stick opens, so no ser
 
 | Step | Who | What happens |
 |---|---|---|
-| Unlock file | HU Tool (you make it) | A small update file for the NBT. |
+| Unlock file | HU Tool (built in, with its author's permission) | A small update file for the NBT. |
 | USB stick | This app | Formats the stick FAT32 (after a second click; removable USB only), copies the file as `UPD12345.bin`, reads it back. |
 | Software update | The head unit | iDrive reads the stick, the file starts SSH on port 31 (and turns the head unit's firewall off). iDrive shows an error: normal, nothing was flashed. |
 | Connect | This app | Finds the head unit on port 31 and logs in with the head unit's default password by itself. Check and Install already work now, while the stick is in ("USB mode"). |
@@ -73,6 +74,7 @@ what runs in the car goes to them:
 - **st1ng**: [CarPlay Advanced Settings](https://github.com/st1ng/nbtevo-carplay-advanced), full-screen CarPlay, knob
   and HUD directions on NBT EVO
 - **nanaisu**: [NBT-AAD](https://github.com/Sq00ky/Supra-iDrive6-Android-Auto), Android Auto on NBT EVO
+- **HU Tool's author**: the NBT-SSH unlock file built into the Open SSH tab, shared with permission
 
 If it helps you, give their projects a star on GitHub.
 

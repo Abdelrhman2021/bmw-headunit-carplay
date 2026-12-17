@@ -1,0 +1,14 @@
+Permission: HU Tool NBT-SSH unlock file
+
+File: unlock/NBT_SSH.BIN (10240 bytes)
+sha256: 7cb83e5524aa8921fa698e1cd21b4bac23c3110324196171866dfa1f6799d711
+Made by: HU Tool (Patching > NBT-SSH > Generate)
+
+On 2026-12-17 the author of HU Tool gave esysmax.com permission, in person, to share
+this file and to include it, unchanged, in NBT CarPlay. All credit for it goes to the HU Tool author.
+
+What it does on an original NBT (iDrive 4), started by iDrive > Software update:
+a start-up plugin that turns the head unit's firewall off (pfctl -d) and starts SSH on
+port 31 (sshd -p 31). It contains no password and no key. Nothing is flashed.
+
+The file is not covered by this program's GPL-3.0 licence: it stays its author's work.

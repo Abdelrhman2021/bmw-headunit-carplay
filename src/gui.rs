@@ -175,7 +175,7 @@ struct App {
     shot_sent: bool,
     en_carplay: bool, // EntryNav2: install Apple CarPlay instead of Android Auto
     evo_aa: bool, // NBT EVO: Android Auto instead of CarPlay Advanced Settings
-    unlock_file: String, // Open SSH: the user's own HU Tool unlock file
+    unlock_file: String, // Open SSH: the user's own unlock file (empty = the built-in one)
     app_for: Option<Unit>, // the Apps list: the next install / uninstall is for this kind of head unit only
 }
 
@@ -405,8 +405,8 @@ impl App {
     }
 
     fn ssh_ui(&mut self, ui: &mut egui::Ui, running: bool, car: &Option<(String, u16)>, ctx: &egui::Context) {
-        ui.add(egui::Label::new("Open SSH on an original NBT (iDrive 4), the public way. You need the unlock file from HU Tool \
-            (Patching > NBT-SSH > Generate): this app does not include or make it. Free, at your own risk, car parked.").wrap());
+        ui.add(egui::Label::new("Open SSH on an original NBT (iDrive 4), the public way. The unlock file is built in: HU Tool's NBT-SSH, \
+            shared with its author's permission. Free, at your own risk, car parked.").wrap());
         let step = |ui: &mut egui::Ui, n: &str, text: &str| {
             ui.horizontal_wrapped(|ui| {
                 ui.label(RichText::new(n).strong().color(BLUE).size(16.0));
@@ -416,8 +416,8 @@ impl App {
         ui.add_enabled_ui(!running, |ui| {
             egui::Frame::group(ui.style()).inner_margin(10.0).show(ui, |ui| {
                 ui.set_width(ui.available_width());
-                step(ui, "1", "Unlock file (drop it on this window, or it is found in Downloads):");
-                ui.add(egui::TextEdit::singleline(&mut self.unlock_file).hint_text("C:\\...\\NBT_SSH.bin").desired_width(ui.available_width()));
+                step(ui, "1", "Unlock file: built in. Only to use your own file, drop it on this window:");
+                ui.add(egui::TextEdit::singleline(&mut self.unlock_file).hint_text("built in (HU Tool NBT-SSH)").desired_width(ui.available_width()));
                 step(ui, "2", "Put one USB stick in this laptop. Prepare USB stick erases it, formats it FAT32 and copies the file on. Leave only that one stick in.");
                 let armed = self.confirm == Some("ssh-stick");
                 let mut b = egui::Button::new(if armed { "Erases the stick - click again" } else { "Prepare USB stick" }).min_size(egui::vec2(220.0, 34.0));
@@ -858,7 +858,6 @@ pub fn run(exe_dir: PathBuf) {
         shot: crate::test_hook("NBT_GUI_SHOT").map(|p| (PathBuf::from(p), crate::test_hook("NBT_GUI_SHOT_REMOTE").is_some(), std::time::Instant::now())), shot_sent: false,
         en_carplay: crate::test_hook("NBT_GUI_CARPLAY").is_some(), evo_aa: crate::test_hook("NBT_GUI_EVOAA").is_some(), unlock_file: String::new(), app_for: None };
     let mut app = app;
-    app.unlock_file = crate::sshopen::find_unlock_file(&app.exe_dir).map(|p| p.display().to_string()).unwrap_or_default();
     app.auto = match crate::test_hook("NBT_GUI_TEST").as_deref() {
         Some("install") => Some("install"),
         Some("check") => Some("check"),

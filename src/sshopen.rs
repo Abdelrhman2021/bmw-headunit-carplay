@@ -1,7 +1,7 @@
 //! Opening SSH on an original NBT (iDrive 4) the public way (Bimmerfest "Enable SSH", tested by its author on NBT ID4,
 //! I-level F025-17-03-510; same sysetshell lines as upstream docs/SSH-ACCESS-SERIAL.md):
-//! 1. ssh-stick: the user's own unlock file (HU Tool > Patching > NBT-SSH > Generate; this app neither contains nor
-//!    makes it) goes alone onto an empty FAT32 USB stick as UPD12345.bin, read back.
+//! 1. ssh-stick: HU Tool's NBT-SSH unlock file (built in, shared with its author's permission; or the user's own file)
+//!    goes alone onto an empty FAT32 USB stick as UPD12345.bin, read back.
 //! 2. In the car: stick in, iDrive > Settings > Software update > Update software. It ends with an error (normal);
 //!    SSH then answers on port 31 (root, the public NBT password), which the app finds by itself.
 //! 3. ssh-open, on port 31: sysetshell, connect, login Diagnose, getk / setk SYS_DEBUG=0x01 / getk, store. After the
@@ -9,14 +9,17 @@
 //!    the value read back (when the unit shows one) is 1.
 use crate::{Nbt, Opts, R, LINK};
 use russh::ChannelMsg;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::time::{Duration, Instant};
 
 /// the name the guide gives the file on the stick (any five digits)
 const STICK_NAME: &str = "UPD12345.bin";
 
-/// sha256 of the HU Tool NBT-SSH file seen so far (a tar that adds a start-up plugin: firewall off, sshd on port 31)
+/// sha256 of the HU Tool NBT-SSH file (a tar that adds a start-up plugin: firewall off, sshd on port 31)
 const KNOWN_NBT_SSH: &str = "7cb83e5524aa8921fa698e1cd21b4bac23c3110324196171866dfa1f6799d711";
+
+/// that file, built in: HU Tool's author allowed sharing it with this app (notices/PERMISSION-hutool-nbt-ssh.txt)
+const BUILT_IN: &[u8] = include_bytes!("../unlock/NBT_SSH.BIN");
 
 /// words in an answer that mean the line did not work
 const BAD: [&str; 10] = ["not found", "error", "denied", "invalid", "unknown", "fail", "incorrect", "no such", "not allowed", "refused"];
@@ -92,45 +95,22 @@ fn format_fat32(_root: &str) -> R<()> {
     Ok(())
 }
 
-/// the unlock file, whatever its name: the known NBT-SSH file first (by content), else the newest .bin named like one
-/// (ssh / upd), in Downloads, Desktop, the OneDrive Desktop and Downloads, or the app's folder
-pub(crate) fn find_unlock_file(exe_dir: &Path) -> Option<PathBuf> {
-    let home = std::env::var("USERPROFILE").map(PathBuf::from).unwrap_or_default();
-    let dirs = match crate::test_hook("NBT_DOWNLOADS") {
-        Some(d) => vec![PathBuf::from(d), exe_dir.to_path_buf()],
-        None => vec![home.join("Downloads"), home.join("Desktop"), home.join("OneDrive").join("Desktop"), home.join("OneDrive").join("Downloads"), exe_dir.to_path_buf()],
-    };
-    let bins: Vec<_> = dirs.iter()
-        .filter_map(|d| std::fs::read_dir(d).ok())
-        .flatten()
-        .flatten()
-        .filter(|e| e.file_name().to_string_lossy().to_lowercase().ends_with(".bin") && e.metadata().is_ok_and(|m| m.is_file() && m.len() <= 1 << 20))
-        .collect();
-    let newest = |v: Vec<&std::fs::DirEntry>| v.into_iter().max_by_key(|e| e.metadata().and_then(|m| m.modified()).ok()).map(|e| e.path());
-    // the known file under any name (234.bin, upd00234.bin...): read only small .bin files, never run
-    newest(bins.iter().filter(|e| std::fs::read(e.path()).is_ok_and(|d| crate::sha256_hex(&d) == KNOWN_NBT_SSH)).collect())
-        .or_else(|| newest(bins.iter().filter(|e| {
-            let n = e.file_name().to_string_lossy().to_lowercase();
-            (n.contains("ssh") || n.starts_with("upd")) && std::fs::read(e.path()).is_ok_and(|d| looks_like_unlock(&d))
-        }).collect()))
-}
-
 /// a software-update file is a tar archive ("ustar" at byte 257); anything else is not the unlock file
 fn looks_like_unlock(data: &[u8]) -> bool {
     data.len() >= 512 && data.len() <= 1 << 20 && data.get(257..262) == Some(b"ustar")
 }
 
 pub(crate) fn stick(o: &Opts) -> R<()> {
-    let file = o.file.clone().or_else(|| find_unlock_file(&o.exe_dir)).ok_or(
-        "No unlock file. Make it with HU Tool (Patching > NBT-SSH > Generate) and put the .bin in Downloads, \
-         or drop it on this window. This app does not include or make it.",
-    )?;
-    let data = std::fs::read(&file).map_err(|e| format!("Cannot read {}: {e}", file.display()))?;
+    // the user's own file when given, else the built-in one
+    let (name, data) = match &o.file {
+        Some(file) => (file.display().to_string(), std::fs::read(file).map_err(|e| format!("Cannot read {}: {e}", file.display()))?),
+        None => ("built in (HU Tool NBT-SSH)".to_string(), BUILT_IN.to_vec()),
+    };
     if !looks_like_unlock(&data) {
-        return Err(format!("{} is not an NBT software-update file (HU Tool > Patching > NBT-SSH > Generate makes one). Nothing was copied.", file.display()));
+        return Err(format!("{name} is not an NBT software-update file. Leave the file box empty to use the built-in one. Nothing was copied."));
     }
     let sha = crate::sha256_hex(&data);
-    println!("Unlock file {} ({} bytes, sha256 {sha})", file.display(), data.len());
+    println!("Unlock file {name} ({} bytes, sha256 {sha})", data.len());
     if sha == KNOWN_NBT_SSH {
         println!("Known NBT-SSH unlock file: it opens SSH on port 31.");
     } else if !data.windows(4).any(|w| w == b"sshd") {
