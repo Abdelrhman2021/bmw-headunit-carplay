@@ -9,8 +9,8 @@ Free for everyone: no licence, no account.
 
 1. Open SSH on the head unit once (see the box below), plug the ENET cable into the car, ignition on, wait until iDrive
    has started.
-2. Open `NBT-CarPlay.exe`. When it says **Head unit connected**, type the root password of your SSH unlock and click
-   **Check**.
+2. Open `NBT-CarPlay.exe`. When it says **Head unit connected**, click **Check** (the head unit's default password is
+   tried by itself; if your unlock set another root password, type it).
 3. Pick what to install where your head unit has a choice (NBT EVO: CarPlay Advanced or Android Auto; EntryNav2:
    Android Auto or Apple CarPlay), then click the blue **Install** button. Something wrong? Every error says what to do.
 
@@ -32,6 +32,20 @@ The public way (Bimmerfest "Enable SSH", tested by its author on NBT ID4), in th
 4. **Make SSH permanent**: the app types the guide's lines in `sysetshell` (`connect`, `login Diagnose`,
    `setk SYS_DEBUG=0x01`, `store`), reads the value back and stores only if every answer was clean. Then Install.
    Afterwards: stick out, lock the car and let it sleep; from then on SSH answers on port 22 without the stick.
+
+**Who does what.** The unlock itself is done by the head unit, not by this app:
+
+| Step | Who | What happens |
+|---|---|---|
+| Unlock file | HU Tool (you make it) | A small update file for the NBT. |
+| USB stick | This app | Checks the stick is empty and FAT32, copies the file as `UPD12345.bin`, reads it back. |
+| Software update | The head unit | iDrive reads the stick, the file starts SSH on port 31 (and turns the head unit's firewall off). iDrive shows an error: normal, nothing was flashed. |
+| Connect | This app | Finds the head unit on port 31 and logs in with the head unit's default password by itself. Check and Install already work now, while the stick is in ("USB mode"). |
+| Make permanent | This app | Sets `SYS_DEBUG` to 1 so SSH stays on port 22 after the car sleeps, without the stick. A refused step stops before anything is saved ("Nothing was written"): you stay in USB mode and can still install. |
+
+**Which head units:** the original NBT (iDrive 4). Not NBT EVO (iDrive 5 / 6) and not EntryNav2: their SSH is opened
+another way, and this app does not do it. If the head unit gives no port 31 after the update, the stick or the file is
+the problem: the stick must hold only that one file, FAT32, and the update must be started from iDrive's menu.
 
 At your own risk. BMW's dealer diagnostic may then list a fault that the head unit was accessed. Command line:
 `NBT-CarPlay ssh-stick [--file X.bin] [--drive E:]` and `NBT-CarPlay ssh-open`.
