@@ -23,7 +23,9 @@ Free for everyone: no licence, no account.
 
 ![The Open SSH tab](docs/screenshot-openssh.png)
 
-The public way (Bimmerfest "Enable SSH", tested by its author on NBT ID4), in the **Open SSH** tab:
+This is the known, public way, in the **Open SSH** tab. The commands it sends are the standard NBT ones that enable SSH
+and Telnet (`sysetshell` > `connect` > `login Diagnose` > `setk SYS_DEBUG=0x01` > `store`) — the same ones used over the
+debug serial port; here they run over the SSH the HU Tool stick opens, so no serial adapter and no opening the unit:
 
 1. Make the unlock file with HU Tool (Patching > NBT-SSH > Generate). **This app does not include or make it.** Drop
    the `.bin` on the window, or leave it in Downloads: the app finds it.
