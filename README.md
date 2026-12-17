@@ -64,7 +64,7 @@ NBT-CarPlay install|check|logs|reboot|uninstall|radxa-sd|radxa-setup|radxa-check
 
 1. Windows laptop on its charger, ENET cable from the laptop to the car's OBD port.
 2. Car battery good (or a charger on it), ignition ON, iDrive fully started.
-3. HU Tool USB stick in the NBT's USB port (armrest): it stays in until the install is done.
+3. SSH open on the NBT. A stock NBT has it closed and this app does not open it: unlock it once with FeatureInstaller and a feature code (FC), or with an HU Tool USB stick in the NBT's USB port (armrest), which stays in until the install is done. Not sure? Click **Save logs**: with no head unit it saves a connection report that says what is missing.
 4. Coding: REMOTE_HMI and TERMINAL_UI on in HU_NBT (E-Sys).
 5. Click **Check** first, then **Install CarPlay**. Keep the ignition on 2 minutes after the restart.
 6. Stick out, iPhone in (unlocked), tap Trust. The first connection takes up to 3 minutes.
@@ -115,7 +115,7 @@ The same buttons do it; the app sees which head unit is on the cable.
 You are at home; the customer is at the car with their own laptop.
 
 - The customer needs: a Windows laptop on its charger, an ENET cable (OBD to laptop), a good car battery, the ignition
-  on, the HU Tool SSH stick in the NBT's USB port, and REMOTE_HMI + TERMINAL_UI coded on (you can code that remotely).
+  on, SSH open (FeatureInstaller, or the HU Tool SSH stick in the NBT's USB port), and REMOTE_HMI + TERMINAL_UI coded on (you can code that remotely).
 
 ### Way A: the installer stays on your PC
 

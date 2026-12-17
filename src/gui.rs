@@ -112,6 +112,7 @@ struct Shared {
     searched: bool,             // at least one search finished
     remote: Option<(String, u16, String)>, // remote install: the customer's car link (address, port, code)
     bad_code: bool,             // the car link refused the code
+    cable: bool,                // nothing opened SSH, but the car answers on the ENET cable
 }
 
 /// "100.101.102.103" or "host:port" (the car link listens on 2222 unless told otherwise)
@@ -182,8 +183,10 @@ fn watch_car(s: Arc<Mutex<Shared>>, ctx: egui::Context) {
                 let hosts = crate::car_hosts(); // NBT / NBT EVO address, the EntryNav2 one, then the cable's neighbours
                 hosts.iter().find_map(|h| [22u16, 31].into_iter().find(|&p| crate::ssh_answers(h, p)).map(|p| (h.clone(), p)))
             };
+            let cable = found.is_none() && remote.is_none() && crate::cable_up();
             let mut g = s.lock().unwrap();
             if !g.running && g.remote == remote {
+                g.cable = cable;
                 g.bad_code = bad_code;
                 g.car = found;
                 g.searched = true;
@@ -351,7 +354,7 @@ impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         let remote = remote_target(&self.remote_addr, &self.remote_code);
-        let (running, code, log, action, car, searched, bad_code) = {
+        let (running, code, log, action, car, searched, bad_code, cable) = {
             let mut g = self.s.lock().unwrap();
             if g.remote != remote {
                 // another target: forget what the last search found
@@ -359,8 +362,9 @@ impl eframe::App for App {
                 g.car = None;
                 g.searched = false;
                 g.bad_code = false;
+                g.cable = false;
             }
-            (g.running, g.code, g.log.clone(), g.action, g.car.clone(), g.searched, g.bad_code)
+            (g.running, g.code, g.log.clone(), g.action, g.car.clone(), g.searched, g.bad_code, g.cable)
         };
         // never close in the middle of a job: the head unit would be left half written
         if ctx.input(|i| i.viewport().close_requested()) && running {
@@ -390,7 +394,7 @@ impl eframe::App for App {
             }
         }
         if let Some(a) = self.auto {
-            let ready = if a.starts_with("radxa") { searched } else { car.is_some() };
+            let ready = if a.starts_with("radxa") || a == "logs" { searched } else { car.is_some() }; // logs: a report even with no head unit
             if ready && code.is_none() && !running {
                 self.start(a, &ctx);
             } else if code.is_some() && !running {
@@ -451,6 +455,12 @@ impl eframe::App for App {
                         dot(ui, Color32::GRAY);
                         ui.label("No answer from the customer's car link: its window open, VPN on at both ends, ENET cable in, ignition on?");
                     }
+                    (None, true, _) if cable => {
+                        dot(ui, Color32::from_rgb(230, 170, 60));
+                        ui.add(egui::Label::new("The car answers on the ENET cable, but no head unit opens SSH (port 22 or 31). SSH must be open first: \
+                            NBT - unlocked once with an HU Tool USB stick (it stays in the NBT's USB port) or FeatureInstaller (FC); NBT EVO / EntryNav2 - their own SSH unlock. Just restarted? \
+                            The head unit can take another address for a few minutes: it keeps looking.").wrap());
+                    }
                     (None, true, _) => {
                         dot(ui, Color32::GRAY);
                         ui.label("No head unit yet: ENET cable in, ignition on, wait until iDrive has started.");
@@ -491,7 +501,7 @@ impl eframe::App for App {
                 for t in [
                     "1. Windows laptop on its charger, ENET cable from the laptop to the car's OBD port.",
                     "2. Car battery good (or a charger on it), ignition ON, iDrive fully started.",
-                    "3. HU Tool USB stick in the NBT's USB port (armrest) - it stays in until the install is done.",
+                    "3. SSH open on the NBT: unlocked once with FeatureInstaller (FC), or an HU Tool USB stick in the NBT's USB port (armrest) that stays in until the install is done.",
                     "4. Coding: REMOTE_HMI and TERMINAL_UI on in HU_NBT (E-Sys).",
                     "5. Click Check first, then Install CarPlay. Keep the ignition on 2 minutes after the restart.",
                     "6. Stick out, iPhone in (unlocked), tap Trust. First connection up to 3 minutes.",
@@ -569,7 +579,7 @@ impl eframe::App for App {
                         "uninstall" if log.contains("nothing to remove") => "Not installed: nothing to remove.",
                         "uninstall" => "Removed. The head unit is restarting.",
                         "reboot" => "The head unit is restarting.",
-                        "logs" => "Logs saved: the zip is named in the details below. Send it to support at esysmax.com.",
+                        "logs" => "Saved: the file is named in the details below. Send it to support at esysmax.com.",
                         "radxa-sd" => "SD card ready. Put it into the Radxa and power it; Set up Radxa after 3 minutes.",
                         "radxa-setup" => "Radxa set up: it restarts by itself as the car Wi-Fi. Then plug it into the NBT.",
                         "radxa-check" => "Radxa checked - see the details below.",
@@ -634,6 +644,7 @@ pub fn run(exe_dir: PathBuf) {
     app.auto = match crate::test_hook("NBT_GUI_TEST").as_deref() {
         Some("install") => Some("install"),
         Some("check") => Some("check"),
+        Some("logs") => Some("logs"),
         Some("radxa-check") => Some("radxa-check"),
         _ => None,
     };

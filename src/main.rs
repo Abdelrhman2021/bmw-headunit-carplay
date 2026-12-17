@@ -1090,6 +1090,109 @@ pub(crate) fn car_hosts() -> Vec<String> {
     v
 }
 
+/// What one address does on a port: the SSH greeting, a refusal (a device is there, that port closed) or nothing.
+fn port_state(host: &str, port: u16) -> &'static str {
+    let Some(addr) = (host, port).to_socket_addrs().ok().and_then(|mut a| a.next()) else { return "bad address" };
+    match TcpStream::connect_timeout(&addr, Duration::from_millis(1500)) {
+        Err(e) if e.kind() == std::io::ErrorKind::ConnectionRefused => "refused (a device is there, this port is closed)",
+        Err(_) => "no answer",
+        Ok(mut s) => {
+            let _ = s.set_read_timeout(Some(Duration::from_secs(4)));
+            let mut b = [0u8; 4];
+            match s.read_exact(&mut b) {
+                Ok(()) if &b == b"SSH-" => "SSH open",
+                _ => "open, but not SSH",
+            }
+        }
+    }
+}
+
+/// the 169.254 blocks of arp -a: the laptop's ENET address and what answered on the cable (no other network)
+fn enet_arp(text: &str) -> String {
+    let mut out = String::new();
+    let mut on = false;
+    for l in text.lines() {
+        let t = l.trim();
+        if let Some(rest) = t.strip_prefix("Interface:").or_else(|| t.strip_prefix("Schnittstelle:")) {
+            on = rest.trim().starts_with("169.254.");
+        }
+        if on && !t.is_empty() {
+            out.push_str(t);
+            out.push('\n');
+        }
+    }
+    out
+}
+
+/// Save logs when no head unit could be read: a text file of the cable, every address it tried with ports 22 and 31,
+/// and what that means. No user, PC or other network names in it.
+fn connection_report(o: &Opts, error: &str) -> R<()> {
+    let arp = system_cmd(r"System32\arp.exe").arg("-a").output().map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).unwrap_or_default();
+    let ver = system_cmd(r"System32\cmd.exe").args(["/c", "ver"]).output().map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).unwrap_or_default();
+    let mut hosts = vec![o.host.clone()];
+    hosts.extend(car_hosts().into_iter().filter(|h| h != &o.host));
+    let mut r = format!("NBT CarPlay {} connection report\nWindows: {ver}\nError: {error}\n\nENET (arp -a, 169.254 only):\n", env!("CARGO_PKG_VERSION"));
+    let cable = enet_arp(&arp);
+    r.push_str(if cable.is_empty() { "  the laptop has no 169.254 address: no ENET connection\n" } else { &cable });
+    r.push_str("\nAddresses tried:\n");
+    let mut seen = Vec::new();
+    let mut ports = vec![22u16, 31];
+    if o.port_given && !ports.contains(&o.port) {
+        ports.insert(0, o.port);
+    }
+    for h in &hosts {
+        for &p in &ports {
+            let st = port_state(h, p);
+            r.push_str(&format!("  {h}:{p}  {st}\n"));
+            seen.push((h.clone(), p, st));
+        }
+    }
+    let ssh = seen.iter().find(|s| s.2 == "SSH open");
+    let refused = seen.iter().find(|s| s.2.starts_with("refused"));
+    let verdict = if let Some((h, p, _)) = ssh {
+        format!("A head unit opens SSH at {h}:{p}, but the login failed: check the root password (the one from the SSH unlock).")
+    } else if let Some((h, _, _)) = refused.filter(|s| s.0 == DEFAULT_HOST || s.0 == EN_HOST) {
+        format!("The head unit is at {h}, but SSH is closed: open it first (NBT: FeatureInstaller with a feature code, or an HU Tool USB stick in the NBT's USB port; NBT EVO / EntryNav2: their own SSH unlock).")
+    } else if cable.is_empty() {
+        "No ENET connection: ENET cable from the laptop to the OBD port, ignition on, wait until iDrive has started.".to_string()
+    } else if arp_cable(&arp) {
+        "The car answers on the cable, but no head unit at its usual address. Turn the ignition off, wait until the screen is dark, \
+         on again, wait until iDrive has started, then Check. If it still fails, SSH is not open yet (NBT: FeatureInstaller with a feature code, or an HU Tool USB stick)."
+            .to_string()
+    } else {
+        "The laptop has an ENET address but nothing answers on the cable: ignition on? Try another ENET cable or USB port.".to_string()
+    };
+    r.push_str(&format!("\nWhat it means: {verdict}\n"));
+    let name = format!("nbt-connection-report-{}.txt", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0));
+    let path = std::env::current_dir().unwrap_or_default().join(&name);
+    std::fs::write(&path, &r).map_err(|e| format!("cannot save {}: {e}", path.display()))?;
+    println!("No head unit to read, so this is a report of the connection:\n\n{r}\nSaved: {}", path.display());
+    println!("Send that file to support at esysmax.com (or as a photo of this window).");
+    Ok(())
+}
+
+/// The laptop has an ENET (169.254.x.x) address and the car answered on it: the cable and the car are there, only no
+/// head unit opened SSH. Read from arp -a: an "Interface: 169.254..." block with a 169.254 neighbour.
+pub(crate) fn cable_up() -> bool {
+    let text = match std::env::var("NBT_TEST_ARP") {
+        Ok(t) if cfg!(debug_assertions) => t,
+        _ => system_cmd(r"System32\arp.exe").arg("-a").output().map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).unwrap_or_default(),
+    };
+    arp_cable(&text)
+}
+
+fn arp_cable(text: &str) -> bool {
+    let mut on_enet = false;
+    for l in text.lines().map(str::trim) {
+        if let Some(rest) = l.strip_prefix("Interface:").or_else(|| l.strip_prefix("Schnittstelle:")) {
+            on_enet = rest.trim().starts_with("169.254.");
+        } else if on_enet && l.split_whitespace().next().is_some_and(|ip| ip.starts_with("169.254.") && !ip.ends_with(".255.255")) {
+            return true;
+        }
+    }
+    false
+}
+
 /// link-local neighbours Windows has seen on the ENET adapter (arp -a); NBT_SCAN_HOSTS replaces them in tests
 fn neighbours() -> Vec<String> {
     let text = match std::env::var("NBT_SCAN_HOSTS") {
@@ -1291,6 +1394,10 @@ fn run(o: &Opts) -> R<()> {
     }
     let start = Instant::now();
     let car = find_car(o);
+    // Save logs with no head unit to read: a report of the cable instead, so support sees why
+    if let (Err(e), "logs", None) = (&car, o.action.as_str(), link_code()) {
+        return connection_report(o, e);
+    }
     if o.action == "reboot" {
         if let Err(e) = &car {
             println!("{e}\nNo SSH, trying the gateway");
@@ -1339,7 +1446,12 @@ fn run(o: &Opts) -> R<()> {
         Ok(n)
     };
     // which head unit (reads only): an EntryNav2 and an NBT EVO get their own package, everything else goes the NBT way
-    let first = connect()?;
+    let first = match connect() {
+        Ok(n) => n,
+        // Save logs with no head unit to read: a report of the cable instead, so support sees why
+        Err(e) if o.action == "logs" && link_code().is_none() => return connection_report(o, &e),
+        Err(e) => return Err(e),
+    };
     if entrynav2::detect(&first)? {
         return entrynav2::run(o, &first);
     }
@@ -1533,6 +1645,17 @@ mod tests {
     fn options_parse() {
         let o = parse(vec!["check".into(), "--port".into(), "31".into(), "--slot".into(), "B".into()], PathBuf::new()).unwrap();
         assert_eq!((o.action.as_str(), o.port, o.slot), ("check", 31, Some('b')));
+    }
+
+    #[test]
+    fn cable_from_arp() {
+        let up = "Interface: 192.168.1.5 --- 0x5\n  192.168.1.1  aa-bb  dynamic\n\nInterface: 169.254.20.7 --- 0x9\n  Internet Address  Physical\n  169.254.12.40  00-01  dynamic\n  169.254.255.255  ff-ff  static\n";
+        assert!(arp_cable(up));
+        let alone = "Interface: 169.254.20.7 --- 0x9\n  169.254.255.255  ff-ff  static\n  224.0.0.22  01-00  static\n";
+        assert!(!arp_cable(alone)); // our own address only: nothing answered on the cable
+        assert!(!arp_cable("Interface: 192.168.1.5 --- 0x5\n  169.254.1.1  aa  dynamic\n"));
+        let only = enet_arp(up);
+        assert!(only.contains("169.254.12.40") && !only.contains("192.168")); // the home network never goes in the report
         assert!(parse(vec!["--slot".into(), "c".into()], PathBuf::new()).is_err());
         assert!(parse(vec!["--port".into()], PathBuf::new()).is_err());
         assert!(parse(vec!["--bogus".into()], PathBuf::new()).is_err());
