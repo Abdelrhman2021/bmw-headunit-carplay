@@ -26,6 +26,7 @@ what runs in the car goes to them:
   on EntryNav2
 - **st1ng**: [CarPlay Advanced Settings](https://github.com/st1ng/nbtevo-carplay-advanced), full-screen CarPlay, knob
   and HUD directions on NBT EVO
+- **nanaisu**: [NBT-AAD](https://github.com/Sq00ky/Supra-iDrive6-Android-Auto), Android Auto on NBT EVO
 
 If it helps you, give their projects a star on GitHub.
 
@@ -142,6 +143,27 @@ The same buttons do it; the app sees which head unit is on the cable.
   fails. A copy of the one system file it changes (`/bin/start_screen.sh`, one line) is also kept on the laptop.
 - After the restart: Media/Radio > CarPlay Advanced Settings (every option starts off).
 - **Check**, **Save logs**, **Reboot** and **Uninstall** work there too; Uninstall puts the head unit back as it was.
+
+## NBT EVO head units (iDrive 5 / 6): Android Auto
+
+*In the next release.* Pick **Android Auto** in the NBT EVO row under the Install button. It installs
+[NBT-AAD](https://github.com/Sq00ky/Supra-iDrive6-Android-Auto) by nanaisu: Android Auto in iDrive (Media/Radio >
+Android Auto), with directions in the cluster and the HUD.
+
+- **CarPlay must already work in the car**: Android Auto uses CarPlay's Wi-Fi. This does not activate CarPlay; on a
+  head unit whose software has no CarPlay part it refuses. Its SSH must already be open.
+- **One of the two at a time.** CarPlay Advanced Settings and Android Auto both use the cluster and the HUD and were
+  never tested together, so each install refuses while the other is on the head unit. To change, pick the one that is on,
+  click Uninstall, then install the other. Check shows both.
+- The official release package (1.9.133, sha256 checked, and every file against the package's own list) is sent and
+  read back. Then, with the author's install steps: Android Auto is stopped, the system partition is writable only
+  during the install, the old files are moved aside (never overwritten while in use) and kept as the undo, and the
+  daemon's own firewall tool adds the Android Auto rules (without them it switches the firewall off while it runs).
+  A step that fails puts the old files back.
+- After the restart: Media/Radio > Android Auto > Start. On the phone: Bluetooth Audio on, Apps off; pair it again if
+  it does not connect.
+- **Uninstall** puts the firewall back as it was and removes it. NBT-AAD is free of charge and under the PolyForm
+  Noncommercial License 1.0.0: never sold or bundled with anything sold.
 
 ## Remote install
 

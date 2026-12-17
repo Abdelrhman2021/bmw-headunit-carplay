@@ -11,6 +11,7 @@
 //!      [--slot a|b] [--force] [--payload DIR] [--gateway IP] [--carplay (EntryNav2: Apple CarPlay, not Android Auto)]
 #![windows_subsystem = "windows"]
 mod encarplay;
+mod evoaa;
 mod entrynav2;
 mod gui;
 mod nbtevo;
@@ -82,7 +83,7 @@ fn qr(p: &str) -> R<String> {
 }
 
 /// POSIX `cksum` CRC (CRC-32/CKSUM over the data, then its length).
-fn posix_cksum(data: &[u8]) -> u32 {
+pub(crate) fn posix_cksum(data: &[u8]) -> u32 {
     fn feed(crc: u32, b: u8) -> u32 {
         let mut c = crc ^ ((b as u32) << 24);
         for _ in 0..8 {
@@ -917,7 +918,7 @@ fn hsfz_frame(ctrl: u16, payload: &[u8]) -> Vec<u8> {
     f
 }
 
-fn gateway_reboot(host: &str, gateway: Option<&str>) -> R<()> {
+pub(crate) fn gateway_reboot(host: &str, gateway: Option<&str>) -> R<()> {
     let source = enet_source(host);
     let gw: IpAddr = match gateway {
         Some(g) => g.parse().map_err(|_| format!("bad gateway address {g}"))?,
@@ -1010,13 +1011,14 @@ pub(crate) struct Opts {
     pub(crate) yes: bool,
     pub(crate) wifi: Option<String>,
     pub(crate) carplay: bool, // EntryNav2: Apple CarPlay instead of Android Auto
+    pub(crate) android_auto: bool, // NBT EVO: Android Auto (NBT-AAD) instead of CarPlay Advanced Settings
 }
 
 fn parse(args: Vec<String>, exe_dir: PathBuf) -> R<Opts> {
     let mut o = Opts {
         port_given: false, host_given: false, exe_dir: exe_dir.clone(), action: "install".into(), host: DEFAULT_HOST.into(),
         port: 22, user: "root".into(), password: std::env::var("NBT_PASSWORD").ok(), slot: None, force: false,
-        payload: exe_dir.join("payload"), gateway: None, yes: false, wifi: None, carplay: false,
+        payload: exe_dir.join("payload"), gateway: None, yes: false, wifi: None, carplay: false, android_auto: false,
     };
     let mut it = args.into_iter();
     while let Some(a) = it.next() {
@@ -1039,6 +1041,7 @@ fn parse(args: Vec<String>, exe_dir: PathBuf) -> R<Opts> {
             "--gateway" => o.gateway = Some(val("--gateway")?),
             "--force" => o.force = true,
             "--carplay" => o.carplay = true,
+            "--android-auto" => o.android_auto = true,
             "--yes" | "-y" => o.yes = true,
             _ => return Err(format!("unknown option {a}")),
         }
@@ -1568,7 +1571,8 @@ fn run(o: &Opts) -> R<()> {
         return if o.carplay { encarplay::run(o, &first) } else { entrynav2::run(o, &first) };
     }
     if let Some(on) = nbtevo::detect(&first)? {
-        return nbtevo::run(o, &first, &on);
+        // Android Auto or CarPlay Advanced Settings, as picked; a restart is the same for both
+        return if o.android_auto && o.action != "reboot" { evoaa::run(o, &first, &on, &host) } else { nbtevo::run(o, &first, &on) };
     }
     // the NBT package: a missing or damaged download is found before anything is written to the car
     let payload = if o.action == "install" {
@@ -1713,7 +1717,7 @@ fn main() {
     }
     let code = match parse(args, exe_dir) {
         Err(e) => {
-            eprintln!("{e}\nusage: NBT-CarPlay [install|check|logs|reboot|uninstall|radxa-sd|radxa-setup|radxa-check] [--host IP] [--port N] [--user U] [--password PW] [--slot a|b] [--force] [--payload DIR] [--gateway IP] [--carplay] [--wifi SSID] [--code CARLINK-CODE] [--yes]");
+            eprintln!("{e}\nusage: NBT-CarPlay [install|check|logs|reboot|uninstall|radxa-sd|radxa-setup|radxa-check] [--host IP] [--port N] [--user U] [--password PW] [--slot a|b] [--force] [--payload DIR] [--gateway IP] [--carplay] [--android-auto] [--wifi SSID] [--code CARLINK-CODE] [--yes]");
             2
         }
         Ok(o) => {

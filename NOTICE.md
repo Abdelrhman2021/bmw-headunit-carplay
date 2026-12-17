@@ -79,6 +79,22 @@ PolyForm Noncommercial License 1.0.0 (Required Notice: Copyright 2026 nbtevo-car
 Copyright (c) 2026 nanaisu - NBT-AAD): any noncommercial use, commercial use not allowed. See LICENSE and NOTICE in
 that zip.
 
+## The NBT EVO Android Auto package (not part of this program)
+
+When Android Auto is picked for an NBT EVO head unit, the installer puts NBT-AAD by nanaisu on it
+(<https://github.com/Sq00ky/Supra-iDrive6-Android-Auto>). It is not part of this program and never bundled with it:
+the installer downloads the project's official release package when it is not on the PC yet and refuses any other file.
+
+- release: <https://github.com/Sq00ky/Supra-iDrive6-Android-Auto/releases/tag/v1.9.133>
+- file: `com.github.sq00ky.android-auto-1.9.133.nbtpkg`
+- sha256: `fc05a3f82f47a9d0bfc5ea250b109be3385dc29988781837cd7dc2047f1b56d9`
+
+Its files are sent unchanged. NBT-AAD is free of charge and licensed under the PolyForm Noncommercial License 1.0.0
+(<https://polyformproject.org/licenses/noncommercial/1.0.0>): any noncommercial use; selling it, or bundling it with
+anything sold, is not permitted.
+
+> Required Notice: Copyright (c) 2026 nanaisu - NBT-AAD (https://github.com/Sq00ky/Supra-iDrive6-Android-Auto)
+
 ## Upstream notices (reproduced in full and unmodified; also shown on the installer's About tab)
 
 Required Notice: Copyright (c) 2026 the NBT Android Auto contributors

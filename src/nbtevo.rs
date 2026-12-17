@@ -29,9 +29,11 @@ const STAGE: &str = "/fs/sda1/opt/carplay-advanced-upload";
 const HMI_VERSION: &str = "/opt/hmi/ID5/data/ro/version.txt";
 const HMI_BIN: &str = "/opt/hmi/bin/zipped/HmiMain3D";
 const HMI_BIN_PLAIN: &str = "/opt/hmi/bin/HmiMain3D";
-const CONN_LIB: &str = "/opt/conn/lib/carplay/devctrl/libconn_carplay.so";
+pub(crate) const CONN_LIB: &str = "/opt/conn/lib/carplay/devctrl/libconn_carplay.so";
 /// the one system file an install changes (one boot-hook line)
 const START_SCREEN: &str = "/bin/start_screen.sh";
+/// CarPlay Advanced Settings' iDrive plugin: there when it is installed
+pub(crate) const CPA_PLUGIN: &str = "/var/opt/hmi/data/rw/Plugins/CarPlayMenu";
 const MENU_LOG: &str = "/dev/shmem/carplaymenu.log";
 /// the start of the error when the link drops while the project's installer runs on the head unit
 const RUNNING: &str = "The link dropped while the installer ran on the head unit. It finishes, or puts everything back, by itself: \
@@ -146,7 +148,7 @@ fn is_id6(hmi: &[u8]) -> bool {
 }
 
 /// a file of hu-omap, whole (code 0 and not empty), else None
-fn fetch(nbt: &Nbt, on: &str, path: &str, secs: u64) -> R<Option<Vec<u8>>> {
+pub(crate) fn fetch(nbt: &Nbt, on: &str, path: &str, secs: u64) -> R<Option<Vec<u8>>> {
     let (code, data) = nbt.run_t(&format!("{on}/bin/cat {path}"), b"", false, secs)?;
     Ok((code == 0 && !data.is_empty()).then_some(data))
 }
@@ -210,6 +212,10 @@ fn backup_here(nbt: &Nbt, on: &str, target: &PathBuf) -> R<usize> {
     }
     zip.finish().map_err(|e| format!("cannot save {}: {e}. Nothing was written.", target.display()))?;
     Ok(paths.len())
+}
+
+fn aa_installed(nbt: &Nbt, on: &str) -> R<bool> {
+    Ok(nbt.read(&format!("{on}/bin/ksh -c '[ -d {} ] || [ -f /opt/aa/nbt-aad ] && echo AA_ON; true'", crate::evoaa::PLUGIN))?.contains("AA_ON"))
 }
 
 fn install(nbt: &Nbt, on: &str, rel: &Release) -> R<()> {
@@ -298,6 +304,8 @@ fn check(nbt: &Nbt, on: &str, rel: &Release) -> R<()> {
     let out = status(nbt, on, rel)?;
     if out.contains("Plugin: installed") {
         println!("\nAll good. CarPlay Advanced Settings is installed: Media/Radio > CarPlay Advanced Settings (if it does not show, click Save logs and send the zip to support at esysmax.com).");
+    } else if out.contains("Plugin: not installed") && aa_installed(nbt, on)? {
+        println!("\nTo do:\n  - CarPlay Advanced Settings is not installed. Android Auto (NBT-AAD) is: only one of them at a time (pick Android Auto to see it).");
     } else if out.contains("Plugin: not installed") {
         println!("\nTo do:\n  - CarPlay Advanced Settings is not installed: click Install. It adds to CarPlay that already works in this car (it does not activate CarPlay).");
     } else {
@@ -360,6 +368,11 @@ pub fn run(o: &Opts, nbt: &Nbt, on: &str) -> R<()> {
     };
     match o.action.as_str() {
         "install" => {
+            // one of the two at a time: both hook the cluster and the HUD and were never tested together
+            if aa_installed(nbt, on)? {
+                return Err("Android Auto (NBT-AAD) is installed on this head unit. It and CarPlay Advanced Settings both use the cluster and the HUD \
+                    and were never tested together, so only one of them at a time. To change: pick Android Auto, click Uninstall, then come back. Nothing was installed.".into());
+            }
             let rel = release()?;
             println!("Package CarPlay Advanced Settings {VERSION}, {} plugin files", rel.plugin.len());
             let r = install(nbt, on, &rel);
@@ -380,6 +393,10 @@ pub fn run(o: &Opts, nbt: &Nbt, on: &str) -> R<()> {
                 reboot_now(&rel)?;
             }
             Ok(())
+        }
+        // Android Auto on and CarPlay Advanced not: said without the package
+        "check" if aa_installed(nbt, on)? && !nbt.read(&format!("{on}/bin/ksh -c '[ -d {CPA_PLUGIN} ] && echo CPA_ON; true'"))?.contains("CPA_ON") => {
+            Ok(println!("NBT EVO head unit: what is installed (reads only)\n\nTo do:\n  - CarPlay Advanced Settings is not installed. Android Auto (NBT-AAD) is: only one of them at a time (pick Android Auto to see it)."))
         }
         "check" => check(nbt, on, &release()?),
         "logs" => save_logs(nbt, on, &release()?, &std::env::current_dir().unwrap_or_default().join(format!("nbtevo-logs-{}.zip", now()))),

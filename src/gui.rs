@@ -26,6 +26,7 @@ const AMBER: Color32 = Color32::from_rgb(230, 170, 60);
 const ENTRYNAV2: &str = "https://github.com/Jiraiya43/EntryNav2-Android-Auto";
 const ENCARPLAY: &str = "https://github.com/oguzkarcan/EntryNav2-CarPlay";
 const NBTEVO: &str = "https://github.com/st1ng/nbtevo-carplay-advanced";
+const NBTAAD: &str = "https://github.com/Sq00ky/Supra-iDrive6-Android-Auto";
 
 /// The window icon (neutral, drawn for this app), 64 x 64 RGBA (made from the .ico by build.rs's helper, see icon/README).
 fn icon() -> egui::IconData {
@@ -50,6 +51,7 @@ fn about(ui: &mut egui::Ui) {
             ("JayJay3071, Valentin Radu and nanaisu", "nbt-android-auto: CarPlay and Android Auto on NBT", UPSTREAM),
             ("Jiraiya43", "EntryNav2-Android-Auto: Android Auto on EntryNav2", ENTRYNAV2),
             ("st1ng", "CarPlay Advanced Settings: full-screen CarPlay, knob and HUD directions on NBT EVO", NBTEVO),
+            ("nanaisu", "NBT-AAD: Android Auto on NBT EVO", NBTAAD),
         ] {
             ui.horizontal_wrapped(|ui| {
                 ui.label(RichText::new(who).strong());
@@ -111,6 +113,16 @@ fn about(ui: &mut egui::Ui) {
             Required Notice: Copyright (c) 2026 Oğuz Karcan - EntryNav2-CarPlay\n\
             Required Notice: Copyright (c) 2026 Jiraiya43 - EntryNav2 (EntryEvo) Android Auto", crate::encarplay::VERSION));
         link(ui, ENCARPLAY, ENCARPLAY);
+        ui.add_space(8.0);
+        ui.label(RichText::new("NBT EVO head units: Android Auto").strong());
+        ui.label(format!("When Android Auto is picked for an NBT EVO, this installer puts NBT-AAD {} by nanaisu on it: the project's \
+            official release package, downloaded from its GitHub release and checked against its sha256 and its own file list, \
+            sent unchanged and installed with the steps of the project's install guide (Uninstall takes it off and puts the \
+            firewall back as it was). It uses CarPlay's Wi-Fi, so CarPlay must already work in the car. NBT-AAD is free of \
+            charge; it is under the PolyForm Noncommercial License 1.0.0 (https://polyformproject.org/licenses/noncommercial/1.0.0): \
+            not for commercial use, never sold or bundled with anything sold.\n\
+            Required Notice: Copyright (c) 2026 nanaisu - NBT-AAD (https://github.com/Sq00ky/Supra-iDrive6-Android-Auto)", crate::evoaa::VERSION));
+        link(ui, NBTAAD, NBTAAD);
     });
 }
 
@@ -156,6 +168,7 @@ struct App {
     shot: Option<(PathBuf, bool, std::time::Instant)>, // NBT_GUI_SHOT: picture of the window (tests only): file, Remote install open, start
     shot_sent: bool,
     en_carplay: bool, // EntryNav2: install Apple CarPlay instead of Android Auto
+    evo_aa: bool, // NBT EVO: Android Auto instead of CarPlay Advanced Settings
 }
 
 /// the password the command line tool would use first: password.txt, else the first line of known-passwords.txt
@@ -235,6 +248,9 @@ impl App {
         cmd.arg(action).arg("--yes");
         if self.en_carplay {
             cmd.arg("--carplay"); // only an EntryNav2 reads it
+        }
+        if self.evo_aa {
+            cmd.arg("--android-auto"); // only an NBT EVO reads it
         }
         let radxa = action.starts_with("radxa");
         if let (Some((h, p)), false) = (car, radxa) {
@@ -524,7 +540,7 @@ impl eframe::App for App {
                     "5. Click Check first, then Install CarPlay. Keep the ignition on 2 minutes after the restart.",
                     "6. Stick out, iPhone in (unlocked), tap Trust. First connection up to 3 minutes.",
                     "EntryNav2 (iDrive 6 'Entry' unit, F and G series): pick Android Auto or Apple CarPlay under the Install button (both can be on the car: install one, then the other). Its SSH must already be open: type the root password that came with that unlock. If Android Auto runs, stop it first in iDrive (Media > Android Auto).",
-                    "NBT EVO (iDrive 5 / 6): only for cars where CarPlay ALREADY works - this does NOT activate CarPlay. The same buttons add CarPlay Advanced Settings to it (full-screen CarPlay, knob, directions in the cluster and HUD). Its SSH must already be open: type that root password.",
+                    "NBT EVO (iDrive 5 / 6): only for cars where CarPlay ALREADY works - this does NOT activate CarPlay. Pick under the Install button: CarPlay Advanced (full-screen CarPlay, knob, directions in the cluster and HUD) or Android Auto (NBT-AAD, runs on CarPlay's Wi-Fi). One of them at a time: to change, Uninstall the one that is on first. Its SSH must already be open: type that root password.",
                     "Remote: any remote-desktop app the customer already has (or likes) works - they share the code, you connect.",
                 ] {
                     ui.label(t);
@@ -539,7 +555,7 @@ impl eframe::App for App {
 
             ui.add_enabled_ui(!running, |ui| {
                 // after a Check (or any job) the log says which head unit this is: the button says what it installs there
-                let what = if log.contains("NBT EVO head unit") { "Install CarPlay Advanced Settings" }
+                let what = if log.contains("NBT EVO head unit") { if self.evo_aa { "Install Android Auto" } else { "Install CarPlay Advanced Settings" } }
                     else if log.contains("EntryNav2 head unit") { if self.en_carplay { "Install Apple CarPlay" } else { "Install Android Auto" } } else { "Install CarPlay" };
                 let install = egui::Button::new(RichText::new(what).size(19.0).strong().color(Color32::WHITE))
                     .fill(BLUE)
@@ -548,15 +564,16 @@ impl eframe::App for App {
                     self.start("install", &ctx);
                 }
                 ui.add_space(2.0);
-                for (unit, does) in [
-                    ("NBT (iDrive 4)", "adds CarPlay / Android Auto"),
-                    ("NBT EVO (iDrive 5/6)", "improves CarPlay that already works (it does NOT activate CarPlay)"),
-                ] {
-                    ui.horizontal(|ui| {
-                        ui.label(RichText::new(unit).strong().size(12.5));
-                        ui.label(RichText::new(does).size(12.5));
-                    });
-                }
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new("NBT (iDrive 4)").strong().size(12.5));
+                    ui.label(RichText::new("adds CarPlay / Android Auto").size(12.5));
+                });
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new("NBT EVO (iDrive 5/6)").strong().size(12.5));
+                    ui.label(RichText::new("CarPlay must already work:").size(12.5));
+                    ui.radio_value(&mut self.evo_aa, false, RichText::new("CarPlay Advanced").size(12.5));
+                    ui.radio_value(&mut self.evo_aa, true, RichText::new("Android Auto (new)").size(12.5));
+                });
                 ui.horizontal(|ui| {
                     ui.label(RichText::new("EntryNav2").strong().size(12.5));
                     ui.label(RichText::new("adds").size(12.5));
@@ -675,7 +692,7 @@ pub fn run(exe_dir: PathBuf) {
     let s = Arc::new(Mutex::new(Shared::default()));
     let app = App { password: Some(saved_password(&exe_dir)).filter(|p| !p.is_empty()).unwrap_or_else(|| crate::DEFAULT_PASSWORD.to_string()), remember: true, exe_dir, confirm: None, close_warned: false, s: s.clone(), auto: None, tab: 0, wifi: String::new(), wifi_pw: String::new(), remote_addr: String::new(), remote_code: String::new(),
         shot: crate::test_hook("NBT_GUI_SHOT").map(|p| (PathBuf::from(p), crate::test_hook("NBT_GUI_SHOT_REMOTE").is_some(), std::time::Instant::now())), shot_sent: false,
-        en_carplay: crate::test_hook("NBT_GUI_CARPLAY").is_some() };
+        en_carplay: crate::test_hook("NBT_GUI_CARPLAY").is_some(), evo_aa: crate::test_hook("NBT_GUI_EVOAA").is_some() };
     let mut app = app;
     app.auto = match crate::test_hook("NBT_GUI_TEST").as_deref() {
         Some("install") => Some("install"),
