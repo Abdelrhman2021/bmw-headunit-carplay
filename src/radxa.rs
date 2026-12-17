@@ -146,12 +146,12 @@ fn connect(o: &Opts) -> R<(Nbt, String)> {
                 continue;
             }
             tried.push(h.clone());
-            match Nbt::connect(h, o.port, "rock", &pw) {
+            match Nbt::connect(h, o.port, "rock", &pw, &o.host_key) {
                 Ok(n) => {
                     println!("Radxa found at {h}");
                     return Ok((n, h.clone()));
                 }
-                Err(e) if e.starts_with("Login failed") => continue, // another Debian machine
+                Err(e) if e.starts_with("Login failed") || e.starts_with(crate::KEY_MISMATCH) => continue, // another Debian machine
                 Err(e) => return Err(e),
             }
         }

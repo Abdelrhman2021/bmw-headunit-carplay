@@ -5,6 +5,15 @@ Advanced Settings on NBT EVO (iDrive 5 / 6: it improves CarPlay that already wor
 
 Free for everyone: no licence, no account.
 
+### Quick start
+
+1. Open SSH on the head unit once (see the box below), plug the ENET cable into the car, ignition on, wait until iDrive
+   has started.
+2. Open `NBT-CarPlay.exe`. When it says **Head unit connected**, type the root password of your SSH unlock and click
+   **Check**.
+3. Pick what to install where your head unit has a choice (NBT EVO: CarPlay Advanced or Android Auto; EntryNav2:
+   Android Auto or Apple CarPlay), then click the blue **Install** button. Something wrong? Every error says what to do.
+
 > **Before you download: the head unit's SSH must be open.** A stock NBT has it closed and this app does not open it.
 > Unlock it once first: FeatureInstaller with a feature code (FC), or an HU Tool USB stick in the NBT's USB port.
 > Without that the app finds no head unit ("No connection") and can only restart it. Not sure? Click **Save logs**:
@@ -51,6 +60,10 @@ If it helps you, give their projects a star on GitHub.
 - It finds the head unit on the ENET cable by itself (ports 22 and 31).
 - It logs in as root. It tries the password you type, then `password.txt` / `known-passwords.txt` next to
   the exe, then the public default.
+- It shows the head unit's SSH key (SHA256) in every job. Give it back with `--host-key SHA256:...` (or in the Remote
+  install section of the window) and the app logs in only to that head unit: a different one is refused before the
+  password is sent. A restart through the gateway is only done for a car on this laptop's own cable, never over a
+  remote link.
 - It gets the official release zip of the open-source nbt-android-auto CarPlay package
   ([release](https://github.com/JayJay3071/nbt-android-auto/releases/tag/v2026.12.14)):
   - It uses a copy already on this PC (next to the exe or in Downloads) when that copy's sha256 matches the
@@ -69,7 +82,7 @@ Double-click `NBT-CarPlay.exe`. The same actions work from a command prompt:
 
 ```
 NBT-CarPlay install|check|logs|reboot|uninstall|radxa-sd|radxa-setup|radxa-check
-    [--host IP] [--port N] [--user U] [--password PW] [--slot a|b] [--force] [--payload DIR] [--gateway IP] [--wifi SSID] [--code CARLINK-CODE] [--yes]
+    [--host IP] [--port N] [--user U] [--host-key SHA256:FINGERPRINT] [--password PW] [--slot a|b] [--force] [--payload DIR] [--gateway IP] [--wifi SSID] [--code CARLINK-CODE] [--yes]
 ```
 
 ### Before you start

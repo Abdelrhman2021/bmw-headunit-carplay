@@ -44,6 +44,10 @@ pub(crate) type R<T> = Result<T, String>;
 
 /// errors of the link itself (cable, ignition, a restart of the unit): worth reconnecting and resuming
 pub(crate) const LINK: &str = "Link lost";
+/// the start of the error when the head unit's SSH key is not the one given
+pub(crate) const KEY_MISMATCH: &str = "Not the head unit expected: its SSH key differs:";
+/// the head unit's SSH key fingerprint this run saw (printed once)
+static SEEN_KEY: std::sync::OnceLock<String> = std::sync::OnceLock::new();
 
 // ---------------------------------------------------------------------------------------------------------------
 // safety: every path that goes into a command is checked here, so no command can touch anything outside our folders
@@ -173,13 +177,23 @@ fn load_payload(dir: &PathBuf) -> R<(String, Vec<(String, String, Vec<u8>)>)> {
 // ---------------------------------------------------------------------------------------------------------------
 // SSH (exec channels only: the NBT's sshd has no reliable SFTP)
 
-struct Client;
+struct Client {
+    expected: String,                         // the SHA256 fingerprint given (--host-key / NBT_HOST_KEY / the window), or empty
+    rejection: Arc<std::sync::OnceLock<String>>,
+    seen: Arc<std::sync::OnceLock<String>>,   // the fingerprint the head unit showed
+}
 
 impl client::Handler for Client {
     type Error = russh::Error;
-    // lay users cannot verify host keys; the link is a direct cable to the car
-    async fn check_server_key(&mut self, _key: &russh::keys::PublicKeyOrCertificate) -> Result<bool, Self::Error> {
-        Ok(true)
+    async fn check_server_key(&mut self, key: &russh::keys::PublicKeyOrCertificate) -> Result<bool, Self::Error> {
+        let observed = key.public_key().fingerprint(russh::keys::HashAlg::Sha256).to_string();
+        let _ = self.seen.set(observed.clone());
+        // a fingerprint given is checked before any password is sent; none given: taken, and shown so it can be pinned next time
+        if self.expected.is_empty() || observed == self.expected {
+            return Ok(true);
+        }
+        let _ = self.rejection.set(format!("{KEY_MISMATCH} it shows {observed}, the one given is {}. Login stopped before the password was sent.", self.expected));
+        Ok(false)
     }
 }
 
@@ -300,7 +314,7 @@ pub(crate) struct Nbt {
 }
 
 impl Nbt {
-    pub(crate) fn connect(host: &str, port: u16, user: &str, password: &str) -> R<Nbt> {
+    pub(crate) fn connect(host: &str, port: u16, user: &str, password: &str, host_key: &str) -> R<Nbt> {
         let addr = (host, port).to_socket_addrs().map_err(|e| format!("Bad address {host}: {e}"))?.next().ok_or("bad address")?;
         let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().map_err(|e| e.to_string())?;
         let mut last = String::new();
@@ -311,16 +325,24 @@ impl Nbt {
                 .map_err(|e| format!("No connection to {host}:{port} ({e}). Cable, IP address and ignition?"))?;
             let _ = tcp.set_nodelay(true);
             tcp.set_nonblocking(true).map_err(|e| e.to_string())?;
+            let (rejection, seen) = (Arc::new(std::sync::OnceLock::new()), Arc::new(std::sync::OnceLock::new()));
+            let verifier = Client { expected: host_key.trim().to_owned(), rejection: rejection.clone(), seen: seen.clone() };
             let got = rt.block_on(async {
                 let tcp = tokio::net::TcpStream::from_std(tcp).map_err(|e| e.to_string())?;
-                tokio::time::timeout(Duration::from_secs(60), client::connect_stream(Arc::new(ssh_config(profile)), tcp, Client))
+                tokio::time::timeout(Duration::from_secs(60), client::connect_stream(Arc::new(ssh_config(profile)), tcp, verifier))
                     .await
                     .map_err(|_| format!("{LINK} (SSH handshake timed out)"))?
                     .map_err(|e| format!("SSH handshake failed: {e}"))
             });
+            if let Some(reason) = rejection.get() { return Err(reason.clone()); }
             match got {
                 Ok(h) => {
                     SSH_OK.store(profile, std::sync::atomic::Ordering::Relaxed);
+                    if let Some(k) = seen.get() {
+                        if SEEN_KEY.set(k.clone()).is_ok() {
+                            println!("Head unit SSH key {k}{}", if host_key.trim().is_empty() { "" } else { " (as given)" });
+                        }
+                    }
                     if profile > 0 && profile != first {
                         println!("SSH settings {} of {SSH_PROFILES} accepted", profile + 1);
                     }
@@ -359,7 +381,7 @@ impl Nbt {
                 }
             }
             if !ok {
-                return Err("Login failed: the head unit did not accept this root password. The app also tried the public NBT default (ts&SK412): this unit uses its own password - the one that came with its SSH unlock (NBT: HU Tool / FeatureInstaller; EntryNav2: the unlock service). Saved a wrong one? Delete password.txt next to the exe.".to_string());
+return Err("Login failed: the head unit did not accept this root password. The app also tried the public NBT default (ts&SK412): this unit uses its own password - the one that came with its SSH unlock (NBT: HU Tool / FeatureInstaller; EntryNav2: the unlock service). Saved a wrong one? Delete password.txt next to the exe.".to_string());
             }
             Ok(h)
         })?;
@@ -919,6 +941,9 @@ fn hsfz_frame(ctrl: u16, payload: &[u8]) -> Vec<u8> {
 }
 
 pub(crate) fn gateway_reboot(host: &str, gateway: Option<&str>) -> R<()> {
+    if link_code().is_some() {
+        return Err("Remote reboot stopped. The car link cannot forward a gateway restart.".into());
+    }
     let source = enet_source(host);
     let gw: IpAddr = match gateway {
         Some(g) => g.parse().map_err(|_| format!("bad gateway address {g}"))?,
@@ -996,6 +1021,7 @@ pub(crate) fn ask(prompt: &str) -> String {
 }
 
 pub(crate) struct Opts {
+    host_key: String,
     pub(crate) port_given: bool,
     pub(crate) host_given: bool,
     pub(crate) exe_dir: PathBuf,
@@ -1016,6 +1042,7 @@ pub(crate) struct Opts {
 
 fn parse(args: Vec<String>, exe_dir: PathBuf) -> R<Opts> {
     let mut o = Opts {
+        host_key: std::env::var("NBT_HOST_KEY").unwrap_or_default(),
         port_given: false, host_given: false, exe_dir: exe_dir.clone(), action: "install".into(), host: DEFAULT_HOST.into(),
         port: 22, user: "root".into(), password: std::env::var("NBT_PASSWORD").ok(), slot: None, force: false,
         payload: exe_dir.join("payload"), gateway: None, yes: false, wifi: None, carplay: false, android_auto: false,
@@ -1035,6 +1062,7 @@ fn parse(args: Vec<String>, exe_dir: PathBuf) -> R<Opts> {
                 o.port_given = true;
             }
             "--user" => o.user = val("--user")?,
+            "--host-key" => o.host_key = val("--host-key")?,
             "--password" => o.password = Some(val("--password")?),
             "--slot" => o.slot = Some(match val("--slot")?.to_lowercase().as_str() { "a" => 'a', "b" => 'b', _ => return Err("--slot must be a or b".into()) }),
             "--payload" => o.payload = PathBuf::from(val("--payload")?),
@@ -1511,6 +1539,9 @@ fn run(o: &Opts) -> R<()> {
     }
     if o.action == "reboot" {
         if let Err(e) = &car {
+            if link_code().is_some() {
+                return Err(e.clone()); // a restart through the gateway reaches only a car on this laptop's own cable
+            }
             println!("{e}\nNo SSH, trying the gateway");
             if !o.yes && ask("Reboot the head unit now? [Y/n] ").to_lowercase() == "n" {
                 return Ok(());
@@ -1523,11 +1554,11 @@ fn run(o: &Opts) -> R<()> {
     let good: std::cell::RefCell<Option<String>> = std::cell::RefCell::new(None);
     let connect = || -> R<Nbt> {
         if let Some(p) = good.borrow().clone() {
-            return Nbt::connect(&host, port, &o.user, &p);
+            return Nbt::connect(&host, port, &o.user, &p, &o.host_key);
         }
         let mut last = None;
         for p in &candidates {
-            match Nbt::connect(&host, port, &o.user, p) {
+            match Nbt::connect(&host, port, &o.user, p, &o.host_key) {
                 Ok(n) => {
                     // the window's "Remember": its typed password is kept only once it has logged in
                     if Some(p) == o.password.as_ref() && good.borrow().is_none() && std::env::var("NBT_REMEMBER").is_ok() {
@@ -1550,7 +1581,7 @@ fn run(o: &Opts) -> R<()> {
             return Err(last.unwrap_or_else(|| "Login failed: no password. Put it in password.txt next to the exe.".into()));
         }
         let p = rpassword::prompt_password("NBT root password (the one from the SSH unlock): ").unwrap_or_default();
-        let n = Nbt::connect(&host, port, &o.user, &p)?;
+        let n = Nbt::connect(&host, port, &o.user, &p, &o.host_key)?;
         *good.borrow_mut() = Some(p.clone());
         if !o.yes && ask("Remember this password on this laptop (password.txt next to the exe)? [Y/n] ").to_lowercase() != "n" {
             match std::fs::write(o.exe_dir.join("password.txt"), format!("{p}\n")) {
@@ -1564,7 +1595,7 @@ fn run(o: &Opts) -> R<()> {
     let first = match connect() {
         Ok(n) => n,
         // Save logs with no head unit to read: a report of the cable instead, so support sees why
-        Err(e) if o.action == "logs" && link_code().is_none() => return connection_report(o, &e),
+        Err(e) if o.action == "logs" && link_code().is_none() && !e.starts_with(KEY_MISMATCH) => return connection_report(o, &e),
         Err(e) => return Err(e),
     };
     if entrynav2::detect(&first)? {
@@ -1670,6 +1701,10 @@ fn explain(e: &str) -> Option<&'static str> {
     let has = |k: &str| e.contains(k);
     Some(if has("car link") {
         return None; // those already say what to do
+    } else if e.starts_with(KEY_MISMATCH) {
+        "The head unit on the cable is not the one whose SSH key was given. On the right car with a changed head unit? \
+         Clear the SSH key field (or leave out --host-key): the app then shows the new key. Not sure? Nothing was sent: \
+         click Save logs and send the file to support at esysmax.com."
     } else if e.starts_with("No connection") {
         "No head unit opened SSH. Most often SSH was never opened on this head unit: a stock NBT has it closed and this app \
          cannot open it. Unlock it once (FeatureInstaller with a feature code, or an HU Tool USB stick in the NBT's USB port), \
@@ -1711,13 +1746,15 @@ fn main() {
     let mut args: Vec<String> = std::env::args().skip(1).collect();
     if let Some(i) = args.iter().position(|a| a == "--code") {
         args.remove(i);
-        if i < args.len() {
-            std::env::set_var("NBT_LINK_CODE", args.remove(i));
+        if args.get(i).is_none_or(|c| c.len() != 6 || !c.bytes().all(|b| b.is_ascii_digit())) {
+            eprintln!("Remote link requires a six-digit --code. No connection attempted.");
+            std::process::exit(2);
         }
+        std::env::set_var("NBT_LINK_CODE", args.remove(i));
     }
     let code = match parse(args, exe_dir) {
         Err(e) => {
-            eprintln!("{e}\nusage: NBT-CarPlay [install|check|logs|reboot|uninstall|radxa-sd|radxa-setup|radxa-check] [--host IP] [--port N] [--user U] [--password PW] [--slot a|b] [--force] [--payload DIR] [--gateway IP] [--carplay] [--android-auto] [--wifi SSID] [--code CARLINK-CODE] [--yes]");
+            eprintln!("{e}\nusage: NBT-CarPlay [install|check|logs|reboot|uninstall|radxa-sd|radxa-setup|radxa-check] [--host IP] [--port N] [--user U] [--host-key SHA256:...] [--password PW] [--slot a|b] [--force] [--payload DIR] [--gateway IP] [--carplay] [--android-auto] [--wifi SSID] [--code CARLINK-CODE] [--yes]");
             2
         }
         Ok(o) => {
@@ -1737,6 +1774,22 @@ fn main() {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn server_key_must_match_before_login() {
+        use russh::client::Handler;
+        use russh::keys::{ssh_key::public::{Ed25519PublicKey, KeyData}, HashAlg, PublicKey, PublicKeyOrCertificate};
+        let key = PublicKey::new(KeyData::Ed25519(Ed25519PublicKey([7; 32])), "");
+        let pin = key.fingerprint(HashAlg::Sha256).to_string();
+        let offered = PublicKeyOrCertificate::from(key);
+        let rt = tokio::runtime::Builder::new_current_thread().build().unwrap();
+        for (expected, accepted) in [("", true), ("SHA256:wrong", false), (pin.as_str(), true)] {
+            let mut verifier = super::Client { expected: expected.into(), rejection: Default::default(), seen: Default::default() };
+            assert_eq!(rt.block_on(verifier.check_server_key(&offered)).unwrap(), accepted);
+            assert_eq!(verifier.rejection.get().is_none(), accepted);
+            assert_eq!(verifier.seen.get(), Some(&pin)); // always shown
+        }
+        assert!(super::explain(&format!("{} x", super::KEY_MISMATCH)).is_some());
+    }
     /// Every child process goes through system_cmd (no console) or is the GUI's own job run, which sets the flag itself.
     #[test]
     fn no_child_flashes_a_console() {

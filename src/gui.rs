@@ -137,24 +137,28 @@ struct Shared {
     remote: Option<(String, u16, String)>, // remote install: the customer's car link (address, port, code)
     bad_code: bool,             // the car link refused the code
     cable: bool,                // nothing opened SSH, but the car answers on the ENET cable
+    incomplete_link: bool,
 }
 
 /// "100.101.102.103" or "host:port" (the car link listens on 2222 unless told otherwise)
 fn remote_target(addr: &str, code: &str) -> Option<(String, u16, String)> {
     let (a, c) = (addr.trim(), code.trim());
-    if a.is_empty() || c.is_empty() {
+    if a.is_empty() || a.contains(char::is_whitespace) || c.len() != 6 || !c.bytes().all(|b| b.is_ascii_digit()) {
         return None;
     }
     let (h, p) = match a.rsplit_once(':') {
         Some((h, p)) => (h.to_string(), p.parse().ok()?),
         None => (a.to_string(), 2222),
     };
+    if h.is_empty() || p == 0 { return None; }
     Some((h, p, c.to_string()))
 }
 
 struct App {
     exe_dir: PathBuf,
     password: String,
+    host_key: String,
+    radxa_key: String,
     remember: bool,
     confirm: Option<&'static str>, // uninstall / reboot wait for a second click
     close_warned: bool,
@@ -196,8 +200,8 @@ fn progress(log: &str) -> Option<f32> {
 /// look for the head unit every few seconds while nothing runs (a TCP hello on 22/31, nothing written)
 fn watch_car(s: Arc<Mutex<Shared>>, ctx: egui::Context) {
     std::thread::spawn(move || loop {
-        let (running, remote) = { let g = s.lock().unwrap(); (g.running, g.remote.clone()) };
-        if !running {
+        let (paused, remote) = { let g = s.lock().unwrap(); (g.running || g.incomplete_link, g.remote.clone()) };
+        if !paused {
             let mut bad_code = false;
             let found = if let Some((h, p, code)) = &remote {
                 match crate::hello_code(h, *p, Some(code)) {
@@ -211,7 +215,7 @@ fn watch_car(s: Arc<Mutex<Shared>>, ctx: egui::Context) {
             };
             let cable = found.is_none() && remote.is_none() && crate::cable_up();
             let mut g = s.lock().unwrap();
-            if !g.running && g.remote == remote {
+            if !g.running && !g.incomplete_link && g.remote == remote {
                 g.cable = cable;
                 g.bad_code = bad_code;
                 g.car = found;
@@ -228,6 +232,9 @@ fn watch_car(s: Arc<Mutex<Shared>>, ctx: egui::Context) {
 impl App {
     fn start(&mut self, action: &'static str, ctx: &egui::Context) {
         self.confirm = None;
+        let radxa = action.starts_with("radxa");
+        let remote = remote_target(&self.remote_addr, &self.remote_code);
+        if !radxa && remote.is_none() && self.link_requested() { return; }
         let car = {
             let mut g = self.s.lock().unwrap();
             if g.running {
@@ -237,9 +244,8 @@ impl App {
             g.action = action;
             g.running = true;
             g.code = None;
-            g.car.clone()
+            if g.remote == remote { g.car.clone() } else { None }
         };
-        let remote = remote_target(&self.remote_addr, &self.remote_code);
         let car = match (&remote, car) {
             (Some((h, p, _)), _) => Some((h.clone(), *p)), // always the car link: its own error text if it does not answer
             (None, c) => c,
@@ -252,7 +258,6 @@ impl App {
         if self.evo_aa {
             cmd.arg("--android-auto"); // only an NBT EVO reads it
         }
-        let radxa = action.starts_with("radxa");
         if let (Some((h, p)), false) = (car, radxa) {
             cmd.args(["--host", &h, "--port", &p.to_string()]); // already found: no second search
         }
@@ -268,6 +273,13 @@ impl App {
         cmd.current_dir(&self.exe_dir).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
         if !self.password.is_empty() && !radxa {
             cmd.env("NBT_PASSWORD", &self.password);
+        }
+        // an SSH key given is checked before the password is sent; none: the job takes the head unit's and shows it
+        let key = if radxa { self.radxa_key.trim() } else { self.host_key.trim() };
+        if key.is_empty() {
+            cmd.env_remove("NBT_HOST_KEY");
+        } else {
+            cmd.env("NBT_HOST_KEY", key);
         }
         if self.remember {
             cmd.env("NBT_REMEMBER", "1"); // saved by the job once it logged in with it: a typo never replaces a good one
@@ -329,6 +341,10 @@ impl App {
         });
     }
 
+    fn link_requested(&self) -> bool {
+        !self.remote_addr.trim().is_empty() || !self.remote_code.trim().is_empty()
+    }
+
     fn radxa_ui(&mut self, ui: &mut egui::Ui, running: bool, ctx: &egui::Context) {
         ui.label("Wireless CarPlay: a Radxa ZERO 3W on the NBT USB port (cable into its OTG port). Once set up, the iPhone pairs by Bluetooth and CarPlay comes over Wi-Fi.");
         let step = |ui: &mut egui::Ui, n: &str, text: &str| {
@@ -354,6 +370,10 @@ impl App {
                     self.start("radxa-sd", ctx);
                 }
                 step(ui, "3", "SD into the Radxa, power it (laptop USB or charger), wait 3 minutes, then:");
+                ui.horizontal(|ui| {
+                    ui.label("Radxa SSH key (optional)");
+                    ui.add(egui::TextEdit::singleline(&mut self.radxa_key).hint_text("SHA256:... checked before login").desired_width(240.0));
+                });
                 let b = egui::Button::new(RichText::new("Set up Radxa").size(17.0).strong().color(Color32::WHITE)).fill(BLUE).min_size(egui::vec2(ui.available_width(), 42.0));
                 if ui.add(b).clicked() {
                     self.start("radxa-setup", ctx);
@@ -388,11 +408,14 @@ impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         let remote = remote_target(&self.remote_addr, &self.remote_code);
+        let incomplete_link = self.link_requested() && remote.is_none();
         let (running, code, log, action, car, searched, bad_code, cable) = {
             let mut g = self.s.lock().unwrap();
-            if g.remote != remote {
+            if g.remote != remote || g.incomplete_link != incomplete_link {
                 // another target: forget what the last search found
                 g.remote = remote.clone();
+                g.incomplete_link = incomplete_link;
+                self.confirm = None;
                 g.car = None;
                 g.searched = false;
                 g.bad_code = false;
@@ -469,6 +492,9 @@ impl eframe::App for App {
             egui::Frame::group(ui.style()).inner_margin(10.0).show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.horizontal(|ui| match (&car, searched, running) {
+                    _ if incomplete_link => {
+                        ui.label("Enter the remote address and six-digit code, or clear both fields to use the local cable.");
+                    }
                     (Some((h, p)), _, _) => {
                         dot(ui, GREEN);
                         ui.label(RichText::new(format!("Head unit connected  ({h}, port {p})")).strong());
@@ -529,7 +555,11 @@ impl eframe::App for App {
                     ui.label("Car link code");
                     ui.add_enabled(!running, egui::TextEdit::singleline(&mut self.remote_code).hint_text("6 digits").desired_width(120.0));
                     ui.end_row();
+                    ui.label("Head unit SSH key");
+                    ui.add_enabled(!running, egui::TextEdit::singleline(&mut self.host_key).hint_text("optional: SHA256:... from an earlier Check").desired_width(260.0));
+                    ui.end_row();
                 });
+                ui.label(RichText::new("Optional: with the key from an earlier job on that car, the app logs in only to that head unit. Every job shows the key in Details.").weak().size(12.0));
             });
             ui.collapsing("Before you start (read it to the customer on a remote install)", |ui| {
                 for t in [
@@ -553,13 +583,15 @@ impl eframe::App for App {
                 ui.label(RichText::new("The laptop does not sleep or lock while a job runs. Every job is saved in nbt-aa-history.txt.").small());
             });
 
-            ui.add_enabled_ui(!running, |ui| {
+            let target_ready = !self.link_requested() || remote_target(&self.remote_addr, &self.remote_code).is_some();
+            ui.add_enabled_ui(!running && target_ready, |ui| {
                 // after a Check (or any job) the log says which head unit this is: the button says what it installs there
                 let what = if log.contains("NBT EVO head unit") { if self.evo_aa { "Install Android Auto" } else { "Install CarPlay Advanced Settings" } }
                     else if log.contains("EntryNav2 head unit") { if self.en_carplay { "Install Apple CarPlay" } else { "Install Android Auto" } } else { "Install CarPlay" };
                 let install = egui::Button::new(RichText::new(what).size(19.0).strong().color(Color32::WHITE))
                     .fill(BLUE)
                     .min_size(egui::vec2(ui.available_width(), 48.0));
+                // clickable with no head unit found too: the job then says why, with what to do
                 if ui.add(install).clicked() {
                     self.start("install", &ctx);
                 }
@@ -690,7 +722,7 @@ pub fn run(exe_dir: PathBuf) {
         return; // the window is already open
     }
     let s = Arc::new(Mutex::new(Shared::default()));
-    let app = App { password: Some(saved_password(&exe_dir)).filter(|p| !p.is_empty()).unwrap_or_else(|| crate::DEFAULT_PASSWORD.to_string()), remember: true, exe_dir, confirm: None, close_warned: false, s: s.clone(), auto: None, tab: 0, wifi: String::new(), wifi_pw: String::new(), remote_addr: String::new(), remote_code: String::new(),
+    let app = App { password: Some(saved_password(&exe_dir)).filter(|p| !p.is_empty()).unwrap_or_else(|| crate::DEFAULT_PASSWORD.to_string()), remember: true, host_key: std::env::var("NBT_HOST_KEY").unwrap_or_default(), radxa_key: std::env::var("NBT_RADXA_HOST_KEY").unwrap_or_default(), exe_dir, confirm: None, close_warned: false, s: s.clone(), auto: None, tab: 0, wifi: String::new(), wifi_pw: String::new(), remote_addr: String::new(), remote_code: String::new(),
         shot: crate::test_hook("NBT_GUI_SHOT").map(|p| (PathBuf::from(p), crate::test_hook("NBT_GUI_SHOT_REMOTE").is_some(), std::time::Instant::now())), shot_sent: false,
         en_carplay: crate::test_hook("NBT_GUI_CARPLAY").is_some(), evo_aa: crate::test_hook("NBT_GUI_EVOAA").is_some() };
     let mut app = app;
@@ -753,7 +785,10 @@ mod tests {
     #[test]
     fn remote_address_and_code() {
         assert_eq!(super::remote_target(" 100.64.1.2 ", "482913"), Some(("100.64.1.2".into(), 2222, "482913".into())));
-        assert_eq!(super::remote_target("100.64.1.2:2290", "1"), Some(("100.64.1.2".into(), 2290, "1".into())));
+        assert_eq!(super::remote_target("100.64.1.2:2290", "000001"), Some(("100.64.1.2".into(), 2290, "000001".into())));
+        for (addr, code) in [(":2290", "123456"), ("host:0", "123456"), ("host:no", "123456"), ("host", "12345"), ("host", "12345x")] {
+            assert!(super::remote_target(addr, code).is_none());
+        }
         assert_eq!(super::remote_target("100.64.1.2", " "), None); // both needed, else the car on this laptop's cable
         assert_eq!(super::remote_target("100.64.1.2:x", "1"), None);
     }

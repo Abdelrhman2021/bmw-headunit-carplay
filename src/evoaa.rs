@@ -70,7 +70,7 @@ struct State {
 
 fn state(nbt: &Nbt, on: &str, files: Option<&[(String, Vec<u8>)]>) -> R<State> {
     let out = nbt.read(&format!(
-        "{on}/bin/ksh -c '[ -f {APP}/nbt-aad ] && echo AA_BIN; [ -d {PLUGIN} ] && echo AA_PLUGIN; [ -d {} ] && echo CPA; \
+        "{on}/bin/ksh -c '[ -f {APP}/nbt-aad ] && echo AA_BIN; [ -f {APP}/pf.bak ] && echo AA_PF; [ -d {PLUGIN} ] && echo AA_PLUGIN; [ -d {} ] && echo CPA; \
          [ -f {} ] && echo CARPLAY_SW; ls {CARPLAY_CFG}/*.cfg >/dev/null 2>&1 && echo CARPLAY_WIFI; \
          cksum {APP}/nbt-aad {APP}/kombi-player {PLUGIN}/* 2>/dev/null; true'",
         crate::nbtevo::CPA_PLUGIN, crate::nbtevo::CONN_LIB
@@ -81,7 +81,8 @@ fn state(nbt: &Nbt, on: &str, files: Option<&[(String, Vec<u8>)]>) -> R<State> {
         let mut w = l.split_whitespace();
         Some((w.next()?.parse().ok()?, w.next()?.parse().ok()?, w.next()?.rsplit('/').next()?.to_string()))
     }).collect();
-    let same = files.is_some_and(|f| f.iter().all(|(n, d)| sums.iter().any(|(c, s, m)| m == n && *s == d.len() && *c == posix_cksum(d))));
+    // the same files AND the firewall step done: a run cut off before it is finished by the next one
+    let same = has("AA_PF") && files.is_some_and(|f| f.iter().all(|(n, d)| sums.iter().any(|(c, s, m)| m == n && *s == d.len() && *c == posix_cksum(d))));
     Ok(State { aa: has("AA_BIN") || has("AA_PLUGIN"), same, cpa: has("CPA"), carplay_sw: has("CARPLAY_SW"), carplay_wifi: has("CARPLAY_WIFI") })
 }
 
@@ -89,8 +90,11 @@ const BOTH: &str = "CarPlay Advanced Settings is installed on this head unit. It
     and were never tested together, so only one of them at a time. To change: pick CarPlay Advanced, click Uninstall, then come back.";
 
 /// the start of both scripts: R is empty on the head unit ($0 is exactly the uploaded script); a test head unit's folder elsewhere
-const ROOT: &str = r#"say() { echo "$*"; }
+const ROOT: &str = r#"trap '' HUP
+say() { echo "$*"; }
 fail() { say "ERROR: $*"; exit 1; }
+same_file() { a=$(cksum < $1 2>/dev/null); [ -n "$a" ] || return 0; [ "$a" = "$(cksum < $2 2>/dev/null)" ]; }
+read_only() { mount -ur $R/fs/sda0 2>/dev/null || { sleep 3; mount -ur $R/fs/sda0; } || say "WARN_RW"; }
 case "$0" in */fs/sda1/opt/nbt-aad-upload/run.sh) R=${0%/fs/sda1/opt/nbt-aad-upload/run.sh};; *) fail "started the wrong way ($0). Nothing was changed.";; esac"#;
 
 /// the install, run on hu-omap from the upload folder: everything checked before the old files move, put back if a step fails
@@ -101,18 +105,24 @@ put_back() {{
   rm -rf $P; [ -d $B/NbtAad ] && mv $B/NbtAad $P
   for f in nbt-aad kombi-player; do rm -f $A/$f; [ -f $B/$f ] && mv $B/$f $A/$f; done
 }}
+aside_failed() {{
+  for f in nbt-aad kombi-player; do [ -f $B/$f ] && mv $B/$f $A/$f; done
+  [ -d $B/NbtAad ] && [ ! -e $P ] && mv $B/NbtAad $P
+  rm -rf $N; fail "the old files could not be moved aside (in use?): they are back as they were. Restart the head unit and try again."
+}}
 slay -f nbt-aad >/dev/null 2>&1; slay -f kombi-player >/dev/null 2>&1
-rm -rf $R/opt/aa.removed
 mount -uw $R/fs/sda0 || fail "the system partition could not be made writable. Nothing was changed."
-trap 'mount -ur $R/fs/sda0' 0
+trap read_only 0
+rm -rf $R/opt/aa.removed
 mkdir -p $A ${{P%/*}} || fail "no room for the Android Auto folder. Nothing was changed."
 rm -rf $N; mkdir -p $N/NbtAad || fail "no room for the new files. Nothing was changed."
-for f in nbt-aad kombi-player; do cp $U/$f $N/$f && diff -q $U/$f $N/$f >/dev/null || {{ rm -rf $N; fail "$f did not copy (storage full?). Nothing was changed."; }}; done
-for f in $U/plugin/*; do cp $f $N/NbtAad/ && diff -q $f $N/NbtAad/${{f##*/}} >/dev/null || {{ rm -rf $N; fail "${{f##*/}} did not copy (storage full?). Nothing was changed."; }}; done
+for f in nbt-aad kombi-player; do cp $U/$f $N/$f && same_file $U/$f $N/$f || {{ rm -rf $N; fail "$f did not copy (storage full?). Nothing was changed."; }}; done
+for f in $U/plugin/*; do cp $f $N/NbtAad/ && same_file $f $N/NbtAad/${{f##*/}} || {{ rm -rf $N; fail "${{f##*/}} did not copy (storage full?). Nothing was changed."; }}; done
 chmod 755 $N/nbt-aad $N/kombi-player; chmod 644 $N/NbtAad/*; chmod 755 $N/NbtAad/libNbtAad.so
 rm -rf $B; mkdir $B || fail "no room for the backup. Nothing was changed."
-for f in nbt-aad kombi-player; do [ -f $A/$f ] && mv $A/$f $B/$f; done
-[ -d $P ] && mv $P $B/NbtAad
+for f in nbt-aad kombi-player; do [ ! -f $A/$f ] || mv $A/$f $B/$f || aside_failed; done
+[ ! -d $P ] || mv $P $B/NbtAad || aside_failed
+[ ! -e $P ] || aside_failed
 mv $N/NbtAad $P && mv $N/nbt-aad $A/nbt-aad && mv $N/kombi-player $A/kombi-player || {{ put_back; rm -rf $N; fail "the files could not be put in place: the old ones are back."; }}
 rm -rf $N
 say "Files in place (the previous ones, if any: $B)."
@@ -131,7 +141,7 @@ A=$R{APP}; P=$R{PLUGIN}; G=$R/opt/aa.removed
 [ -d $P ] || [ -d $A ] || {{ say "NOT_INSTALLED"; exit 0; }}
 slay -f nbt-aad >/dev/null 2>&1; slay -f kombi-player >/dev/null 2>&1
 mount -uw $R/fs/sda0 || fail "the system partition could not be made writable. Nothing was changed."
-trap 'mount -ur $R/fs/sda0' 0
+trap read_only 0
 if [ -f $A/pf.bak ] && [ -f $A/nbt-aad ]; then $A/nbt-aad --pf-uninstall && say "FIREWALL_RESTORED" || fail "the firewall could not be put back as it was. Nothing else was changed."; fi
 rm -rf $G; mkdir $G || fail "no room to move the files aside. Nothing else was changed."
 # moved, not deleted: iDrive still has the plugin open until it restarts (the next run deletes them)
@@ -169,7 +179,10 @@ fn run_script(nbt: &Nbt, on: &str, secs: u64) -> R<(i32, String)> {
         "{on}/bin/ksh {UPLOAD}/run.sh > {UPLOAD}/run.log 2>&1 < /dev/null; R=$?; cat {UPLOAD}/run.log; exit $R"
     ), b"", false, secs)?;
     let out = String::from_utf8_lossy(&out).into_owned();
-    out.lines().filter(|l| !l.trim().is_empty() && !l.contains("_DONE") && !l.starts_with("FIREWALL_")).for_each(|l| println!("    {l}"));
+    out.lines().filter(|l| !l.trim().is_empty() && !l.contains("_DONE") && !l.starts_with("FIREWALL_") && l.trim() != "WARN_RW").for_each(|l| println!("    {l}"));
+    if out.lines().any(|l| l.trim() == "WARN_RW") {
+        println!("  note    The system partition stayed writable for now: the restart puts it back to read-only by itself.");
+    }
     Ok((code, out))
 }
 
@@ -377,7 +390,7 @@ mod tests {
     #[test]
     fn scripts_are_fixed_text() {
         for s in [install_script(), uninstall_script()] {
-            assert!(s.contains("mount -uw $R/fs/sda0") && s.contains("trap 'mount -ur $R/fs/sda0' 0") && s.contains(UPLOAD));
+            assert!(s.contains("mount -uw $R/fs/sda0") && s.contains("trap read_only 0") && s.contains("trap '' HUP") && !s.contains("diff ") && s.contains(UPLOAD));
         }
         assert!(install_script().contains("[ -f $A/pf.bak ] || $A/nbt-aad --pf-install") && uninstall_script().contains("--pf-uninstall"));
     }
