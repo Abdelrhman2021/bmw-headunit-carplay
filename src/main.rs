@@ -21,7 +21,7 @@ mod sshopen;
 use sha2::{Digest, Sha256};
 use russh::{cipher, client, kex, mac, ChannelMsg, Preferred};
 use std::borrow::Cow;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::io::{Read, Write};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpStream, ToSocketAddrs, UdpSocket};
@@ -31,6 +31,7 @@ use std::time::{Duration, Instant};
 const DEFAULT_HOST: &str = "169.254.199.99";
 /// where EntryNav2 head units answer on the ENET cable (the EntryNav2-Android-Auto guide's reference car)
 const EN_HOST: &str = "169.254.1.0";
+const WIFI_ADAPTER: &str = "No connection: the car is reached through a Wi-Fi ENET adapter or a router";
 const RT_DIR: &str = "/var/opt/hmi/data/rw/NbtAndroidAutoRT";
 const PLUGIN_DIR: &str = "/var/opt/hmi/data/rw/Plugins/NbtAndroidAuto";
 const SLOT_INFO: &str = "/fs/ram3/nbt-aa-slot-info";
@@ -1330,6 +1331,11 @@ fn connection_report(o: &Opts, error: &str) -> R<()> {
         format!("The head unit is at {h}, but SSH is closed: open it first (NBT: FeatureInstaller with a feature code, or an HU Tool USB stick in the NBT's USB port; NBT EVO / EntryNav2: their own SSH unlock).")
     } else if cable.is_empty() && cars.is_empty() {
         "No ENET connection: ENET cable from the laptop to the OBD port, ignition on, wait until iDrive has started.".to_string()
+    } else if let Some((l, _)) = cars.iter().find(|c| c.0.octets()[..2] != [169, 254]) {
+        format!("The car answers through a Wi-Fi ENET adapter or a router (the laptop got {l} from it; a plain cable gives 169.254.x.x). \
+                 Coding works that way, but the head unit's SSH usually does not, and none answered on that network. Use a plain ENET cable: \
+                 the laptop's network port straight to the car's OBD port, ignition on, wait until iDrive has started, then Check. \
+                 Still nothing? SSH is not open yet (NBT: the Open SSH tab).")
     } else if arp_cable(&arp) || !cars.is_empty() {
         "The car answers on the cable, but no head unit at its usual address. Turn the ignition off, wait until the screen is dark, \
          on again, wait until iDrive has started, then Check. If it still fails, SSH is not open yet (NBT: FeatureInstaller with a feature code, or an HU Tool USB stick)."
@@ -1360,14 +1366,77 @@ fn arp_cable(text: &str) -> bool {
     !arp_neighbours(text, &[]).is_empty()
 }
 
-/// the devices on the cable (arp -a, plus the gateways that answered the vehicle discovery, last: they are not
-/// head units); NBT_SCAN_HOSTS replaces them in tests
+/// The laptop's address on a car network that a Wi-Fi ENET adapter or a router gave it (not the cable's own
+/// 169.254.x.x): there the head unit is often not reachable, a plain ENET cable is.
+pub(crate) fn adapter_address() -> Option<Ipv4Addr> {
+    car_networks().into_iter().map(|c| c.0).find(|l| l.octets()[..2] != [169, 254])
+}
+
+/// The other addresses of the laptop's /24 on such a network (the head unit may have taken one from the adapter).
+/// Only when the BMW gateway is in that /24 too, so it is the car's network and never another one.
+fn sweep_targets(local: Ipv4Addr, gw: Ipv4Addr) -> Vec<Ipv4Addr> {
+    let (l, g) = (local.octets(), gw.octets());
+    if l[..2] == [169, 254] || l[..3] != g[..3] {
+        return Vec::new();
+    }
+    (1..=254u8).map(|i| Ipv4Addr::new(l[0], l[1], l[2], i)).filter(|ip| *ip != local && *ip != gw).collect()
+}
+
+/// Who greets with SSH on these ports, about 64 at a time: a TCP hello only, nothing is sent and nobody is logged in to.
+fn ssh_sweep(hosts: &[Ipv4Addr], ports: &[u16]) -> Vec<Ipv4Addr> {
+    let found = Mutex::new(Vec::new());
+    std::thread::scope(|sc| {
+        for chunk in hosts.chunks(hosts.len().div_ceil(64).max(1)) {
+            let found = &found;
+            sc.spawn(move || {
+                for &h in chunk {
+                    let greets = ports.iter().any(|&p| {
+                        let Ok(mut s) = TcpStream::connect_timeout(&(h, p).into(), Duration::from_millis(400)) else { return false };
+                        let _ = s.set_read_timeout(Some(Duration::from_secs(2)));
+                        let mut b = [0u8; 4];
+                        s.read_exact(&mut b).is_ok() && &b == b"SSH-"
+                    });
+                    if greets {
+                        found.lock().unwrap().push(h);
+                    }
+                }
+            });
+        }
+    });
+    let mut v = found.into_inner().unwrap();
+    v.sort();
+    v
+}
+
+/// On an adapter's network: who opens SSH there (at most once a minute; a few seconds each time)
+fn adapter_sweep(cars: &[(Ipv4Addr, Ipv4Addr)]) -> Vec<String> {
+    static LAST: Mutex<Option<(Instant, Vec<String>)>> = Mutex::new(None);
+    if let Some((t, v)) = LAST.lock().unwrap().as_ref() {
+        if t.elapsed() < Duration::from_secs(60) {
+            return v.clone();
+        }
+    }
+    let mut v = Vec::new();
+    for &(l, g) in cars {
+        v.extend(ssh_sweep(&sweep_targets(l, g), &[22, 31]).into_iter().map(|h| h.to_string()));
+    }
+    *LAST.lock().unwrap() = Some((Instant::now(), v.clone()));
+    v
+}
+
+/// the devices on the cable (arp -a, then who opens SSH on a Wi-Fi adapter's network, then the gateways that answered
+/// the vehicle discovery, last: they are not head units); NBT_SCAN_HOSTS replaces them in tests
 fn neighbours() -> Vec<String> {
     if let Ok(h) = std::env::var("NBT_SCAN_HOSTS") {
         return h.replace(',', " ").split_whitespace().filter(|w| w.parse::<Ipv4Addr>().is_ok()).map(String::from).collect();
     }
     let cars = car_networks();
     let mut v = arp_neighbours(&arp_text(), &cars.iter().map(|c| c.0).collect::<Vec<_>>());
+    for h in adapter_sweep(&cars) {
+        if !v.contains(&h) {
+            v.push(h);
+        }
+    }
     for (_, g) in cars {
         if !v.contains(&g.to_string()) {
             v.push(g.to_string());
@@ -1408,6 +1477,9 @@ fn find_car(o: &Opts) -> R<(String, u16)> {
         } else {
             if link_code().is_some() {
                 return Err(format!("No connection to the customer's car link at {}: is its window open, the VPN on at both ends, the ENET cable in and the ignition on?", hosts.join(", ")));
+            }
+            if let Some(a) = adapter_address() {
+                return Err(format!("{WIFI_ADAPTER} (the laptop has {a} from it, a plain cable gives 169.254.x.x) and no head unit answered there (looked at {}). Use a plain ENET cable: the laptop's network port straight to the car's OBD port.", hosts.join(", ")));
             }
             return Err(format!("No connection: no head unit answered on the ENET cable (looked at {}). Cable in, ignition on, iDrive started?", hosts.join(", ")));
         }
@@ -1769,6 +1841,10 @@ fn explain(e: &str) -> Option<&'static str> {
         "The head unit on the cable is not the one whose SSH key was given. On the right car with a changed head unit? \
          Clear the SSH key field (or leave out --host-key): the app then shows the new key. Not sure? Nothing was sent: \
          click Save logs and send the file to support at esysmax.com."
+    } else if e.starts_with(WIFI_ADAPTER) {
+        "Coding works through a Wi-Fi ENET adapter, but the head unit's SSH usually does not. Connect a plain ENET cable \
+         (no Wi-Fi box, no router), ignition on, wait until iDrive has started, then click Check. Still nothing? SSH is not \
+         open yet: the Open SSH tab. Then click Save logs and send the file to support at esysmax.com."
     } else if e.starts_with("No connection") {
         "No head unit opened SSH. Most often SSH was never opened on this head unit: a stock NBT has it closed. Open it once: \
          the Open SSH tab copies your HU Tool unlock file to a USB stick and shows the iDrive steps (or use FeatureInstaller), \
@@ -1842,6 +1918,32 @@ fn main() {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn wifi_adapter_network_search() {
+        use std::net::Ipv4Addr;
+        let ip = |s: &str| s.parse::<Ipv4Addr>().unwrap();
+        // the customer's report: laptop 192.168.16.104 from a Wi-Fi ENET adapter, BMW gateway 192.168.16.100
+        let t = super::sweep_targets(ip("192.168.16.104"), ip("192.168.16.100"));
+        assert_eq!(t.len(), 252);
+        assert!(t.contains(&ip("192.168.16.254")) && t.contains(&ip("192.168.16.1")));
+        assert!(!t.contains(&ip("192.168.16.104")) && !t.contains(&ip("192.168.16.100")) && !t.contains(&ip("192.168.16.255")));
+        // never another network: gateway outside the laptop's /24, or the cable's own link-local one
+        assert!(super::sweep_targets(ip("192.168.1.10"), ip("192.168.16.100")).is_empty());
+        assert!(super::sweep_targets(ip("169.254.3.4"), ip("169.254.10.20")).is_empty());
+        // only who greets with SSH counts: a listener saying SSH- is found, a silent one and an empty address are not
+        let ssh = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = ssh.local_addr().unwrap().port();
+        std::thread::spawn(move || {
+            for c in ssh.incoming().flatten() {
+                let _ = std::io::Write::write_all(&mut &c, b"SSH-2.0-test\r\n");
+            }
+        });
+        let quiet = std::net::TcpListener::bind("127.0.0.2:0").unwrap();
+        let qport = quiet.local_addr().unwrap().port();
+        assert_eq!(super::ssh_sweep(&[ip("127.0.0.1"), ip("127.0.0.3")], &[port]), vec![ip("127.0.0.1")]);
+        assert!(super::ssh_sweep(&[ip("127.0.0.2")], &[qport]).is_empty());
+    }
+
     #[test]
     fn server_key_must_match_before_login() {
         use russh::client::Handler;

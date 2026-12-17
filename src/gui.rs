@@ -137,6 +137,7 @@ struct Shared {
     remote: Option<(String, u16, String)>, // remote install: the customer's car link (address, port, code)
     bad_code: bool,             // the car link refused the code
     cable: bool,                // nothing opened SSH, but the car answers on the ENET cable
+    adapter: Option<std::net::Ipv4Addr>, // ... through a Wi-Fi ENET adapter or a router: the laptop's address from it
     incomplete_link: bool,
     job_car: Option<(String, u16)>, // the head unit the last job ran on: its kind is shown only while that one is connected
 }
@@ -217,9 +218,11 @@ fn watch_car(s: Arc<Mutex<Shared>>, ctx: egui::Context) {
                 hosts.iter().find_map(|h| [22u16, 31].into_iter().find(|&p| crate::ssh_answers(h, p)).map(|p| (h.clone(), p)))
             };
             let cable = found.is_none() && remote.is_none() && crate::cable_up();
+            let adapter = if cable { crate::adapter_address() } else { None };
             let mut g = s.lock().unwrap();
             if !g.running && !g.incomplete_link && g.remote == remote {
                 g.cable = cable;
+                g.adapter = adapter;
                 g.bad_code = bad_code;
                 g.car = found;
                 g.searched = true;
@@ -545,7 +548,7 @@ impl eframe::App for App {
         let ctx = ui.ctx().clone();
         let remote = remote_target(&self.remote_addr, &self.remote_code);
         let incomplete_link = self.link_requested() && remote.is_none();
-        let (running, code, log, action, car, searched, bad_code, cable, unit) = {
+        let (running, code, log, action, car, searched, bad_code, cable, unit, adapter) = {
             let mut g = self.s.lock().unwrap();
             if g.remote != remote || g.incomplete_link != incomplete_link {
                 // another target: forget what the last search found
@@ -556,10 +559,11 @@ impl eframe::App for App {
                 g.searched = false;
                 g.bad_code = false;
                 g.cable = false;
+                g.adapter = None;
             }
             // the kind the last job saw, only while that same head unit is connected (another car, unplugged: not known)
             let unit = if g.car.is_some() && g.car == g.job_car { unit_kind(&g.log) } else { None };
-            (g.running, g.code, g.log.clone(), g.action, g.car.clone(), g.searched, g.bad_code, g.cable, unit)
+            (g.running, g.code, g.log.clone(), g.action, g.car.clone(), g.searched, g.bad_code, g.cable, unit, g.adapter)
         };
         // never close in the middle of a job: the head unit would be left half written
         if ctx.input(|i| i.viewport().close_requested()) && running {
@@ -659,6 +663,12 @@ impl eframe::App for App {
                     (None, true, _) if remote.is_some() => {
                         dot(ui, Color32::GRAY);
                         ui.label("No answer from the customer's car link: its window open, VPN on at both ends, ENET cable in, ignition on?");
+                    }
+                    (None, true, _) if cable && adapter.is_some() => {
+                        dot(ui, Color32::from_rgb(230, 170, 60));
+                        ui.add(egui::Label::new(format!("The car answers, but through a Wi-Fi ENET adapter or router (this laptop got {} from it). \
+                            The head unit is searched there too, but its SSH is usually only reached on a plain ENET cable: \
+                            the laptop's network port straight to the car's OBD port.", adapter.map(|a| a.to_string()).unwrap_or_default())).wrap());
                     }
                     (None, true, _) if cable => {
                         dot(ui, Color32::from_rgb(230, 170, 60));
