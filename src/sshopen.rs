@@ -92,20 +92,27 @@ fn format_fat32(_root: &str) -> R<()> {
     Ok(())
 }
 
-/// the unlock file: what the user gave, else the newest likely one in Downloads, Desktop or the app's folder
+/// the unlock file, whatever its name: the known NBT-SSH file first (by content), else the newest .bin named like one
+/// (ssh / upd), in Downloads, Desktop, the OneDrive Desktop and Downloads, or the app's folder
 pub(crate) fn find_unlock_file(exe_dir: &Path) -> Option<PathBuf> {
     let home = std::env::var("USERPROFILE").map(PathBuf::from).unwrap_or_default();
-    let dirs = [crate::test_hook("NBT_DOWNLOADS").map(PathBuf::from).unwrap_or(home.join("Downloads")), home.join("Desktop"), exe_dir.to_path_buf()];
-    dirs.iter()
+    let dirs = match crate::test_hook("NBT_DOWNLOADS") {
+        Some(d) => vec![PathBuf::from(d), exe_dir.to_path_buf()],
+        None => vec![home.join("Downloads"), home.join("Desktop"), home.join("OneDrive").join("Desktop"), home.join("OneDrive").join("Downloads"), exe_dir.to_path_buf()],
+    };
+    let bins: Vec<_> = dirs.iter()
         .filter_map(|d| std::fs::read_dir(d).ok())
         .flatten()
         .flatten()
-        .filter(|e| {
+        .filter(|e| e.file_name().to_string_lossy().to_lowercase().ends_with(".bin") && e.metadata().is_ok_and(|m| m.is_file() && m.len() <= 1 << 20))
+        .collect();
+    let newest = |v: Vec<&std::fs::DirEntry>| v.into_iter().max_by_key(|e| e.metadata().and_then(|m| m.modified()).ok()).map(|e| e.path());
+    // the known file under any name (234.bin, upd00234.bin...): read only small .bin files, never run
+    newest(bins.iter().filter(|e| std::fs::read(e.path()).is_ok_and(|d| crate::sha256_hex(&d) == KNOWN_NBT_SSH)).collect())
+        .or_else(|| newest(bins.iter().filter(|e| {
             let n = e.file_name().to_string_lossy().to_lowercase();
-            n.ends_with(".bin") && (n.contains("ssh") || n.starts_with("upd")) && e.metadata().is_ok_and(|m| m.is_file() && m.len() <= 1 << 20)
-        })
-        .max_by_key(|e| e.metadata().and_then(|m| m.modified()).ok())
-        .map(|e| e.path())
+            (n.contains("ssh") || n.starts_with("upd")) && std::fs::read(e.path()).is_ok_and(|d| looks_like_unlock(&d))
+        }).collect()))
 }
 
 /// a software-update file is a tar archive ("ustar" at byte 257); anything else is not the unlock file

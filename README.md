@@ -27,8 +27,8 @@ This is the known, public way, in the **Open SSH** tab. The commands it sends ar
 and Telnet (`sysetshell` > `connect` > `login Diagnose` > `setk SYS_DEBUG=0x01` > `store`) — the same ones used over the
 debug serial port; here they run over the SSH the HU Tool stick opens, so no serial adapter and no opening the unit:
 
-1. Make the unlock file with HU Tool (Patching > NBT-SSH > Generate). **This app does not include or make it.** Drop
-   the `.bin` on the window, or leave it in Downloads: the app finds it.
+1. Make the unlock file with HU Tool (Patching > NBT-SSH > Generate). **This app does not include or make it.** Leave it
+   in Downloads or on the Desktop (OneDrive too), under any name: the app finds it by its content. Or drop it on the window.
 2. **Prepare USB stick**: put one USB stick in. The button asks once more (it erases the stick), then formats it FAT32,
    copies the file onto it as `UPD12345.bin` and reads it back. Leave only that one stick in. It only ever touches a
    removable USB drive, never a disk in the laptop. A stick already empty and FAT32 is not reformatted.
