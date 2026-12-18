@@ -67,7 +67,7 @@ fn about(ui: &mut egui::Ui) {
             link(ui, "esysmax.com", ESYSMAX);
         });
         ui.horizontal(|ui| {
-            link(ui, "Watch the video (YouTube)", "https://youtu.be/HRrgjoR6nCI");
+            link(ui, "Watch the video (YouTube)", "https://youtu.be/piITFvpaNPk");
             ui.label("·");
             link(ui, "Instagram @esysmax", "https://www.instagram.com/esysmax/");
         });

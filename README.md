@@ -67,7 +67,7 @@ It finds the car on any ENET setup: a plain ENET cable (169.254 addresses) or an
 addresses. It asks the same way E-Sys does (BMW's vehicle discovery) and only ever looks at a network where a BMW
 gateway answered, never at your home network. Every error comes with a plain "What to do" line.
 
-▶ **[Watch the video on YouTube](https://youtu.be/HRrgjoR6nCI)** · Follow on [Instagram @esysmax](https://www.instagram.com/esysmax/)
+▶ **[Watch the video on YouTube](https://youtu.be/piITFvpaNPk)** · Follow on [Instagram @esysmax](https://www.instagram.com/esysmax/)
 
 **Thanks to the people who made this possible.** NBT CarPlay only installs their work, unchanged; all the credit for
 what runs in the car goes to them:
