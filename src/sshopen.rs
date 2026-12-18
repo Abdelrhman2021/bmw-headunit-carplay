@@ -201,13 +201,30 @@ fn parse_value(out: &str) -> Option<u32> {
 /// of a line comes in pieces, and a piece may end in '$' ("...:$LD_LIBRARY_PATH sysetshell" cut after the '$'):
 /// that is not a prompt, the answer is still on its way.
 fn prompt_at_end(s: &str) -> bool {
-    let last = s.rsplit('\n').next().unwrap_or(s).trim_matches([' ', '\r']);
-    !last.is_empty() && last.len() <= 16 && last.ends_with(['>', '#', '$'])
+    let last = last_line(s);
+    !last.is_empty() && last.ends_with(['>', '#', '$']) && (last.len() <= 16 || login_prompt(last))
 }
 
-/// the answer ends back in the plain shell ("# ", "$ "): the program did not start, or it ended at once
+/// the last line, without the spaces and CR around it
+fn last_line(s: &str) -> &str {
+    s.rsplit('\n').next().unwrap_or(s).trim_matches([' ', '\r'])
+}
+
+/// the unit's own login prompt (its /etc/profile: PS1='$HOSTNAME:$PWD> ', "hu-intel:/dev/shmem>"): one word with a path
+fn login_prompt(l: &str) -> bool {
+    l.ends_with('>') && l.contains(":/") && !l.contains(char::is_whitespace)
+}
+
+/// the answer ends back in a plain shell ("# ", "$ ", or the login prompt): the program did not start, or it ended at once
 fn shell_prompt_at_end(s: &str) -> bool {
-    matches!(s.rsplit('\n').next().unwrap_or(s).trim_matches([' ', '\r']), "#" | "$")
+    let last = last_line(s);
+    matches!(last, "#" | "$") || login_prompt(last)
+}
+
+/// how long a quiet head unit may still be busy with the line: starting sysetshell, its connect and its store
+/// can take seconds before they answer, and an answer that comes late would be read as the next line's
+fn quiet_for(line: &str) -> Duration {
+    if line.contains("sysetshell") || matches!(line, "connect" | "store") { Duration::from_secs(6) } else { Duration::from_secs(2) }
 }
 
 impl<'a> Console<'a> {
@@ -259,7 +276,7 @@ impl<'a> Console<'a> {
     fn send(&mut self, line: &str) -> R<String> {
         let ch = &self.ch;
         self.nbt.rt.block_on(ch.data(format!("{line}\n").as_bytes())).map_err(|e| format!("{LINK} (send: {e})"))?;
-        let out = self.read(Duration::from_secs(2), Duration::from_secs(if line == "store" { 60 } else { 30 }))?;
+        let out = self.read(quiet_for(line), Duration::from_secs(if line == "store" { 60 } else { 30 }))?;
         println!("  > {line}");
         let answer = answer_part(&out, line);
         for l in answer.lines().map(str::trim_end).filter(|l| !l.trim().is_empty()) {
@@ -321,7 +338,8 @@ fn steps(c: &mut Console) -> R<bool> {
     for (how, line) in [("", "/opt/sys/bin/sysetshell"),
         ("with the head unit's library folders", "LD_LIBRARY_PATH=/boot/lib:/lib:/usr/lib:/opt/sys/lib /opt/sys/bin/sysetshell"),
         ("by name", "sysetshell"),
-        ("with the head unit's login settings", ". /etc/profile 2>/dev/null; sysetshell"),
+        // in a sub-shell: the profile's prompt and settings end with it, this shell stays as it was
+        ("with the head unit's login settings", "(. /etc/profile 2>/dev/null; exec sysetshell)"),
         ("on the Intel board", "on -f hu-intel /opt/sys/bin/sysetshell")] {
         if !how.is_empty() {
             println!("    (trying {how})");
@@ -372,6 +390,14 @@ mod tests {
         assert!(!prompt_at_end("LD_LIBRARY_PATH=/opt/sys/lib:/lib:/usr/lib:/proc/boot:$"));
         assert!(shell_prompt_at_end("sysetshell\nsysetshell: cannot execute - No such file or directory\n# "));
         assert!(!shell_prompt_at_end("connected\nsyset:> "));
+        // the unit's /etc/profile prompt is a shell prompt too, even though it is long
+        assert!(prompt_at_end("sysetshell: cannot execute - No such file or directory\nhu-intel:/dev/shmem> "));
+        assert!(shell_prompt_at_end("x\nhu-intel:/dev/shmem> "));
+        assert!(!prompt_at_end(". /etc/profile 2>"));
+        assert!(!prompt_at_end("for d in /bin /usr/bin; do ls -lL $d/syset* 2>"));
+        assert_eq!(quiet_for("connect"), Duration::from_secs(6));
+        assert_eq!(quiet_for("/opt/sys/bin/sysetshell"), Duration::from_secs(6));
+        assert_eq!(quiet_for("login Diagnose"), Duration::from_secs(2));
         assert_eq!(answer_part("sysetshell\nsysetshell: cannot execute\n# ", "sysetshell"), "\nsysetshell: cannot execute\n# ");
         assert_eq!(answer_part("login Diagnose\nlogin denied\n", "login Diagnose"), "\nlogin denied\n");
         let mut tar = vec![0u8; 1024];
