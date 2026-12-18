@@ -7,7 +7,7 @@
 //! together, no full read-back), batched chmod/mv/mkdir, one preflight call, unchanged files never re-sent.
 //!
 //! Double-click: asks the root password, installs into the free slot (resumes by itself if the link drops), offers a
-//! reboot. CLI: NBT-CarPlay [install|check|logs|reboot|uninstall|ssh-stick|ssh-open|cic-stick|cic-result|radxa-sd|radxa-setup|radxa-check] [--host IP] [--port 22] [--user root] [--password PW]
+//! reboot. CLI: NBT-CarPlay [install|check|logs|reboot|uninstall|ssh-stick|ssh-open|cic-stick|cic-result|knob-fix|knob-unfix|radxa-sd|radxa-setup|radxa-check] [--host IP] [--port 22] [--user root] [--password PW]
 //!      [--slot a|b] [--force] [--payload DIR] [--gateway IP] [--carplay (EntryNav2: Apple CarPlay, not Android Auto)]
 #![windows_subsystem = "windows"]
 mod cic;
@@ -777,6 +777,83 @@ fn iphone_hint(log: &str, ehci_errors: usize) -> Option<&'static str> {
     None
 }
 
+/// The iDrive controller fix (upstream issues #93, #203): older NBT software serves its control link (DSYSMOSTServer) as
+/// version 4.3, while the CarPlay package opens 4.4, so the controller and the audio source switch never attach. The
+/// package's nbt_knob takes NBT_MOST_MINOR from the environment; this one line in the slots' boot.sh sets it to 3.
+/// Added only when knob.log shows exactly that (4.4 opened, link detached); removed again by knob-unfix.
+const KNOB_FIX: &str = "export NBT_MOST_MINOR=3 # NBT CarPlay: iDrive controller fix for older NBT software";
+
+/// knob.log of this boot: what the controller part opened and whether its link is up (`None`: no log yet)
+fn knob_state(log: &str) -> Option<(String, String)> {
+    let opened = log.lines().filter(|l| l.contains("[MOST] opening")).last()?.trim().to_string();
+    let link = log.lines().filter_map(|l| l.split_once("link=").map(|(_, r)| r.split_whitespace().next().unwrap_or("").to_string())).last()
+        .unwrap_or_else(|| if log.contains("link not up") { "detached".into() } else { String::new() });
+    Some((opened, link))
+}
+
+/// true = a start file changed (restart needed)
+fn knob_fix(nbt: &Nbt, undo: bool) -> R<bool> {
+    let mut slots = Vec::new();
+    for s in ['a', 'b'] {
+        let path = format!("{RT_DIR}/slot-{s}/boot.sh");
+        let data = nbt.run(&format!("cat {} 2>/dev/null", q(&path)?), b"", false)?.1;
+        if data.starts_with(b"#!") {
+            slots.push((s, path, String::from_utf8_lossy(&data).into_owned()));
+        }
+    }
+    if slots.is_empty() {
+        return Err("CarPlay is not installed on this head unit (no start file in slot A or B). Click Install first. Nothing was changed.".into());
+    }
+    let has = |t: &str| t.lines().any(|l| l == KNOB_FIX);
+    if undo {
+        if !slots.iter().any(|(_, _, t)| has(t)) {
+            println!("The iDrive controller fix is not on this head unit: nothing to remove.");
+            return Ok(false);
+        }
+    } else {
+        if slots.iter().all(|(_, _, t)| has(t)) {
+            println!("The iDrive controller fix is already on. Still not working? Restart the head unit once (Reboot head unit).");
+            return Ok(false);
+        }
+        let log = nbt.read(&format!("tail -400 {} 2>/dev/null", qr(&format!("{NATIVE_DIR}/knob.log"))?))?;
+        let Some((opened, link)) = knob_state(&log) else {
+            return Err("No iDrive controller log yet: CarPlay has not started since the head unit started. Wait until iDrive has \
+                started, plug the phone in, wait 1 minute, then click Fix iDrive controller again. Nothing was changed.".into());
+        };
+        println!("Controller log: {opened}; link={}", if link.is_empty() { "?" } else { &link });
+        if link == "up" {
+            println!("The iDrive controller link works on this head unit: this fix is not needed. Nothing was changed.");
+            return Ok(false);
+        }
+        if !opened.ends_with(" 4.4") || link != "detached" {
+            return Err("The controller log shows another problem than the one this fix is for. Nothing was changed. Click Save logs \
+                and send the file to support at esysmax.com.".into());
+        }
+    }
+    for (s, path, text) in &slots {
+        if undo != has(text) {
+            continue; // nothing to add or take away in this slot
+        }
+        let new: String = if undo {
+            text.lines().filter(|l| *l != KNOB_FIX).map(|l| format!("{l}\n")).collect()
+        } else {
+            let (first, rest) = text.split_once('\n').unwrap_or((text, ""));
+            format!("{first}\n{KNOB_FIX}\n{rest}")
+        };
+        if new == *text {
+            continue;
+        }
+        nbt.put(&Entry { path: path.clone(), mode: "700".into(), data: new.clone().into_bytes() })?;
+        if nbt.run(&format!("cat {}", q(path)?), b"", false)?.1 != new.as_bytes() {
+            return Err(format!("Read-back mismatch: slot {} start file. Click the button again.", s.to_ascii_uppercase()));
+        }
+        println!("Slot {}: controller fix {}", s.to_ascii_uppercase(), if undo { "removed" } else { "added" });
+    }
+    println!("{}", if undo { "Controller fix removed. The head unit restarts now." } else {
+        "Controller fix added. The head unit restarts now; then the iDrive controller should work in CarPlay. (After a CarPlay update click Fix iDrive controller again.)" });
+    Ok(true)
+}
+
 fn check(nbt: &Nbt) -> R<()> {
     let warnings = preflight(nbt, false)?;
     let (running, selected) = slot_state(nbt)?;
@@ -817,6 +894,14 @@ fn check(nbt: &Nbt) -> R<()> {
     }
     let procs: Vec<&str> = out.lines().filter_map(|l| l.strip_prefix("PROC ")).collect();
     println!("Service running: {}", if procs.is_empty() { "no" } else { "yes" });
+    // the iDrive controller part of this boot (knob.log in RAM): dead on older NBT software, which the fix button mends
+    let klog = nbt.read(&format!("tail -400 {} 2>/dev/null", qr(&format!("{NATIVE_DIR}/knob.log"))?))?;
+    if let Some((opened, link)) = knob_state(&klog) {
+        println!("iDrive controller in CarPlay: {}", if link == "up" { "works" } else { "not connected" });
+        if link == "detached" && opened.ends_with(" 4.4") {
+            todo.push("the iDrive controller does not reach CarPlay (older NBT software): click Fix iDrive controller".into());
+        }
+    }
     if out.contains("DISABLED") {
         todo.push("the project is switched off (file 'disabled'): run install to switch it on".into());
     }
@@ -1081,7 +1166,7 @@ fn parse(args: Vec<String>, exe_dir: PathBuf) -> R<Opts> {
     while let Some(a) = it.next() {
         let mut val = |name: &str| it.next().ok_or(format!("{name} needs a value"));
         match a.as_str() {
-            "install" | "uninstall" | "reboot" | "check" | "logs" | "radxa-sd" | "radxa-setup" | "radxa-check" | "ssh-stick" | "ssh-open" | "prefetch" | "cic-stick" | "cic-result" => o.action = a,
+            "install" | "uninstall" | "reboot" | "check" | "logs" | "radxa-sd" | "radxa-setup" | "radxa-check" | "ssh-stick" | "ssh-open" | "prefetch" | "cic-stick" | "cic-result" | "knob-fix" | "knob-unfix" => o.action = a,
             "--file" => o.file = Some(PathBuf::from(val("--file")?)),
             "--drive" => o.drive = Some(val("--drive")?),
             "--format" => o.format = true,
@@ -1791,11 +1876,19 @@ fn run(o: &Opts) -> R<()> {
             _ => Ok(()),
         }
     };
+    let nbt_only = || -> R<()> {
+        if o.action.starts_with("knob-") {
+            return Err("The iDrive controller fix is for the NBT (iDrive 4) CarPlay only. Nothing was sent.".into());
+        }
+        Ok(())
+    };
     if entrynav2::detect(&first)? {
+        nbt_only()?;
         for_unit("entrynav2")?;
         return if o.carplay { encarplay::run(o, &first) } else { entrynav2::run(o, &first) };
     }
     if let Some(on) = nbtevo::detect(&first)? {
+        nbt_only()?;
         for_unit("evo")?;
         // Android Auto or CarPlay Advanced Settings, as picked; a restart is the same for both
         return if o.android_auto && o.action != "reboot" { evoaa::run(o, &first, &on, &host) } else { nbtevo::run(o, &first, &on) };
@@ -1877,6 +1970,16 @@ fn run(o: &Opts) -> R<()> {
             Ok(())
         }
         "check" => check(&conn()?),
+        "knob-fix" | "knob-unfix" => {
+            let nbt = conn()?;
+            if knob_fix(&nbt, o.action == "knob-unfix")? {
+                if let Err(e) = reboot_now(&nbt) {
+                    println!("\nDone. Only the automatic restart did not work ({e}).");
+                    println!("Restart it yourself: hold the volume knob until iDrive goes off and starts again (about 30 s).");
+                }
+            }
+            Ok(())
+        }
         "logs" => {
             let name = format!("nbt-logs-{}.zip", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0));
             save_logs(&conn()?, &std::env::current_dir().unwrap_or_default().join(name))
@@ -1929,7 +2032,8 @@ fn explain(e: &str) -> Option<&'static str> {
          stick in, click Reboot head unit, wait until iDrive has started, then click Make SSH permanent again. Install also \
          works on port 31 with the stick in."
     } else if e.starts_with("Login failed") {
-        "A head unit answered, but not with this password. Type the root password that came with your SSH unlock, then try again."
+        "A head unit answered, but not with this password. Type the root password that came with your SSH unlock, then try \
+         again. Don't know it? Do the Open SSH tab's steps 1-3 and leave the stick in: the app then uses the stick's SSH."
     } else if e.starts_with(LINK) || e.starts_with("SSH handshake") {
         "The connection to the head unit dropped (cable moved, laptop asleep, ignition off, or the head unit restarted). \
          Keep the ignition on, wait until iDrive has started, then click the same button again: what was written already is kept."
@@ -1972,7 +2076,7 @@ fn main() {
     }
     let code = match parse(args, exe_dir) {
         Err(e) => {
-            eprintln!("{e}\nusage: NBT-CarPlay [install|check|logs|reboot|uninstall|ssh-stick|ssh-open|prefetch|cic-stick|cic-result|radxa-sd|radxa-setup|radxa-check] [--host IP] [--port N] [--user U] [--host-key SHA256:...] [--password PW] [--slot a|b] [--force] [--payload DIR] [--gateway IP] [--carplay] [--android-auto] [--wifi SSID] [--file UNLOCK.bin] [--drive E:] [--format] [--cert CERT.pem --key PRIVATE.pem] [--for nbt|evo|entrynav2] [--code CARLINK-CODE] [--yes]");
+            eprintln!("{e}\nusage: NBT-CarPlay [install|check|logs|reboot|uninstall|ssh-stick|ssh-open|prefetch|cic-stick|cic-result|knob-fix|knob-unfix|radxa-sd|radxa-setup|radxa-check] [--host IP] [--port N] [--user U] [--host-key SHA256:...] [--password PW] [--slot a|b] [--force] [--payload DIR] [--gateway IP] [--carplay] [--android-auto] [--wifi SSID] [--file UNLOCK.bin] [--drive E:] [--format] [--cert CERT.pem --key PRIVATE.pem] [--for nbt|evo|entrynav2] [--code CARLINK-CODE] [--yes]");
             2
         }
         Ok(o) => {
@@ -2096,6 +2200,11 @@ mod tests {
             assert!(q(&bad).is_err());
         }
         assert!(safe_read_path(SLOT_INFO) && safe_read_path(&format!("{NATIVE_DIR}/knob.log")));
+        let dead = "[MOST] opening MOSTSubSystemIntel.DSYSMOSTServer 4.4\n[Knob] t=30s link=detached forwarded=0 dropped=0\n";
+        assert_eq!(knob_state(dead), Some(("[MOST] opening MOSTSubSystemIntel.DSYSMOSTServer 4.4".into(), "detached".into())));
+        assert_eq!(knob_state("[MOST] opening X 4.3\n[MOST] link up\n[Knob] link=up forwarded=137\n").map(|k| k.1), Some("up".into()));
+        assert_eq!(knob_state("[MOST] opening X 4.4\n[MOST] send: link not up\n").map(|k| k.1), Some("detached".into()));
+        assert_eq!(knob_state("nothing"), None);
         assert!(!safe_read_path("/fs/ram3/other") && !safe_read_path(&format!("{NATIVE_DIR}/../x")));
     }
 

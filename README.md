@@ -70,6 +70,17 @@ It finds the car on any ENET setup: a plain ENET cable (169.254 addresses) or an
 addresses. It asks the same way E-Sys does (BMW's vehicle discovery) and only ever looks at a network where a BMW
 gateway answered, never at your home network. Every error comes with a plain "What to do" line.
 
+### iDrive controller does nothing in CarPlay (NBT)
+
+CarPlay starts and the phone connects, but the iDrive controller does nothing in it, and CarPlay is missing from the
+audio sources? On older NBT software the CarPlay package cannot reach the controller (the head unit's control link is an
+older version than the package asks for; nbt-android-auto issues
+[#93](https://github.com/JayJay3071/nbt-android-auto/issues/93) and
+[#203](https://github.com/JayJay3071/nbt-android-auto/issues/203)). **Check** says so; then click **Fix iDrive
+controller**: it adds one setting line (`NBT_MOST_MINOR=3`) to the package's start file, only when the head unit's
+controller log shows exactly this problem, and restarts the head unit. **Undo controller fix** takes the line out again.
+After a CarPlay update, click it again. This fixes the controller; media audio on those head units is not solved yet.
+
 ▶ **[Watch the video on YouTube](https://youtu.be/piITFvpaNPk)** · Follow on [Instagram @esysmax](https://www.instagram.com/esysmax/)
 
 **Thanks to the people who made this possible.** NBT CarPlay only installs their work, unchanged; all the credit for

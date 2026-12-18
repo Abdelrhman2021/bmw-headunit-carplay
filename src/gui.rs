@@ -909,6 +909,12 @@ impl eframe::App for App {
                     self.button(ui, "logs", "Save logs", false, &ctx);
                     self.button(ui, "reboot", "Reboot head unit", true, &ctx);
                 });
+                // NBT CarPlay installed, but the iDrive controller does nothing in it (older NBT software): one setting line
+                ui.horizontal_wrapped(|ui| {
+                    self.button(ui, "knob-fix", "Fix iDrive controller", true, &ctx);
+                    self.button(ui, "knob-unfix", "Undo controller fix", true, &ctx);
+                    ui.label(RichText::new("NBT: CarPlay works, but the iDrive controller does nothing in it").small());
+                });
                 // every add-on on its own row: Install / Remove; a click works with no head unit found too (the job says why)
                 self.apps_ui(ui, unit, &ctx);
             });
@@ -949,6 +955,9 @@ impl eframe::App for App {
                         "ssh-stick" => "USB stick ready. Now steps 3 and 4 in the car.",
                         "cic-stick" => "CIC stick ready. Now step 3 in the car.",
                         "cic-result" => "The CIC's report is in the details below.",
+                        "knob-fix" if log.contains("fix added") => "Controller fix added. The head unit is restarting: then try the iDrive controller in CarPlay.",
+                        "knob-unfix" if log.contains("fix removed") => "Controller fix removed. The head unit is restarting.",
+                        "knob-fix" | "knob-unfix" => "Nothing was changed: the reason is in the details below.",
                         "ssh-open" => "SSH set for good. Install CarPlay now; later let the car sleep: SSH then answers on port 22.",
                         _ => "Done.",
                     };
