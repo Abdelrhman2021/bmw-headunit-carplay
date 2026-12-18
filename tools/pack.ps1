@@ -39,13 +39,24 @@ if ($NoSign) {
         Write-Host ("  signed   $($e[0])  " + $sig.SignerCertificate.GetNameInfo('SimpleName', $false))
     }
 }
+# every app's official package, unchanged and sha256-checked by the app itself, in a folder of its own (not part of
+# the GPL program: each keeps its own licence, see notices\PACKAGES.txt), so every Install works with no internet
+$pk = Join-Path $out 'packages'
+New-Item -ItemType Directory $pk | Out-Null
+Copy-Item (Join-Path $root "target\release\$exeName") $pk
+# a Downloads folder of its own: the copies must land here, not be found in this PC's Downloads
+$home0 = $env:USERPROFILE; $env:USERPROFILE = $pk
+try { $p = Start-Process -FilePath (Join-Path $pk $exeName) -ArgumentList 'prefetch' -Wait -PassThru -WindowStyle Hidden } finally { $env:USERPROFILE = $home0 }
+Remove-Item (Join-Path $pk $exeName)
+if ($p.ExitCode -ne 0 -or (Get-ChildItem $pk -File).Count -ne 5) { throw 'the 5 app packages could not be fetched and checked (internet on?)' }
+Copy-Item (Join-Path $root 'notices\PACKAGES.txt') (Join-Path $pk 'README.txt')
 foreach ($f in 'README.md', 'LICENSE', 'NOTICE.md') { Copy-Item (Join-Path $root $f) $out }
-Copy-Item (Join-Path $root 'notices\PERMISSION-valinet-binary-releases.txt') (Join-Path $out 'notices')
+foreach ($f in 'PERMISSION-valinet-binary-releases.txt', 'PERMISSION-hutool-nbt-ssh.txt') { Copy-Item (Join-Path $root "notices\$f") (Join-Path $out 'notices') }
 # the complete corresponding source
 $src = Join-Path $env:TEMP "max-screen-nbt-src-$version"
 if (Test-Path $src) { Remove-Item -Recurse -Force $src }
 New-Item -ItemType Directory $src | Out-Null
-foreach ($f in 'src', 'radxa', 'icon', 'notices', 'tools', '.cargo', 'build.rs', 'Cargo.toml', 'Cargo.lock', 'README.md', 'LICENSE', 'NOTICE.md') {
+foreach ($f in 'src', 'radxa', 'icon', 'notices', 'unlock', 'tools', '.cargo', 'build.rs', 'Cargo.toml', 'Cargo.lock', 'README.md', 'LICENSE', 'NOTICE.md') {
     Copy-Item -Recurse (Join-Path $root $f) $src
 }
 New-Item -ItemType Directory (Join-Path $src 'car-link') | Out-Null

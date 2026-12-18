@@ -1,0 +1,52 @@
+The packages folder: every app NBT CarPlay can install, so Install works in the car without internet
+=====================================================================================================
+
+These files are the projects' own official releases, byte for byte, unchanged. They are NOT part of NBT CarPlay
+and NOT under its GPL licence: each stays its authors' work, under its own licence (inside each archive). NBT CarPlay
+is free; these packages are passed on free of charge, for noncommercial use only, as their licences allow. Do not
+sell them or bundle them with anything sold. NBT CarPlay checks the sha256 of each before anything reaches a car.
+Thank you to every author below.
+
+PolyForm Noncommercial License 1.0.0: https://polyformproject.org/licenses/noncommercial/1.0.0
+
+1. NBT Android Auto / CarPlay (original NBT)
+   project: https://github.com/JayJay3071/nbt-android-auto  (release v2026.12.14)
+   file:    NBT-AndroidAuto-Python-2026.12.14.zip
+   sha256:  8d73e42c5c69e4403a22ba83c05d0fe87f92498b71c0b85ef2bce10c5dd96aea
+   licence: PolyForm Noncommercial 1.0.0 for the binary release; Valentin Radu's GPL-3.0-only programs under his
+            Additional Permission for Binary Releases; nbt_carplay (with FAAD2) GPL-3.0. See its LICENSE.md, NOTICE.md.
+   Required Notice: Copyright (c) 2026 the NBT Android Auto contributors
+   Required Notice: Copyright (c) 2026 Valentin Radu <valentin.radu@valinet.ro>
+   Required Notice: Copyright (c) 2026 JayJay3071 and the NBT Android Auto contributors
+
+2. CarPlay Advanced Settings (NBT EVO)
+   project: https://github.com/st1ng/nbtevo-carplay-advanced  (release v1.5.3)
+   file:    nbtevo-carplay-advanced.zip
+   sha256:  3089b0a1e01ea14cfd2c3a678832042264180eac784efb360662fa062adcfd6c
+   licence: PolyForm Noncommercial 1.0.0. See LICENSE and NOTICE in the zip.
+   Required Notice: Copyright 2026 nbtevo-carplay-advanced contributors
+   Required Notice: Copyright (c) 2026 nanaisu - NBT-AAD
+
+3. NBT-AAD, Android Auto (NBT EVO)
+   project: https://github.com/Sq00ky/Supra-iDrive6-Android-Auto  (release v1.9.133)
+   file:    com.github.sq00ky.android-auto-1.9.133.nbtpkg
+   sha256:  fc05a3f82f47a9d0bfc5ea250b109be3385dc29988781837cd7dc2047f1b56d9
+   licence: PolyForm Noncommercial 1.0.0, free of charge: selling it, or bundling it with anything sold, is not
+            permitted.
+   Required Notice: Copyright (c) 2026 nanaisu - NBT-AAD (https://github.com/Sq00ky/Supra-iDrive6-Android-Auto)
+
+4. EntryNav2 Android Auto
+   project: https://github.com/Jiraiya43/EntryNav2-Android-Auto  (release v1.0.0)
+   file:    entrynav2-android-auto-1.0.0-armhf.tar
+   sha256:  789ff7b1cfdafc2ad8d1a0705bb5d33717774b706aba948ec1bb147a948559fa
+   licence: PolyForm Noncommercial 1.0.0. See LICENSE.md in the archive.
+   Required Notice: Copyright (c) 2026 Jiraiya43 - EntryNav2 (EntryEvo) Android Auto
+
+5. EntryNav2 Apple CarPlay
+   project: https://github.com/oguzkarcan/EntryNav2-CarPlay  (release v0.4.1)
+   file:    entrynav2-carplay-v0.4.1-armhf.tar.gz
+   sha256:  04ec7dcf66d42deadddace49f41f085a8498a202640d27006f5e9e40154ce716
+   licence: GPL-3.0 or later, except platform files derived from EntryNav2-Android-Auto (PolyForm Noncommercial 1.0.0).
+            See LICENSE and THIRD_PARTY_NOTICES.md in the archive.
+   Required Notice: Copyright (c) 2026 Oğuz Karcan - EntryNav2-CarPlay
+   Required Notice: Copyright (c) 2026 Jiraiya43 - EntryNav2 (EntryEvo) Android Auto

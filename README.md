@@ -15,6 +15,11 @@ Free for everyone: no licence, no account.
    **Install** on the one you want; **Remove** takes it off again (second click to confirm). Something wrong? Every
    error says what to do.
 
+> **No internet in the car? Fine.** The release zip carries every app's official package (folder `packages`, each
+> unchanged, under its own licence, see `packages/README.txt`), and the app checks each one: every Install works in the
+> car without internet. Only the app without that folder? Open it once with internet: it gets them by itself. The Apps
+> list says "All app packages are on this laptop" when all are there. (Command line: `NBT-CarPlay.exe prefetch`.)
+
 > **The head unit's SSH must be open.** A stock NBT has it closed. On an original NBT the **Open SSH** tab helps:
 > it copies the built-in HU Tool unlock file to a USB stick, shows the iDrive steps, then makes SSH permanent (details below).
 > Or use FeatureInstaller with a feature code (FC). Without open SSH the app finds no head unit ("No connection") and

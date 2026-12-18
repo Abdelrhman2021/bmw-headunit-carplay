@@ -11,6 +11,7 @@ const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 const GREEN: Color32 = Color32::from_rgb(70, 190, 110);
 const RED: Color32 = Color32::from_rgb(230, 80, 80);
 const BLUE: Color32 = Color32::from_rgb(28, 105, 212);
+const ORANGE: Color32 = Color32::from_rgb(235, 150, 60);
 
 const TITLE: &str = "NBT CarPlay";
 const ESYSMAX: &str = "https://esysmax.com";
@@ -140,6 +141,21 @@ struct Shared {
     adapter: Option<std::net::Ipv4Addr>, // ... through a Wi-Fi ENET adapter or a router: the laptop's address from it
     incomplete_link: bool,
     job_car: Option<(String, u16)>, // the head unit the last job ran on: its kind is shown only while that one is connected
+    packages: Option<usize>, // app packages on this laptop, checked (None: still looking)
+}
+
+/// every app's package onto this laptop while it has internet, so Install works in the car without; again every
+/// minute until all are here (the laptop may go online later)
+fn keep_packages(s: Arc<Mutex<Shared>>, ctx: egui::Context, dir: PathBuf) {
+    std::thread::spawn(move || loop {
+        let n = crate::prefetch(&dir);
+        s.lock().unwrap().packages = Some(n);
+        ctx.request_repaint();
+        if n == crate::ALL_PACKAGES.len() {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_secs(60));
+    });
 }
 
 /// "100.101.102.103" or "host:port" (the car link listens on 2222 unless told otherwise)
@@ -456,6 +472,15 @@ impl App {
             Some(u) => format!("Apps for your {}", u.name()),
             None => "Apps - not sure which head unit you have? Click Check: the app finds out.".to_string(),
         }).strong().size(15.0));
+        let total = crate::ALL_PACKAGES.len();
+        let packages = self.s.lock().unwrap().packages; // None: still looking (a few seconds): no line yet
+        if let Some(n) = packages {
+            if n == total {
+                ui.label(RichText::new("All app packages are on this laptop, checked: Install works in the car without internet.").small().color(GREEN));
+            } else {
+                ui.label(RichText::new(format!("{n} of {total} app packages on this laptop. Open this app once with internet (Wi-Fi) before you go to the car: it gets the rest by itself.")).small().color(ORANGE));
+            }
+        }
         let all = [Unit::Nbt, Unit::Evo, Unit::EntryNav2];
         match unit {
             Some(u) => {
@@ -854,6 +879,7 @@ pub fn run(exe_dir: PathBuf) {
         return; // the window is already open
     }
     let s = Arc::new(Mutex::new(Shared::default()));
+    let dir = exe_dir.clone();
     let app = App { password: Some(saved_password(&exe_dir)).filter(|p| !p.is_empty()).unwrap_or_else(|| crate::DEFAULT_PASSWORD.to_string()), remember: true, host_key: std::env::var("NBT_HOST_KEY").unwrap_or_default(), radxa_key: std::env::var("NBT_RADXA_HOST_KEY").unwrap_or_default(), exe_dir, confirm: None, close_warned: false, s: s.clone(), auto: None, tab: 0, wifi: String::new(), wifi_pw: String::new(), remote_addr: String::new(), remote_code: String::new(),
         shot: crate::test_hook("NBT_GUI_SHOT").map(|p| (PathBuf::from(p), crate::test_hook("NBT_GUI_SHOT_REMOTE").is_some(), std::time::Instant::now())), shot_sent: false,
         en_carplay: crate::test_hook("NBT_GUI_CARPLAY").is_some(), evo_aa: crate::test_hook("NBT_GUI_EVOAA").is_some(), unlock_file: String::new(), app_for: None };
@@ -883,6 +909,9 @@ pub fn run(exe_dir: PathBuf) {
         TITLE,
         options,
         Box::new(move |cc| {
+            if !test || crate::test_hook("NBT_GUI_PREFETCH").is_some() {
+                keep_packages(s.clone(), cc.egui_ctx.clone(), dir);
+            }
             watch_car(s, cc.egui_ctx.clone());
             Ok(Box::new(app))
         }),

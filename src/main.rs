@@ -1076,7 +1076,7 @@ fn parse(args: Vec<String>, exe_dir: PathBuf) -> R<Opts> {
     while let Some(a) = it.next() {
         let mut val = |name: &str| it.next().ok_or(format!("{name} needs a value"));
         match a.as_str() {
-            "install" | "uninstall" | "reboot" | "check" | "logs" | "radxa-sd" | "radxa-setup" | "radxa-check" | "ssh-stick" | "ssh-open" => o.action = a,
+            "install" | "uninstall" | "reboot" | "check" | "logs" | "radxa-sd" | "radxa-setup" | "radxa-check" | "ssh-stick" | "ssh-open" | "prefetch" => o.action = a,
             "--file" => o.file = Some(PathBuf::from(val("--file")?)),
             "--drive" => o.drive = Some(val("--drive")?),
             "--format" => o.format = true,
@@ -1488,8 +1488,8 @@ fn find_car(o: &Opts) -> R<(String, u16)> {
 }
 
 /// The CarPlay package this installer installs: the nbt-android-auto project's official release, byte for byte (the
-/// sha256 its release publishes in SHA256SUMS.txt). Never changed and never bundled with this program: taken from this
-/// PC when it is here already, otherwise downloaded from the project's GitHub release.
+/// sha256 its release publishes in SHA256SUMS.txt). Never changed and never part of this program: shipped unchanged in
+/// the release zip's packages folder, taken from this PC when it is here already, otherwise downloaded.
 const PACKAGE_FILE: &str = "NBT-AndroidAuto-Python-2026.12.14.zip";
 const PACKAGE_URL: &str = "https://github.com/JayJay3071/nbt-android-auto/releases/download/v2026.12.14/NBT-AndroidAuto-Python-2026.12.14.zip";
 const PACKAGE_SHA256: &str = "8d73e42c5c69e4403a22ba83c05d0fe87f92498b71c0b85ef2bce10c5dd96aea";
@@ -1506,8 +1506,8 @@ pub(crate) fn sha256_hex(data: &[u8]) -> String {
     Sha256::digest(data).iter().map(|b| format!("{b:02x}")).collect()
 }
 
-/// An official release this installer can put on a head unit: never bundled, taken from this PC when it is here
-/// already (its sha256 is the release's), otherwise downloaded from the project's GitHub release.
+/// An official release this installer can put on a head unit: never changed, taken from this PC when it is here
+/// already (its sha256 is the release's: the release zip's packages folder has them all), otherwise downloaded.
 pub(crate) struct Package {
     pub prefix: &'static str, // file names it may have on this PC (lower case)
     pub ext: &'static str,
@@ -1524,13 +1524,14 @@ const NBT_PACKAGE: Package = Package {
     sha_hook: "NBT_TEST_PACKAGE_SHA256", url_hook: "NBT_PACKAGE_URL", what: "CarPlay package",
 };
 
-/// The release file on this PC (next to the exe or in Downloads), checked; and whether another file of that name was seen.
+/// The release file on this PC (next to the exe, in its packages folder or in Downloads), checked; and whether another
+/// file of that name was seen.
 pub(crate) fn local_package(exe_dir: &PathBuf, p: &Package) -> (Option<PathBuf>, bool) {
     let want = test_hook(p.sha_hook).unwrap_or_else(|| p.sha256.to_string());
     let downloads = test_hook("NBT_DOWNLOADS").map(PathBuf::from)
         .or_else(|| std::env::var("USERPROFILE").ok().map(|u| PathBuf::from(u).join("Downloads")));
     let mut found: Vec<(std::time::SystemTime, PathBuf)> = Vec::new();
-    for dir in std::iter::once(exe_dir.clone()).chain(downloads) {
+    for dir in [exe_dir.clone(), exe_dir.join("packages")].into_iter().chain(downloads) {
         for e in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
             let name = e.file_name().to_string_lossy().to_lowercase();
             if name.starts_with(p.prefix) && name.ends_with(p.ext) {
@@ -1574,9 +1575,19 @@ pub(crate) fn official_package(exe_dir: &PathBuf, p: &Package) -> R<PathBuf> {
     if sha256_hex(&data) != want {
         return Err(format!("Payload damaged: the downloaded {file} is not the official release (sha256 differs). Nothing was sent to the car; try again later."));
     }
-    std::fs::write(&dest, &data).map_err(|e| format!("cannot save {}: {e}", dest.display()))?;
+    // written whole under another name, then renamed: an Install running meanwhile never reads half a file
+    let tmp = exe_dir.join(format!("{file}.new"));
+    std::fs::write(&tmp, &data).and_then(|_| std::fs::rename(&tmp, &dest)).map_err(|e| format!("cannot save {}: {e}", dest.display()))?;
     println!("Downloaded and checked: sha256 {want}");
     Ok(dest)
+}
+
+/// every app's official package: taken ahead of time while the laptop has internet, so Install works in the car without
+pub(crate) const ALL_PACKAGES: [&Package; 5] = [&NBT_PACKAGE, &nbtevo::PACKAGE, &evoaa::PACKAGE, &entrynav2::PACKAGE, &encarplay::PACKAGE];
+
+/// how many of them are on this PC, checked; the missing ones are downloaded first (checked too)
+pub(crate) fn prefetch(exe_dir: &PathBuf) -> usize {
+    ALL_PACKAGES.iter().filter(|p| official_package(exe_dir, p).map_err(|e| println!("{e}")).is_ok()).count()
 }
 
 /// No payload folder yet: unpack the official release zip (found on this PC or downloaded, checked either way).
@@ -1633,6 +1644,11 @@ fn password_candidates(o: &Opts) -> Vec<String> {
 fn run(o: &Opts) -> R<()> {
     if o.action.starts_with("radxa") {
         return radxa::run(o);
+    }
+    if o.action == "prefetch" {
+        let n = prefetch(&o.exe_dir);
+        println!("{n} of {} app packages are on this PC, checked.", ALL_PACKAGES.len());
+        return if n == ALL_PACKAGES.len() { Ok(()) } else { Err("Not every app package could be downloaded (internet on?). Nothing was sent to a car.".into()) };
     }
     if o.action == "ssh-stick" {
         return sshopen::stick(o); // the laptop's USB stick only: no head unit needed
@@ -1705,7 +1721,37 @@ fn run(o: &Opts) -> R<()> {
         Err(e) => return Err(e),
     };
     if o.action == "ssh-open" {
-        return sshopen::make_permanent(&first, &host, port);
+        return match sshopen::make_permanent(&first, &host, port) {
+            // straight after Software update the stick's SSH runs in the update's bare setting; after a restart (stick
+            // still in) it starts the normal way, where sysetshell runs (other NBT owners: port 31 after a restart)
+            Err(e) if e.starts_with(sshopen::NOT_STARTED) && (port == 31 || test_hook("NBT_TEST_STICK_SSH").is_some()) => {
+                let pause = Duration::from_secs(if test_hook("NBT_TEST_STICK_SSH").is_some() { 1 } else { 20 });
+                println!("\n{e}\nRestarting the head unit by itself (leave the stick in): after a restart the stick's SSH starts the normal way ...");
+                let rebooted = matches!(ssh_reboot(&first), Ok(true)) || gateway_reboot(&host, o.gateway.as_deref()).is_ok();
+                drop(first);
+                if !rebooted {
+                    return Err(e);
+                }
+                std::thread::sleep(pause); // going down
+                println!("Waiting for the head unit to start again (up to 5 minutes; keep the ignition on, stick in) ...");
+                let until = Instant::now() + Duration::from_secs(300);
+                let open22 = || port != 22 && ssh_answers(&host, 22);
+                while !ssh_answers(&host, port) && !open22() && Instant::now() < until {
+                    std::thread::sleep(Duration::from_secs(5));
+                }
+                if open22() {
+                    println!("SSH answers on port 22: it is permanent already. Nothing more to do: click Install.");
+                    return Ok(());
+                }
+                if !ssh_answers(&host, port) {
+                    return Err("The head unit restarted, but the stick's SSH (port 31) did not come back. Nothing was written. Leave the stick in, lock the car and let it sleep 15 minutes, then click Make SSH permanent again.".into());
+                }
+                std::thread::sleep(pause); // iDrive still starting
+                println!("The head unit is back: Make SSH permanent again ...");
+                sshopen::make_permanent(&connect()?, &host, port)
+            }
+            r => r,
+        };
     }
     if port == 31 {
         // USB mode: the unlock stick's SSH; every job works, only with the stick in
@@ -1850,6 +1896,10 @@ fn explain(e: &str) -> Option<&'static str> {
          the Open SSH tab copies your HU Tool unlock file to a USB stick and shows the iDrive steps (or use FeatureInstaller), \
          then try again. Already unlocked? ENET cable in, ignition on, wait until iDrive has fully started, then click Check. \
          Restart works without SSH. Click Save logs: it saves a report of what answered on the cable."
+    } else if e.starts_with(sshopen::NOT_STARTED) || has("did not come back") {
+        "Nothing was written to the car. You do not need this step for CarPlay: with the stick in, click Install now (it \
+         works on port 31). To help make SSH permanent on this head unit: click Save logs and send the file and a picture \
+         of Details to support at esysmax.com."
     } else if has("did not work (the head unit said") || has("NOT stored") || has("Maybe not stored") {
         "The head unit refused a step of the SSH setting; the answers are in Details. Nothing harmful was stored. Keep the \
          stick in, click Reboot head unit, wait until iDrive has started, then click Make SSH permanent again. Install also \
@@ -1898,7 +1948,7 @@ fn main() {
     }
     let code = match parse(args, exe_dir) {
         Err(e) => {
-            eprintln!("{e}\nusage: NBT-CarPlay [install|check|logs|reboot|uninstall|ssh-stick|ssh-open|radxa-sd|radxa-setup|radxa-check] [--host IP] [--port N] [--user U] [--host-key SHA256:...] [--password PW] [--slot a|b] [--force] [--payload DIR] [--gateway IP] [--carplay] [--android-auto] [--wifi SSID] [--file UNLOCK.bin] [--drive E:] [--format] [--for nbt|evo|entrynav2] [--code CARLINK-CODE] [--yes]");
+            eprintln!("{e}\nusage: NBT-CarPlay [install|check|logs|reboot|uninstall|ssh-stick|ssh-open|prefetch|radxa-sd|radxa-setup|radxa-check] [--host IP] [--port N] [--user U] [--host-key SHA256:...] [--password PW] [--slot a|b] [--force] [--payload DIR] [--gateway IP] [--carplay] [--android-auto] [--wifi SSID] [--file UNLOCK.bin] [--drive E:] [--format] [--for nbt|evo|entrynav2] [--code CARLINK-CODE] [--yes]");
             2
         }
         Ok(o) => {

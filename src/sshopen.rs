@@ -21,6 +21,9 @@ const KNOWN_NBT_SSH: &str = "7cb83e5524aa8921fa698e1cd21b4bac23c3110324196171866
 /// that file, built in: HU Tool's author allowed sharing it with this app (notices/PERMISSION-hutool-nbt-ssh.txt)
 const BUILT_IN: &[u8] = include_bytes!("../unlock/NBT_SSH.BIN");
 
+/// the start of the error when no way started sysetshell (main.rs then restarts the head unit and tries once more)
+pub(crate) const NOT_STARTED: &str = "sysetshell could not be started on this head unit";
+
 /// words in an answer that mean the line did not work
 const BAD: [&str; 10] = ["not found", "error", "denied", "invalid", "unknown", "fail", "incorrect", "no such", "not allowed", "refused"];
 
@@ -302,21 +305,27 @@ fn steps(c: &mut Console) -> R<bool> {
     // F10 NBT (12-17) said "cannot execute - No such file or directory" for sysetshell and "No such file" through
     // on -f hu-intel. So: as it is, then with the login settings (/etc/profile), then on the Intel board.
     let mut started = false;
-    for (how, line) in [("", "sysetshell"), ("with the head unit's login settings", ". /etc/profile 2>/dev/null; sysetshell"), ("on the Intel board", "on -f hu-intel sysetshell")] {
+    // the head unit's own programs need its library folder (the reboot line uses the same LD_LIBRARY_PATH)
+    for (how, line) in [("", "sysetshell"),
+        ("with the head unit's library folders", "LD_LIBRARY_PATH=/opt/sys/lib:/lib:/usr/lib:/proc/boot:$LD_LIBRARY_PATH sysetshell"),
+        // QNX says "cannot execute - No such file" also for a script whose first line names a program not here
+        ("as a script", "LD_LIBRARY_PATH=/opt/sys/lib:/lib:/usr/lib:/proc/boot:$LD_LIBRARY_PATH sh \"$(command -v sysetshell)\""),
+        ("with the head unit's login settings", ". /etc/profile 2>/dev/null; sysetshell"),
+        ("on the Intel board", "on -f hu-intel sysetshell")] {
         if !how.is_empty() {
             println!("    (trying {how})");
         }
         match c.send(line) {
             Ok(_) => { started = true; break; }
-            Err(e) if e.contains("not found") || e.contains("no such") => continue,
-            Err(e) => return Err(nothing(e)),
+            // starting it writes nothing: whatever the answer, the next way is tried
+            Err(e) => println!("    ({e})"),
         }
     }
     if !started {
         // read-only: where sysetshell is and what this shell sees, so the Details show the way to reach it
         println!("    (where is sysetshell? read-only)");
         let _ = c.send("uname -n; echo PATH=$PATH; echo LD_LIBRARY_PATH=$LD_LIBRARY_PATH; for d in /bin /usr/bin /sbin /usr/sbin /proc/boot /opt/sys/bin /opt/sys/sbin /usr/local/bin; do ls -lL $d/syset* 2>/dev/null; done; ls /net");
-        return Err(nothing("sysetshell could not be started on this head unit (the answers are in Details)".into()));
+        return Err(nothing(format!("{NOT_STARTED} (the answers are in Details)")));
     }
     c.send("connect").map_err(nothing)?;
     c.send("login Diagnose").map_err(nothing)?;

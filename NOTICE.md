@@ -88,8 +88,7 @@ that zip.
 ## The NBT EVO Android Auto package (not part of this program)
 
 When Android Auto is picked for an NBT EVO head unit, the installer puts NBT-AAD by nanaisu on it
-(<https://github.com/Sq00ky/Supra-iDrive6-Android-Auto>). It is not part of this program and never bundled with it:
-the installer downloads the project's official release package when it is not on the PC yet and refuses any other file.
+(<https://github.com/Sq00ky/Supra-iDrive6-Android-Auto>). It is not part of this program: the installer downloads the project's official release package when it is not on the PC yet and refuses any other file.
 
 - release: <https://github.com/Sq00ky/Supra-iDrive6-Android-Auto/releases/tag/v1.9.133>
 - file: `com.github.sq00ky.android-auto-1.9.133.nbtpkg`
@@ -100,6 +99,14 @@ Its files are sent unchanged. NBT-AAD is free of charge and licensed under the P
 anything sold, is not permitted.
 
 > Required Notice: Copyright (c) 2026 nanaisu - NBT-AAD (https://github.com/Sq00ky/Supra-iDrive6-Android-Auto)
+
+## The packages folder of the release zip
+
+The release zip also carries all five packages above in a folder of their own (`packages`), each the official
+release byte for byte, unchanged, with its sha256 checked by the app, so every Install works in the car without
+internet. They are not part of this program and not under its GPL licence: they are passed on free of charge, for
+noncommercial use, as their licences allow, with every Required Notice; `packages/README.txt` lists each one with
+its project, licence and notices. Do not sell them or bundle them with anything sold.
 
 ## Upstream notices (reproduced in full and unmodified; also shown on the installer's About tab)
 
