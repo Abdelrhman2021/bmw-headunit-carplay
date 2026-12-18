@@ -500,7 +500,9 @@ impl App {
                     }
                 }
                 step(ui, "3", "In the car: ignition on, ENET cable in, stick into the NBT's USB port (armrest), iDrive > Settings > \
-                    Software update > Update software. It ends with an error: normal. Leave the stick in.");
+                    Software update > Update software. iDrive then says \"Operation currently not available\" (or another error): normal, the stick \
+                    already did its job. Leave the stick in and wait 2 minutes. No green light after 3 minutes: do step 3 again; still nothing: \
+                    restart the head unit (hold the volume knob about 30 seconds), stick still in, and do step 3 again.");
                 step(ui, "4", "The light on the Head unit tab turns green (port 31). Then make it permanent, so the stick is not needed again:");
                 let on31 = car.as_ref().is_some_and(|(_, p)| *p == 31);
                 let b = egui::Button::new(RichText::new("Make SSH permanent").size(17.0).strong().color(Color32::WHITE)).fill(BLUE).min_size(egui::vec2(ui.available_width(), 42.0));

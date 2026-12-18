@@ -41,7 +41,10 @@ debug serial port; here they run over the SSH the HU Tool stick opens, so no ser
    copies the file onto it as `UPD12345.bin` and reads it back. Leave only that one stick in. It only ever touches a
    removable USB drive, never a disk in the laptop. A stick already empty and FAT32 is not reformatted.
 3. In the car: ignition on, ENET cable in, stick into the NBT's USB port, iDrive > Settings > Software update >
-   Update software. It ends with an error: normal. Leave the stick in: SSH answers on port 31 and the app finds it.
+   Update software. iDrive then says "Operation currently not available" (or another error): normal, the stick already
+   did its job. Leave the stick in: SSH answers on port 31 within about 2 minutes and the app finds it. No green light
+   after 3 minutes: do this step again; still nothing: restart the head unit (hold the volume knob about 30 seconds),
+   stick still in, and do this step again.
 4. **Make SSH permanent**: the app types the guide's lines in `sysetshell` (`connect`, `login Diagnose`,
    `setk SYS_DEBUG=0x01`, `store`), reads the value back and stores only if every answer was clean. Then Install.
    Afterwards: stick out, lock the car and let it sleep; from then on SSH answers on port 22 without the stick.
@@ -52,7 +55,7 @@ debug serial port; here they run over the SSH the HU Tool stick opens, so no ser
 |---|---|---|
 | Unlock file | HU Tool (built in, with its author's permission) | A small update file for the NBT. |
 | USB stick | This app | Formats the stick FAT32 (after a second click; removable USB only), copies the file as `UPD12345.bin`, reads it back. |
-| Software update | The head unit | iDrive reads the stick, the file starts SSH on port 31 (and turns the head unit's firewall off). iDrive shows an error: normal, nothing was flashed. |
+| Software update | The head unit | iDrive reads the stick, the file starts SSH on port 31 (and turns the head unit's firewall off). iDrive shows "Operation currently not available" or another error: normal, nothing was flashed. |
 | Connect | This app | Finds the head unit on port 31 and logs in with the head unit's default password by itself. Check and Install already work now, while the stick is in ("USB mode"). |
 | Make permanent | This app | Sets `SYS_DEBUG` to 1 so SSH stays on port 22 after the car sleeps, without the stick. A refused step stops before anything is saved ("Nothing was written"): you stay in USB mode and can still install. |
 
