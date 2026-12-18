@@ -384,7 +384,7 @@ impl Nbt {
                 }
             }
             if !ok {
-return Err("Login failed: the head unit did not accept this root password. The app also tried the public NBT default (ts&SK412): this unit uses its own password - the one that came with its SSH unlock (NBT: HU Tool / FeatureInstaller; EntryNav2: the unlock service). Saved a wrong one? Delete password.txt next to the exe.".to_string());
+return Err("Login failed: the head unit did not accept this root password. The app also tried the public NBT default (ts&SK412): this unit uses its own password - the one that came with its SSH unlock (NBT: HU Tool / FeatureInstaller; EntryNav2: the unlock service). Saved a wrong one? Delete password.txt next to the exe. No password? Do the Open SSH tab's steps 1-3 and leave the stick in: the app then uses the stick's SSH.".to_string());
             }
             Ok(h)
         })?;
@@ -1685,15 +1685,17 @@ fn run(o: &Opts) -> R<()> {
         }
     }
     let (host, port) = car?;
+    // the port in use: 22 can turn into the stick's 31 below, when 22 refuses every password
+    let port_c = std::cell::Cell::new(port);
     let candidates = password_candidates(o);
     let good: std::cell::RefCell<Option<String>> = std::cell::RefCell::new(None);
     let connect = || -> R<Nbt> {
         if let Some(p) = good.borrow().clone() {
-            return Nbt::connect(&host, port, &o.user, &p, &o.host_key);
+            return Nbt::connect(&host, port_c.get(), &o.user, &p, &o.host_key);
         }
         let mut last = None;
         for p in &candidates {
-            match Nbt::connect(&host, port, &o.user, p, &o.host_key) {
+            match Nbt::connect(&host, port_c.get(), &o.user, p, &o.host_key) {
                 Ok(n) => {
                     // the window's "Remember": its typed password is kept only once it has logged in
                     if Some(p) == o.password.as_ref() && good.borrow().is_none() && std::env::var("NBT_REMEMBER").is_ok() {
@@ -1716,7 +1718,7 @@ fn run(o: &Opts) -> R<()> {
             return Err(last.unwrap_or_else(|| "Login failed: no password. Put it in password.txt next to the exe.".into()));
         }
         let p = rpassword::prompt_password("NBT root password (the one from the SSH unlock): ").unwrap_or_default();
-        let n = Nbt::connect(&host, port, &o.user, &p, &o.host_key)?;
+        let n = Nbt::connect(&host, port_c.get(), &o.user, &p, &o.host_key)?;
         *good.borrow_mut() = Some(p.clone());
         if !o.yes && ask("Remember this password on this laptop (password.txt next to the exe)? [Y/n] ").to_lowercase() != "n" {
             match std::fs::write(o.exe_dir.join("password.txt"), format!("{p}\n")) {
@@ -1727,12 +1729,21 @@ fn run(o: &Opts) -> R<()> {
         Ok(n)
     };
     // which head unit (reads only): an EntryNav2 and an NBT EVO get their own package, everything else goes the NBT way
+    // a head unit unlocked before by another tool, with its own root password on port 22: with the HU Tool stick in,
+    // its SSH on port 31 takes the public password, so every job still works there
+    let stick = test_hook("NBT_TEST_PORT31").and_then(|p| p.parse().ok()).unwrap_or(31u16);
     let first = match connect() {
         Ok(n) => n,
+        Err(e) if e.starts_with("Login failed") && port != stick && (!o.port_given || stick != 31) && link_code().is_none() && ssh_answers(&host, stick) => {
+            println!("Port {port} did not take these passwords, but the USB stick's SSH answers on port 31: using that.");
+            port_c.set(stick);
+            connect()?
+        }
         // Save logs with no head unit to read: a report of the cable instead, so support sees why
         Err(e) if o.action == "logs" && link_code().is_none() && !e.starts_with(KEY_MISMATCH) => return connection_report(o, &e),
         Err(e) => return Err(e),
     };
+    let port = port_c.get();
     if o.action == "ssh-open" {
         return match sshopen::make_permanent(&first, &host, port) {
             // straight after Software update the stick's SSH runs in the update's bare setting; after a restart (stick
@@ -1766,7 +1777,7 @@ fn run(o: &Opts) -> R<()> {
             r => r,
         };
     }
-    if port == 31 {
+    if port == stick {
         // USB mode: the unlock stick's SSH; every job works, only with the stick in
         println!("SSH: USB stick mode (port 31). Keep the stick in the NBT for every job, or click Make SSH permanent (Open SSH tab).");
     }

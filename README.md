@@ -41,10 +41,10 @@ debug serial port; here they run over the SSH the HU Tool stick opens, so no ser
    copies the file onto it as `UPD12345.bin` and reads it back. Leave only that one stick in. It only ever touches a
    removable USB drive, never a disk in the laptop. A stick already empty and FAT32 is not reformatted.
 3. In the car: ignition on, ENET cable in, stick into the NBT's USB port, iDrive > Settings > Software update >
-   Update software. iDrive then says "Operation currently not available" (or another error): normal, the stick already
-   did its job. Leave the stick in: SSH answers on port 31 within about 2 minutes and the app finds it. No green light
-   after 3 minutes: do this step again; still nothing: restart the head unit (hold the volume knob about 30 seconds),
-   stick still in, and do this step again.
+   Update software. iDrive then says "Operation currently not available" (or another error): normal. Leave the stick
+   in 30 seconds, then restart the head unit: hold the volume knob until iDrive goes off and starts again (about
+   30 seconds), stick still in. About 2 minutes later SSH answers on port 31 and the app finds it. No green light after
+   5 minutes: do this step again.
 4. **Make SSH permanent**: the app types the guide's lines in `sysetshell` (`connect`, `login Diagnose`,
    `setk SYS_DEBUG=0x01`, `store`), reads the value back and stores only if every answer was clean. Then Install.
    Afterwards: stick out, lock the car and let it sleep; from then on SSH answers on port 22 without the stick.
@@ -233,7 +233,7 @@ Android Auto), with directions in the cluster and the HUD.
 
 ## CIC head units (iDrive 3): Android Auto
 
-Coming in the next release (1.0.17). The **CIC** tab makes the USB stick for [AAPlugin](https://github.com/josemalm32/bmw-cic-androidauto)
+The **CIC** tab makes the USB stick for [AAPlugin](https://github.com/josemalm32/bmw-cic-androidauto)
 by josemalm32: wired Android Auto on the screen of a BMW with **CIC HIGH** (2009-2013, CIC software **C1A or C16A**),
 with the car's speakers and the iDrive controller. No cable and no SSH: the CIC installs it by itself from the stick.
 Android Auto only: there is no CarPlay for CIC yet.
