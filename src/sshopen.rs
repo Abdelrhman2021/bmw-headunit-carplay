@@ -298,9 +298,10 @@ pub(crate) fn make_permanent(nbt: &Nbt, host: &str, port: u16) -> R<()> {
 /// true: stored, false: was already 1
 fn steps(c: &mut Console) -> R<bool> {
     let nothing = |e: String| format!("{e}. Nothing was written.");
-    // the guide runs sysetshell where the stick's SSH lands; the serial guide reaches it on the Intel board
+    // the guide runs sysetshell on the Intel board ("on -f hu-intel" from the Jacinto side). Where the stick's SSH
+    // lands on Jacinto, the shell says "not found" or (a real NBT, 12-17) "cannot execute - No such file or directory"
     if let Err(e) = c.send("sysetshell") {
-        if !e.contains("not found") {
+        if !e.contains("not found") && !e.contains("no such") {
             return Err(nothing(e));
         }
         println!("    (not on this board: trying the Intel board)");
