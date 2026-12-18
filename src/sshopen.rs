@@ -298,14 +298,25 @@ pub(crate) fn make_permanent(nbt: &Nbt, host: &str, port: u16) -> R<()> {
 /// true: stored, false: was already 1
 fn steps(c: &mut Console) -> R<bool> {
     let nothing = |e: String| format!("{e}. Nothing was written.");
-    // the guide runs sysetshell on the Intel board ("on -f hu-intel" from the Jacinto side). Where the stick's SSH
-    // lands on Jacinto, the shell says "not found" or (a real NBT, 12-17) "cannot execute - No such file or directory"
-    if let Err(e) = c.send("sysetshell") {
-        if !e.contains("not found") && !e.contains("no such") {
-            return Err(nothing(e));
+    // the guide runs sysetshell from a full login on the Intel board. The stick's SSH has a bare environment: a real
+    // F10 NBT (12-17) said "cannot execute - No such file or directory" for sysetshell and "No such file" through
+    // on -f hu-intel. So: as it is, then with the login settings (/etc/profile), then on the Intel board.
+    let mut started = false;
+    for (how, line) in [("", "sysetshell"), ("with the head unit's login settings", ". /etc/profile 2>/dev/null; sysetshell"), ("on the Intel board", "on -f hu-intel sysetshell")] {
+        if !how.is_empty() {
+            println!("    (trying {how})");
         }
-        println!("    (not on this board: trying the Intel board)");
-        c.send("on -f hu-intel sysetshell").map_err(nothing)?;
+        match c.send(line) {
+            Ok(_) => { started = true; break; }
+            Err(e) if e.contains("not found") || e.contains("no such") => continue,
+            Err(e) => return Err(nothing(e)),
+        }
+    }
+    if !started {
+        // read-only: where sysetshell is and what this shell sees, so the Details show the way to reach it
+        println!("    (where is sysetshell? read-only)");
+        let _ = c.send("uname -n; echo PATH=$PATH; echo LD_LIBRARY_PATH=$LD_LIBRARY_PATH; for d in /bin /usr/bin /sbin /usr/sbin /proc/boot /opt/sys/bin /opt/sys/sbin /usr/local/bin; do ls -lL $d/syset* 2>/dev/null; done; ls /net");
+        return Err(nothing("sysetshell could not be started on this head unit (the answers are in Details)".into()));
     }
     c.send("connect").map_err(nothing)?;
     c.send("login Diagnose").map_err(nothing)?;
