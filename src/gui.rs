@@ -689,7 +689,11 @@ impl eframe::App for App {
         });
         egui::CentralPanel::default().show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 8.0;
-            ui.heading(RichText::new("NBT CarPlay").size(26.0).strong());
+            // the version big: a phone photo of this window shows at once which one the user has
+            ui.horizontal(|ui| {
+                ui.heading(RichText::new("NBT CarPlay").size(26.0).strong());
+                ui.label(RichText::new(concat!("v", env!("CARGO_PKG_VERSION"))).size(26.0).strong().color(BLUE));
+            });
 
             ui.horizontal(|ui| {
                 ui.selectable_value(&mut self.tab, 0, RichText::new("Head unit").size(15.0));
@@ -944,7 +948,7 @@ pub fn run(exe_dir: PathBuf) {
         app.tab = 1;
     }
     let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default().with_inner_size([620.0, 780.0]).with_min_inner_size([480.0, 520.0]).with_title(TITLE).with_icon(icon()).with_active(!test),
+        viewport: egui::ViewportBuilder::default().with_inner_size([620.0, 780.0]).with_min_inner_size([480.0, 520.0]).with_title(concat!("NBT CarPlay ", env!("CARGO_PKG_VERSION"))).with_icon(icon()).with_active(!test),
         ..Default::default()
     };
     let shot = app.shot.as_ref().map(|s| s.0.with_extension("err"));
