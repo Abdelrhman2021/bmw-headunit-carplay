@@ -53,6 +53,7 @@ fn about(ui: &mut egui::Ui) {
             ("Jiraiya43", "EntryNav2-Android-Auto: Android Auto on EntryNav2", ENTRYNAV2),
             ("st1ng", "CarPlay Advanced Settings: full-screen CarPlay, knob and HUD directions on NBT EVO", NBTEVO),
             ("nanaisu", "NBT-AAD: Android Auto on NBT EVO", NBTAAD),
+            ("Oğuz Karcan", "EntryNav2-CarPlay: Apple CarPlay on EntryNav2", ENCARPLAY),
         ] {
             ui.horizontal_wrapped(|ui| {
                 ui.label(RichText::new(who).strong());
@@ -60,6 +61,10 @@ fn about(ui: &mut egui::Ui) {
                 link(ui, what, url);
             });
         }
+        ui.horizontal_wrapped(|ui| {
+            ui.label(RichText::new("HU Tool's author").strong());
+            ui.label("- the NBT-SSH unlock file built into Open SSH, shared with permission");
+        });
         ui.label("If it helps you, give their projects a star on GitHub.");
         ui.add_space(8.0);
         ui.horizontal(|ui| {
@@ -79,9 +84,10 @@ fn about(ui: &mut egui::Ui) {
         link(ui, UPSTREAM, UPSTREAM);
         ui.add_space(6.0);
         ui.label("This installer is free software under the GNU General Public License version 3 (GPL-3.0-only); its source \
-            comes with it. It does not include the CarPlay package: it downloads the project's official release and checks \
-            its sha256, and installs it exactly as released, under the package's own licences (PolyForm Noncommercial \
-            License 1.0.0, with GPL-3.0-only parts). Free for everyone; no licence or account needed.");
+            comes with it. The packages it installs are not part of it: the download carries each project's official release \
+            unchanged in its packages folder (or the app downloads it), checks its sha256, and installs it exactly as \
+            released, under the package's own licences (PolyForm Noncommercial License 1.0.0, with GPL-3.0-only parts; \
+            see packages/README.txt). Free for everyone; no licence or account needed.");
         ui.add_space(8.0);
         ui.label(RichText::new("Notices").strong());
         ui.add(egui::Label::new(RichText::new(REQUIRED_NOTICES).monospace().size(12.0)).wrap());
@@ -91,7 +97,7 @@ fn about(ui: &mut egui::Ui) {
         ui.add_space(8.0);
         ui.label(RichText::new("EntryNav2 head units: Android Auto").strong());
         ui.label(format!("On an EntryNav2 head unit this installer puts EntryNav2-Android-Auto {} by Jiraiya43 on it: the project's \
-            official release archive, downloaded and checked against its sha256, installed exactly as released with the \
+            official release archive (from the packages folder, or downloaded), checked against its sha256, installed exactly as released with the \
             project's own steps. It is under its own licence, the PolyForm Noncommercial License 1.0.0: \
             Copyright (c) 2026 Jiraiya43, free for any noncommercial use; commercial use is not allowed.", crate::entrynav2::VERSION));
         link(ui, ENTRYNAV2, ENTRYNAV2);
@@ -107,7 +113,7 @@ fn about(ui: &mut egui::Ui) {
         ui.add_space(8.0);
         ui.label(RichText::new("EntryNav2 head units: Apple CarPlay").strong());
         ui.label(format!("When Apple CarPlay is picked for an EntryNav2, this installer puts EntryNav2-CarPlay {} by Oğuz Karcan \
-            on it: the project's official release archive, downloaded and checked against its sha256, installed exactly as \
+            on it: the project's official release archive (from the packages folder, or downloaded), checked against its sha256, installed exactly as \
             released by the project's own installer (it backs up every file it changes; Uninstall puts them back). It is \
             under the GNU General Public License v3.0 or later, except platform files derived from EntryNav2-Android-Auto, \
             which stay under the PolyForm Noncommercial License 1.0.0: not for commercial use as a whole.\n\
