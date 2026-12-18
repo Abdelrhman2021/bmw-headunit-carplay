@@ -20,10 +20,11 @@ Free for everyone: no licence, no account.
 > car without internet. Only the app without that folder? Open it once with internet: it gets them by itself. The Apps
 > list says "All app packages are on this laptop" when all are there. (Command line: `NBT-CarPlay.exe prefetch`.)
 
-> **The head unit's SSH must be open.** A stock NBT has it closed. On an original NBT the **Open SSH** tab helps:
-> it copies the built-in HU Tool unlock file to a USB stick, shows the iDrive steps, then makes SSH permanent (details below).
-> Or use FeatureInstaller with a feature code (FC). Without open SSH the app finds no head unit ("No connection") and
-> can only restart it. Not sure? Click **Save logs**: it saves a report that says what is missing.
+> **SSH closed? Just click Install.** A stock NBT has SSH closed. On an original NBT, **Install** then opens the
+> **Open SSH** tab with the steps: the app puts the built-in HU Tool unlock file on a USB stick, you start Software update
+> in iDrive with the stick in, and as soon as the head unit answers the app makes SSH permanent and installs by itself.
+> (NBT EVO / EntryNav2: their own SSH unlock, or FeatureInstaller with a feature code.) Not sure what is missing? Click
+> **Save logs**: it saves a report that says so.
 
 ### Open SSH (original NBT)
 

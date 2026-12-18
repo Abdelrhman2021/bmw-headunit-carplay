@@ -193,6 +193,19 @@ struct App {
     evo_aa: bool, // NBT EVO: Android Auto instead of CarPlay Advanced Settings
     unlock_file: String, // Open SSH: the user's own unlock file (empty = the built-in one)
     app_for: Option<Unit>, // the Apps list: the next install / uninstall is for this kind of head unit only
+    unlock_then: Option<&'static AppEntry>, // Install on an NBT with SSH closed: open it with the stick, then this app
+}
+
+/// Install on a closed NBT, one flow: the stick's SSH (port 31) seen -> Make SSH permanent -> Install (also when the
+/// permanent step could not be stored: Install works on port 31). SSH already on port 22 -> Install at once.
+fn unlock_step(port: Option<u16>, running: bool, last: &str, done: bool) -> Option<&'static str> {
+    match (running, port, last, done) {
+        (true, ..) => None,
+        (false, _, "ssh-open", true) => Some("install"),
+        (false, Some(22), ..) => Some("install"),
+        (false, Some(31), l, _) if l != "ssh-open" => Some("ssh-open"),
+        _ => None,
+    }
 }
 
 /// the password the command line tool would use first: password.txt, else the first line of known-passwords.txt
@@ -421,6 +434,16 @@ impl App {
     }
 
     fn ssh_ui(&mut self, ui: &mut egui::Ui, running: bool, car: &Option<(String, u16)>, ctx: &egui::Context) {
+        if let Some(a) = self.unlock_then {
+            egui::Frame::group(ui.style()).fill(BLUE.gamma_multiply(0.25)).inner_margin(10.0).show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.add(egui::Label::new(RichText::new(format!("Installing {}: SSH on this NBT is closed, so first open it once (steps 2 and 3). \
+                    As soon as the head unit answers, the app makes SSH permanent and installs by itself. Keep the stick in.", a.name)).strong()).wrap());
+                if ui.small_button("Cancel").clicked() {
+                    self.unlock_then = None;
+                }
+            });
+        }
         ui.add(egui::Label::new("Open SSH on an original NBT (iDrive 4), the public way. The unlock file is built in: HU Tool's NBT-SSH, \
             shared with its author's permission. Free, at your own risk, car parked.").wrap());
         let step = |ui: &mut egui::Ui, n: &str, text: &str| {
@@ -532,8 +555,16 @@ impl App {
                         }
                         let inst = egui::Button::new(RichText::new("Install").strong().color(Color32::WHITE)).fill(BLUE).min_size(egui::vec2(96.0, 28.0));
                         if ui.add(inst).clicked() {
-                            self.pick(a);
-                            self.start("install", ctx);
+                            let no_ssh = self.s.lock().unwrap().car.is_none() && remote_target(&self.remote_addr, &self.remote_code).is_none();
+                            if a.unit == Unit::Nbt && no_ssh {
+                                // SSH closed (a stock NBT): the stick steps first, then the app goes on by itself
+                                self.unlock_then = Some(a);
+                                self.s.lock().unwrap().action = ""; // only the Make SSH permanent of this flow leads on
+                                self.tab = 3;
+                            } else {
+                                self.pick(a);
+                                self.start("install", ctx);
+                            }
                         }
                     });
                 });
@@ -631,6 +662,19 @@ impl eframe::App for App {
                 });
             }
         }
+        if let Some(a) = self.unlock_then {
+            let (last, done) = { let g = self.s.lock().unwrap(); (g.action, g.code.is_some()) };
+            match unlock_step(car.as_ref().map(|c| c.1), running, last, done) {
+                Some("install") => {
+                    self.unlock_then = None;
+                    self.tab = 0;
+                    self.pick(a);
+                    self.start("install", &ctx);
+                }
+                Some(s) => self.start(s, &ctx),
+                None => {}
+            }
+        }
         if let Some(p) = ctx.input(|i| i.raw.dropped_files.first().map(|f| f.path().to_path_buf())) {
             self.unlock_file = p.display().to_string();
             self.tab = 3;
@@ -697,8 +741,8 @@ impl eframe::App for App {
                     }
                     (None, true, _) if cable => {
                         dot(ui, Color32::from_rgb(230, 170, 60));
-                        ui.add(egui::Label::new("The car answers on the ENET cable, but no head unit opens SSH (port 22 or 31). SSH must be open first: \
-                            NBT - see the Open SSH tab (HU Tool unlock file on a USB stick) or FeatureInstaller (FC); NBT EVO / EntryNav2 - their own SSH unlock. Just restarted? \
+                        ui.add(egui::Label::new("The car answers on the ENET cable, but no head unit opens SSH (port 22 or 31). SSH is closed: \
+                            NBT - just click Install (it opens SSH with a USB stick: the Open SSH tab) or FeatureInstaller (FC); NBT EVO / EntryNav2 - their own SSH unlock. Just restarted? \
                             The head unit can take another address for a few minutes: it keeps looking.").wrap());
                         if ui.button("Open SSH").clicked() {
                             self.tab = 3;
@@ -875,14 +919,15 @@ fn first_instance() -> bool {
 }
 
 pub fn run(exe_dir: PathBuf) {
-    if !first_instance() {
+    if crate::test_hook("NBT_GUI_SHOT").is_none() && !first_instance() { // test pictures run next to an open window
         return; // the window is already open
     }
     let s = Arc::new(Mutex::new(Shared::default()));
     let dir = exe_dir.clone();
     let app = App { password: Some(saved_password(&exe_dir)).filter(|p| !p.is_empty()).unwrap_or_else(|| crate::DEFAULT_PASSWORD.to_string()), remember: true, host_key: std::env::var("NBT_HOST_KEY").unwrap_or_default(), radxa_key: std::env::var("NBT_RADXA_HOST_KEY").unwrap_or_default(), exe_dir, confirm: None, close_warned: false, s: s.clone(), auto: None, tab: 0, wifi: String::new(), wifi_pw: String::new(), remote_addr: String::new(), remote_code: String::new(),
         shot: crate::test_hook("NBT_GUI_SHOT").map(|p| (PathBuf::from(p), crate::test_hook("NBT_GUI_SHOT_REMOTE").is_some(), std::time::Instant::now())), shot_sent: false,
-        en_carplay: crate::test_hook("NBT_GUI_CARPLAY").is_some(), evo_aa: crate::test_hook("NBT_GUI_EVOAA").is_some(), unlock_file: String::new(), app_for: None };
+        en_carplay: crate::test_hook("NBT_GUI_CARPLAY").is_some(), evo_aa: crate::test_hook("NBT_GUI_EVOAA").is_some(), unlock_file: String::new(), app_for: None,
+        unlock_then: crate::test_hook("NBT_GUI_UNLOCK").map(|_| &APPS[0]) };
     let mut app = app;
     app.auto = match crate::test_hook("NBT_GUI_TEST").as_deref() {
         Some("install") => Some("install"),
@@ -978,7 +1023,7 @@ impl Unit {
     }
     fn note(self) -> &'static str {
         match self {
-            Unit::Nbt => "BMW and MINI 2013-2016, iDrive 4. SSH must be open: Open SSH tab.",
+            Unit::Nbt => "BMW and MINI 2013-2016, iDrive 4. SSH closed? Install opens it with a USB stick.",
             Unit::Evo => "iDrive 5 / 6. These improve CarPlay that already works: they do not activate it.",
             Unit::EntryNav2 => "iDrive 6 'Entry' unit, F and G series. SSH must already be open (root password of that unlock).",
         }
@@ -1006,6 +1051,17 @@ fn unit_kind(log: &str) -> Option<Unit> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn unlock_then_install_steps() {
+        use super::unlock_step as u;
+        assert_eq!(u(None, false, "", false), None); // waiting for the stick's SSH
+        assert_eq!(u(Some(31), false, "", false), Some("ssh-open"));
+        assert_eq!(u(Some(31), true, "ssh-open", false), None); // running
+        assert_eq!(u(Some(31), false, "ssh-open", true), Some("install")); // stored or not: Install works on port 31
+        assert_eq!(u(None, false, "ssh-open", true), Some("install")); // the unit restarted: Install looks for it
+        assert_eq!(u(Some(22), false, "check", true), Some("install")); // SSH open already
+    }
+
     #[test]
     fn unit_kind_from_the_log() {
         use super::{unit_kind, Unit};
