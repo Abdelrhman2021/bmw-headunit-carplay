@@ -215,7 +215,7 @@ fn setup(o: &Opts) -> R<()> {
     r.run(&sudo(&pw, &format!("systemctl reset-failed nbt-finish >/dev/null 2>&1; systemd-run --unit=nbt-finish --collect sh -c {}", shq(&finish))), b"", true)?;
     println!("\nThe Radxa ({host}) is finishing by itself and restarts in about 1 minute as the car Wi-Fi \"NBT-CarPlay\".");
     println!("Then: unplug it, plug it into the NBT USB port (cable into the Radxa's OTG port), ignition on.");
-    println!("iPhone: Settings > Bluetooth > {NAME} > Pair (once). After that CarPlay starts by itself.");
+    println!("iPhone: Settings > Bluetooth > {NAME} (or \"BMW NBT\"; Check Radxa shows its exact name) > Pair (once). After that CarPlay starts by itself.");
     Ok(())
 }
 
@@ -246,12 +246,30 @@ fn check(o: &Opts) -> R<()> {
     if out.contains("SSID=") && out.contains("== USB to the NBT\nnot attached") {
         todo.push("not plugged into the NBT (or the NBT is off): use the Radxa's OTG port".into());
     }
+    for t in check_todo(&out) {
+        todo.push(t);
+    }
+    // the name the iPhone lists: what Bluetooth itself says (the host name or main.conf's), not a guess
+    let bt = out.lines().find_map(|l| l.trim().strip_prefix("Name: ")).map(str::trim).filter(|n| !n.is_empty()).unwrap_or(NAME);
     if todo.is_empty() {
-        println!("All good: plugged into the NBT, pair the iPhone with {NAME} once and CarPlay starts by itself.");
+        println!("All good: plugged into the NBT, pair the iPhone with \"{bt}\" once (Settings > Bluetooth) and CarPlay starts by itself.");
     } else {
         println!("To do:\n{}", todo.iter().map(|t| format!("  - {t}")).collect::<Vec<_>>().join("\n"));
     }
     Ok(())
+}
+
+/// what else a check shows to do: a setup that ended with an error, a board running hot
+fn check_todo(out: &str) -> Vec<String> {
+    let mut v = Vec::new();
+    if let Some(code) = out.lines().filter_map(|l| l.trim().strip_prefix("EXIT ")).last().filter(|c| c.trim() != "0") {
+        v.push(format!("the last Set up Radxa ended with error {code} (setup log above): put the Radxa on the home Wi-Fi and click Set up Radxa again"));
+    }
+    let temp = out.lines().skip_while(|l| *l != "== temperature").nth(1).and_then(|l| l.strip_suffix(" C")?.trim().parse::<i32>().ok());
+    if let Some(t) = temp.filter(|t| *t >= 80) {
+        v.push(format!("it runs hot ({t} C): give it air (not in a closed pocket or in the sun); it slows down or stops when too hot"));
+    }
+    v
 }
 
 pub fn run(o: &Opts) -> R<()> {
@@ -287,6 +305,16 @@ mod tests {
         assert!(wifi_ok("Home", "with space1").is_err());
         assert!(wifi_ok("Home", "short").is_err());
         assert!(wifi_ok("", "secret123").is_err());
+    }
+
+    #[test]
+    fn check_finds_failed_setup_and_heat() {
+        let ok = "== temperature\n47 C\n== setup log\nnbt-setup: done.\nEXIT 0\n";
+        assert!(check_todo(ok).is_empty());
+        let bad = "== temperature\n85 C\n== setup log\nnbt-setup: missing: dnsmasq\nEXIT 1\n";
+        let t = check_todo(bad);
+        assert!(t.len() == 2 && t[0].contains("error 1") && t[1].contains("85 C"));
+        assert!(check_todo("== temperature\n\n").is_empty()); // no sensor: nothing said
     }
 
     #[test]

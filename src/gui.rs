@@ -424,7 +424,7 @@ impl App {
                 if ui.add(b).clicked() {
                     self.start("radxa-setup", ctx);
                 }
-                step(ui, "4", "It restarts as the car Wi-Fi. Plug it into the NBT, pair the iPhone with BMW-CarPlay once.");
+                step(ui, "4", "It restarts as the car Wi-Fi. Plug it into the NBT, pair the iPhone with it once (Bluetooth: BMW-CarPlay or BMW NBT; Check Radxa says which).");
                 if ui.add(egui::Button::new("Check Radxa").min_size(egui::vec2(180.0, 34.0))).clicked() {
                     self.start("radxa-check", ctx);
                 }
