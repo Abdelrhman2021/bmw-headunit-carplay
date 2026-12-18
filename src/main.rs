@@ -261,8 +261,33 @@ fn open_tcp(addr: &SocketAddr, t: Duration) -> std::io::Result<TcpStream> {
     open_tcp_code(addr, t, link_code().as_deref())
 }
 
+/// A connection to the cable (169.254.x.x) leaves from the laptop address where the car's gateway answered: with a
+/// second link-local network (Wi-Fi, another adapter) Windows may send it out the wrong one, and nothing answers
+/// (2026-12-18 report: gateway on 169.254.1.10, a second adapter on 169.254.228.199, no head unit reached).
+fn tcp_connect(addr: &SocketAddr, t: Duration) -> std::io::Result<TcpStream> {
+    let from = match addr {
+        SocketAddr::V4(a) if a.ip().octets()[..2] == [169, 254] => {
+            let mut ifs: Vec<Ipv4Addr> = car_networks().into_iter().map(|c| c.0).filter(|l| l.octets()[..2] == [169, 254]).collect();
+            ifs.dedup();
+            (ifs.len() == 1).then(|| ifs[0])
+        }
+        _ => None,
+    };
+    match from {
+        Some(from) => connect_from(from, addr, t),
+        None => TcpStream::connect_timeout(addr, t),
+    }
+}
+
+fn connect_from(from: Ipv4Addr, addr: &SocketAddr, t: Duration) -> std::io::Result<TcpStream> {
+    let s = socket2::Socket::new(socket2::Domain::IPV4, socket2::Type::STREAM, Some(socket2::Protocol::TCP))?;
+    s.bind(&SocketAddr::new(IpAddr::V4(from), 0).into())?;
+    s.connect_timeout(&(*addr).into(), t)?;
+    Ok(s.into())
+}
+
 fn open_tcp_code(addr: &SocketAddr, t: Duration, code: Option<&str>) -> std::io::Result<TcpStream> {
-    let mut s = TcpStream::connect_timeout(addr, t)?;
+    let mut s = tcp_connect(addr, t)?;
     if let Some(c) = code {
         s.write_all(format!("NBTLINK {c}\n").as_bytes())?;
     }
@@ -1066,7 +1091,7 @@ pub(crate) fn gateway_reboot(host: &str, gateway: Option<&str>) -> R<()> {
     };
     println!("Reboot through the gateway {gw}");
     let addr = SocketAddr::new(gw, 6801);
-    let mut sock = TcpStream::connect_timeout(&addr, Duration::from_secs(5)).map_err(|e| format!("cannot reach the gateway {gw}: {e}"))?;
+    let mut sock = tcp_connect(&addr, Duration::from_secs(5)).map_err(|e| format!("cannot reach the gateway {gw}: {e}"))?;
     let request = hsfz_frame(0x0001, &[0xF4, 0x63, 0x11, 0x01]);
     sock.write_all(&request).map_err(|e| e.to_string())?;
     let (mut deadline, mut retries) = (Instant::now() + Duration::from_secs(5), 0);
@@ -1255,7 +1280,7 @@ pub(crate) fn car_hosts() -> Vec<String> {
 /// What one address does on a port: the SSH greeting, a refusal (a device is there, that port closed) or nothing.
 fn port_state(host: &str, port: u16) -> &'static str {
     let Some(addr) = (host, port).to_socket_addrs().ok().and_then(|mut a| a.next()) else { return "bad address" };
-    match TcpStream::connect_timeout(&addr, Duration::from_millis(1500)) {
+    match tcp_connect(&addr, Duration::from_millis(1500)) {
         Err(e) if e.kind() == std::io::ErrorKind::ConnectionRefused => "refused (a device is there, this port is closed)",
         Err(_) => "no answer",
         Ok(mut s) => {
@@ -1477,13 +1502,14 @@ fn sweep_targets(local: Ipv4Addr, gw: Ipv4Addr) -> Vec<Ipv4Addr> {
 /// Who greets with SSH on these ports, about 64 at a time: a TCP hello only, nothing is sent and nobody is logged in to.
 fn ssh_sweep(hosts: &[Ipv4Addr], ports: &[u16]) -> Vec<Ipv4Addr> {
     let found = Mutex::new(Vec::new());
+    let _ = car_networks(); // asked once here, not by every scanning thread (tcp_connect uses it)
     std::thread::scope(|sc| {
         for chunk in hosts.chunks(hosts.len().div_ceil(64).max(1)) {
             let found = &found;
             sc.spawn(move || {
                 for &h in chunk {
                     let greets = ports.iter().any(|&p| {
-                        let Ok(mut s) = TcpStream::connect_timeout(&(h, p).into(), Duration::from_millis(400)) else { return false };
+                        let Ok(mut s) = tcp_connect(&(h, p).into(), Duration::from_millis(400)) else { return false };
                         let _ = s.set_read_timeout(Some(Duration::from_secs(2)));
                         let mut b = [0u8; 4];
                         s.read_exact(&mut b).is_ok() && &b == b"SSH-"
@@ -2252,6 +2278,9 @@ mod tests {
         assert!(bmw_answer(b"\0\0\0\x32\0\x11DIAGADR10BMWMAC001A37BMWVINWBA3A5C50CF256985"));
         assert!(!bmw_answer(b"\0\0\0\0\0\x11") && !bmw_answer(b"hello there"));
         assert!(discover(&[], Duration::from_millis(50)).is_empty());
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let c = connect_from(Ipv4Addr::LOCALHOST, &l.local_addr().unwrap(), Duration::from_secs(2)).unwrap();
+        assert_eq!(c.local_addr().unwrap().ip(), IpAddr::V4(Ipv4Addr::LOCALHOST));
     }
 
     #[test]
