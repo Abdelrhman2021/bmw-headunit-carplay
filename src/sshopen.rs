@@ -69,7 +69,7 @@ fn removable_drives() -> Vec<(String, String)> {
 /// so it can never touch a laptop disk. shortcut: Windows Format-Volume refuses FAT32 over 32 GB; a bigger stick
 /// falls back to the "format it yourself" message. Upgrade to diskpart only if users ask for huge sticks.
 #[cfg(windows)]
-fn format_fat32(root: &str) -> R<()> {
+pub(crate) fn format_fat32(root: &str) -> R<()> {
     if let Some(dir) = crate::test_hook("NBT_TEST_STICK") {
         for e in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
             let _ = std::fs::remove_file(e.path()); // tests run on a folder: empty it to stand in for a format
@@ -94,13 +94,46 @@ fn format_fat32(root: &str) -> R<()> {
     Ok(())
 }
 #[cfg(not(windows))]
-fn format_fat32(_root: &str) -> R<()> {
+pub(crate) fn format_fat32(_root: &str) -> R<()> {
     Ok(())
 }
 
 /// a software-update file is a tar archive ("ustar" at byte 257); anything else is not the unlock file
 fn looks_like_unlock(data: &[u8]) -> bool {
     data.len() >= 512 && data.len() <= 1 << 20 && data.get(257..262) == Some(b"ustar")
+}
+
+/// the one USB stick to use: --drive, or the only removable drive (or the only FAT32 one)
+pub(crate) fn pick_stick(o: &Opts) -> R<(String, String)> {
+    let drives = removable_drives();
+    Ok(match &o.drive {
+        Some(d) => {
+            let want = d.trim_end_matches(['\\', '/']).to_uppercase();
+            drives.iter().find(|(r, _)| r.trim_end_matches(['\\', '/']).to_uppercase() == want).cloned()
+                .ok_or(format!("{d} is not a USB stick on this laptop"))?
+        }
+        None => match &drives[..] {
+            [one] => one.clone(),
+            [] => return Err("No USB stick in this laptop. Put in an empty USB stick formatted FAT32, then try again.".into()),
+            many => {
+                let fat: Vec<_> = many.iter().filter(|(_, f)| f.eq_ignore_ascii_case("FAT32")).collect();
+                match &fat[..] {
+                    [one] => (*one).clone(),
+                    _ => return Err(format!("More than one USB stick ({}): leave only the one for the car in.", many.iter().map(|(r, _)| r.as_str()).collect::<Vec<_>>().join(", "))),
+                }
+            }
+        },
+    })
+}
+
+/// the files on the stick (Windows' own System Volume Information left out)
+pub(crate) fn stick_files(root: &str) -> R<Vec<String>> {
+    Ok(std::fs::read_dir(root)
+        .map_err(|e| format!("Cannot open the stick {root}: {e}"))?
+        .flatten()
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .filter(|n| !n.eq_ignore_ascii_case("System Volume Information"))
+        .collect())
 }
 
 pub(crate) fn stick(o: &Opts) -> R<()> {
@@ -119,35 +152,10 @@ pub(crate) fn stick(o: &Opts) -> R<()> {
     } else if !data.windows(4).any(|w| w == b"sshd") {
         println!("Note: this file does not mention sshd. If SSH does not open on port 31 after the update step, make it again with HU Tool (Patching > NBT-SSH > Generate).");
     }
-    let drives = removable_drives();
-    let (root, fs) = match &o.drive {
-        Some(d) => {
-            let want = d.trim_end_matches(['\\', '/']).to_uppercase();
-            drives.iter().find(|(r, _)| r.trim_end_matches(['\\', '/']).to_uppercase() == want).cloned()
-                .ok_or(format!("{d} is not a USB stick on this laptop"))?
-        }
-        None => match &drives[..] {
-            [one] => one.clone(),
-            [] => return Err("No USB stick in this laptop. Put in an empty USB stick formatted FAT32, then try again.".into()),
-            many => {
-                let fat: Vec<_> = many.iter().filter(|(_, f)| f.eq_ignore_ascii_case("FAT32")).collect();
-                match &fat[..] {
-                    [one] => (*one).clone(),
-                    _ => return Err(format!("More than one USB stick ({}): leave only the one for the car in.", many.iter().map(|(r, _)| r.as_str()).collect::<Vec<_>>().join(", "))),
-                }
-            }
-        },
-    };
+    let (root, fs) = pick_stick(o)?;
     // with --format the app makes the stick ready itself (erases it, FAT32); the GUI gets a second click first.
     // the drive is one removable_drives() returned (DRIVE_REMOVABLE), never a laptop disk.
-    let empty = |root: &str| -> R<Vec<String>> {
-        Ok(std::fs::read_dir(root)
-            .map_err(|e| format!("Cannot open the stick {root}: {e}"))?
-            .flatten()
-            .map(|e| e.file_name().to_string_lossy().into_owned())
-            .filter(|n| !n.eq_ignore_ascii_case("System Volume Information"))
-            .collect())
-    };
+    let empty = stick_files;
     if o.format && (!fs.eq_ignore_ascii_case("FAT32") || !empty(&root)?.is_empty()) {
         println!("Formatting the stick {root} as FAT32 (this erases it)...");
         format_fat32(&root)?;

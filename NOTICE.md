@@ -100,6 +100,24 @@ anything sold, is not permitted.
 
 > Required Notice: Copyright (c) 2026 nanaisu - NBT-AAD (https://github.com/Sq00ky/Supra-iDrive6-Android-Auto)
 
+## The CIC Android Auto package (not part of this program)
+
+The CIC tab puts AAPlugin by josemalm32 on a USB stick (<https://github.com/josemalm32/bmw-cic-androidauto>). It is not
+part of this program and not in its release zip: the installer downloads the project's official release when the stick
+is made and refuses any other file.
+
+- release: <https://github.com/josemalm32/bmw-cic-androidauto/releases/tag/1.1.2>
+- file: `AAPlugin-1.1.2-usb.zip`
+- sha256: `a313910725e2f279836c92a078ebedb55bd27a686c1a494a8ebc86f9ba64c9bc`
+
+Its files are copied unchanged, licence files included. The certificate and key in that zip (`AAHU.CRT`, `AAHU.KEY`)
+are not covered by its licence (its NOTICE says no head-unit certificate is included): they are never copied, kept
+or used; each user adds their own. AAPlugin is licensed under the PolyForm Noncommercial License 1.0.0: any
+noncommercial use; selling it, or devices or installation services that include it, needs josemalm32's written
+permission. It includes mbed TLS 3.6.7 (Apache License 2.0).
+
+> Required Notice: Copyright (c) 2026 josemalm32 (https://github.com/josemalm32)
+
 ## The packages folder of the release zip
 
 The release zip also carries all five packages above in a folder of their own (`packages`), each the official

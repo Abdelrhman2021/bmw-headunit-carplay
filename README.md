@@ -80,6 +80,7 @@ what runs in the car goes to them:
 - **st1ng**: [CarPlay Advanced Settings](https://github.com/st1ng/nbtevo-carplay-advanced), full-screen CarPlay, knob
   and HUD directions on NBT EVO
 - **nanaisu**: [NBT-AAD](https://github.com/Sq00ky/Supra-iDrive6-Android-Auto), Android Auto on NBT EVO
+- **josemalm32**: [AAPlugin](https://github.com/josemalm32/bmw-cic-androidauto), Android Auto on CIC HIGH
 - **HU Tool's author**: the NBT-SSH unlock file built into the Open SSH tab, shared with permission
 
 If it helps you, give their projects a star on GitHub.
@@ -226,6 +227,26 @@ Android Auto), with directions in the cluster and the HUD.
   it does not connect.
 - **Uninstall** puts the firewall back as it was and removes it. NBT-AAD is free of charge and under the PolyForm
   Noncommercial License 1.0.0: never sold or bundled with anything sold.
+
+## CIC head units (iDrive 3): Android Auto
+
+Coming in the next release (1.0.17). The **CIC** tab makes the USB stick for [AAPlugin](https://github.com/josemalm32/bmw-cic-androidauto)
+by josemalm32: wired Android Auto on the screen of a BMW with **CIC HIGH** (2009-2013, CIC software **C1A or C16A**),
+with the car's speakers and the iDrive controller. No cable and no SSH: the CIC installs it by itself from the stick.
+Android Auto only: there is no CarPlay for CIC yet.
+
+- **You need your own Android Auto head-unit certificate** (two PEM files: the certificate and its private key).
+  Without it the phone refuses the connection. This app has none and never gives one. The project's release zip
+  holds a certificate and key of another company: the app never copies, keeps or uses them, and refuses that
+  certificate if it is chosen.
+- Drop your two files on the CIC tab, put one USB stick in, click **Prepare CIC stick** (it formats the stick FAT32).
+  The official release (1.1.2, sha256 checked) is downloaded and every other file copied unchanged, read back.
+- In the car: wait until the CIC has fully started, put the stick in, and leave it until the CIC restarts by itself.
+  Then: stick out, phone in with a data cable, Multimedia > Android Auto > Conectar Android Auto.
+- Not working? Put the stick back in the laptop and click **Read CIC result**: it shows the CIC's own install report.
+  On a CIC software the plugin does not know, it changes nothing and leaves what the project needs in `AADUMP`.
+- AAPlugin is free and under the PolyForm Noncommercial License 1.0.0: never sold or bundled with anything sold.
+  Help and issues: on [its project page](https://github.com/josemalm32/bmw-cic-androidauto/issues).
 
 ## Remote install
 

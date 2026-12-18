@@ -54,6 +54,7 @@ fn about(ui: &mut egui::Ui) {
             ("st1ng", "CarPlay Advanced Settings: full-screen CarPlay, knob and HUD directions on NBT EVO", NBTEVO),
             ("nanaisu", "NBT-AAD: Android Auto on NBT EVO", NBTAAD),
             ("Oğuz Karcan", "EntryNav2-CarPlay: Apple CarPlay on EntryNav2", ENCARPLAY),
+            ("josemalm32", "AAPlugin: Android Auto on CIC HIGH", crate::cic::PROJECT),
         ] {
             ui.horizontal_wrapped(|ui| {
                 ui.label(RichText::new(who).strong());
@@ -130,6 +131,16 @@ fn about(ui: &mut egui::Ui) {
             not for commercial use, never sold or bundled with anything sold.\n\
             Required Notice: Copyright (c) 2026 nanaisu - NBT-AAD (https://github.com/Sq00ky/Supra-iDrive6-Android-Auto)", crate::evoaa::VERSION));
         link(ui, NBTAAD, NBTAAD);
+        ui.add_space(8.0);
+        ui.label(RichText::new("CIC head units: Android Auto").strong());
+        ui.label(format!("The CIC tab puts AAPlugin {} by josemalm32 on a USB stick: the project's official release zip, downloaded \
+            from its GitHub release and checked against its sha256, every file copied unchanged; the CIC installs it by itself. \
+            The certificate and key inside that zip are not the project's and not ours: they are never copied, kept or used. \
+            Android Auto needs the user's own head-unit certificate. AAPlugin is under the PolyForm Noncommercial License 1.0.0: \
+            free for any noncommercial use; selling it, or devices or installation services with it, needs josemalm32's written \
+            permission. It includes mbed TLS (Apache License 2.0).\n\
+            Required Notice: Copyright (c) 2026 josemalm32 (https://github.com/josemalm32)", crate::cic::VERSION));
+        link(ui, crate::cic::PROJECT, crate::cic::PROJECT);
     });
 }
 
@@ -198,6 +209,8 @@ struct App {
     en_carplay: bool, // EntryNav2: install Apple CarPlay instead of Android Auto
     evo_aa: bool, // NBT EVO: Android Auto instead of CarPlay Advanced Settings
     unlock_file: String, // Open SSH: the user's own unlock file (empty = the built-in one)
+    cic_cert: String, // CIC: the user's own Android Auto head-unit certificate (PEM)
+    cic_pkey: String, // CIC: its private key (PEM)
     app_for: Option<Unit>, // the Apps list: the next install / uninstall is for this kind of head unit only
     unlock_then: Option<&'static AppEntry>, // Install on an NBT with SSH closed: open it with the stick, then this app
 }
@@ -317,6 +330,16 @@ impl App {
             cmd.arg("--format"); // the app makes the stick ready (erases it, FAT32); the button asked twice first
             if !self.unlock_file.trim().is_empty() {
                 cmd.args(["--file", self.unlock_file.trim()]);
+            }
+        }
+        if action == "cic-stick" {
+            cmd.arg("--format"); // the button asked twice first
+            // only the boxes filled in: one of the two alone gets the job's own "give both files" answer
+            if !self.cic_cert.trim().is_empty() {
+                cmd.args(["--cert", self.cic_cert.trim()]);
+            }
+            if !self.cic_pkey.trim().is_empty() {
+                cmd.args(["--key", self.cic_pkey.trim()]);
             }
         }
         if action == "radxa-sd" {
@@ -492,6 +515,53 @@ impl App {
                 step(ui, "5", "Install CarPlay on the Head unit tab (the stick may stay in). Later: stick out, lock the car and let it sleep; \
                     from then on SSH answers on port 22 without the stick.");
             });
+        });
+    }
+
+    /// CIC (iDrive 3): josemalm32's Android Auto, installed by the CIC itself from a USB stick
+    fn cic_ui(&mut self, ui: &mut egui::Ui, running: bool, ctx: &egui::Context) {
+        ui.add(egui::Label::new(format!("Android Auto on a BMW with CIC HIGH (iDrive 3, 2009-2013, CIC software C1A or C16A): AAPlugin {} \
+            by josemalm32, installed exactly as released. No cable and no SSH: the CIC installs it from a USB stick. Android Auto only \
+            (no CarPlay for CIC yet). Free, at your own risk, car parked.", crate::cic::VERSION)).wrap());
+        let step = |ui: &mut egui::Ui, n: &str, text: &str| {
+            ui.horizontal_wrapped(|ui| {
+                ui.label(RichText::new(n).strong().color(BLUE).size(16.0));
+                ui.label(text);
+            });
+        };
+        ui.add_enabled_ui(!running, |ui| {
+            egui::Frame::group(ui.style()).inner_margin(10.0).show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                step(ui, "1", "Your own Android Auto head-unit certificate (two PEM files: certificate and private key). Android Auto \
+                    does not connect without it. This app has none and never gives one. Drop the two files on this window:");
+                ui.add(egui::TextEdit::singleline(&mut self.cic_cert).hint_text("certificate (PEM)").desired_width(ui.available_width()));
+                ui.add(egui::TextEdit::singleline(&mut self.cic_pkey).hint_text("private key (PEM)").desired_width(ui.available_width()));
+                step(ui, "2", "Put one USB stick in this laptop. Prepare CIC stick erases it, formats it FAT32 and copies AAPlugin and \
+                    your certificate on. Leave only that one stick in.");
+                let armed = self.confirm == Some("cic-stick");
+                let mut b = egui::Button::new(if armed { "Erases the stick - click again" } else { "Prepare CIC stick" }).min_size(egui::vec2(220.0, 34.0));
+                if armed {
+                    b = b.fill(RED.gamma_multiply(0.35));
+                }
+                if ui.add(b).clicked() {
+                    if armed {
+                        self.start("cic-stick", ctx);
+                    } else {
+                        self.confirm = Some("cic-stick");
+                    }
+                }
+                step(ui, "3", "In the car: ignition on, wait until the CIC has fully started, then put the stick into the car's USB port. \
+                    The CIC installs it and restarts by itself: do not pull the stick before that.");
+                step(ui, "4", "Stick out, phone in with a data cable: Multimedia > Android Auto > Conectar Android Auto.");
+                step(ui, "5", "Not working? Put the stick back in this laptop:");
+                if ui.add(egui::Button::new("Read CIC result").min_size(egui::vec2(220.0, 34.0))).clicked() {
+                    self.start("cic-result", ctx);
+                }
+            });
+        });
+        ui.horizontal_wrapped(|ui| {
+            ui.label(RichText::new("Project, help and issues:").small());
+            link(ui, crate::cic::PROJECT, crate::cic::PROJECT);
         });
     }
 
@@ -681,7 +751,14 @@ impl eframe::App for App {
                 None => {}
             }
         }
-        if let Some(p) = ctx.input(|i| i.raw.dropped_files.first().map(|f| f.path().to_path_buf())) {
+        let dropped: Vec<PathBuf> = ctx.input(|i| i.raw.dropped_files.iter().map(|f| f.path().to_path_buf()).collect());
+        if self.tab == 4 {
+            // the CIC tab: both files may come at once; a certificate or its key, told apart by what the file says
+            for p in &dropped {
+                let head = std::fs::read(p).map(|d| String::from_utf8_lossy(&d[..d.len().min(4096)]).into_owned()).unwrap_or_default();
+                if head.contains("PRIVATE KEY") { self.cic_pkey = p.display().to_string() } else { self.cic_cert = p.display().to_string() }
+            }
+        } else if let Some(p) = dropped.first() {
             self.unlock_file = p.display().to_string();
             self.tab = 3;
         }
@@ -705,6 +782,7 @@ impl eframe::App for App {
                 ui.selectable_value(&mut self.tab, 0, RichText::new("Head unit").size(15.0));
                 ui.selectable_value(&mut self.tab, 3, RichText::new("Open SSH").size(15.0));
                 ui.selectable_value(&mut self.tab, 1, RichText::new("Wireless (Radxa)").size(15.0));
+                ui.selectable_value(&mut self.tab, 4, RichText::new("CIC").size(15.0));
                 ui.selectable_value(&mut self.tab, 2, RichText::new("About").size(15.0));
             });
             if self.tab == 2 {
@@ -715,6 +793,8 @@ impl eframe::App for App {
                 self.radxa_ui(ui, running, &ctx);
             } else if self.tab == 3 {
                 self.ssh_ui(ui, running, &car, &ctx);
+            } else if self.tab == 4 {
+                self.cic_ui(ui, running, &ctx);
             } else {
             // car status
             egui::Frame::group(ui.style()).inner_margin(10.0).show(ui, |ui| {
@@ -865,6 +945,8 @@ impl eframe::App for App {
                         "radxa-setup" => "Radxa set up: it restarts by itself as the car Wi-Fi. Then plug it into the NBT.",
                         "radxa-check" => "Radxa checked - see the details below.",
                         "ssh-stick" => "USB stick ready. Now steps 3 and 4 in the car.",
+                        "cic-stick" => "CIC stick ready. Now step 3 in the car.",
+                        "cic-result" => "The CIC's report is in the details below.",
                         "ssh-open" => "SSH set for good. Install CarPlay now; later let the car sleep: SSH then answers on port 22.",
                         _ => "Done.",
                     };
@@ -879,6 +961,8 @@ impl eframe::App for App {
                         ("install" | "uninstall", _) if by_hand.is_some() => {
                             (AMBER, format!("{} But the automatic restart did not work. {}", if action == "install" { "Installed." } else { "Removed." }, by_hand.unwrap_or("")))
                         }
+                        ("cic-stick", _) if log.contains("will NOT connect") => (AMBER,
+                            "Stick ready, but without your certificate: Android Auto will not connect until your own is on it (step 1).".to_string()),
                         ("install", _) if log.contains("already installed: nothing to do") => (GREEN, "Already installed: nothing to do.".to_string()),
                         ("check" | "radxa-check", Some(v)) if v.starts_with("To do") => (AMBER, v),
                         ("check" | "radxa-check", Some(v)) => (GREEN, v),
@@ -936,7 +1020,7 @@ pub fn run(exe_dir: PathBuf) {
     let dir = exe_dir.clone();
     let app = App { password: Some(saved_password(&exe_dir)).filter(|p| !p.is_empty()).unwrap_or_else(|| crate::DEFAULT_PASSWORD.to_string()), remember: true, host_key: std::env::var("NBT_HOST_KEY").unwrap_or_default(), radxa_key: std::env::var("NBT_RADXA_HOST_KEY").unwrap_or_default(), exe_dir, confirm: None, close_warned: false, s: s.clone(), auto: None, tab: 0, wifi: String::new(), wifi_pw: String::new(), remote_addr: String::new(), remote_code: String::new(),
         shot: crate::test_hook("NBT_GUI_SHOT").map(|p| (PathBuf::from(p), crate::test_hook("NBT_GUI_SHOT_REMOTE").is_some(), std::time::Instant::now())), shot_sent: false,
-        en_carplay: crate::test_hook("NBT_GUI_CARPLAY").is_some(), evo_aa: crate::test_hook("NBT_GUI_EVOAA").is_some(), unlock_file: String::new(), app_for: None,
+        en_carplay: crate::test_hook("NBT_GUI_CARPLAY").is_some(), evo_aa: crate::test_hook("NBT_GUI_EVOAA").is_some(), unlock_file: String::new(), cic_cert: String::new(), cic_pkey: String::new(), app_for: None,
         unlock_then: crate::test_hook("NBT_GUI_UNLOCK").map(|_| &APPS[0]) };
     let mut app = app;
     app.auto = match crate::test_hook("NBT_GUI_TEST").as_deref() {

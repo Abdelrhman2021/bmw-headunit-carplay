@@ -7,9 +7,10 @@
 //! together, no full read-back), batched chmod/mv/mkdir, one preflight call, unchanged files never re-sent.
 //!
 //! Double-click: asks the root password, installs into the free slot (resumes by itself if the link drops), offers a
-//! reboot. CLI: NBT-CarPlay [install|check|logs|reboot|uninstall|ssh-stick|ssh-open|radxa-sd|radxa-setup|radxa-check] [--host IP] [--port 22] [--user root] [--password PW]
+//! reboot. CLI: NBT-CarPlay [install|check|logs|reboot|uninstall|ssh-stick|ssh-open|cic-stick|cic-result|radxa-sd|radxa-setup|radxa-check] [--host IP] [--port 22] [--user root] [--password PW]
 //!      [--slot a|b] [--force] [--payload DIR] [--gateway IP] [--carplay (EntryNav2: Apple CarPlay, not Android Auto)]
 #![windows_subsystem = "windows"]
+mod cic;
 mod encarplay;
 mod evoaa;
 mod entrynav2;
@@ -1063,7 +1064,9 @@ pub(crate) struct Opts {
     pub(crate) android_auto: bool, // NBT EVO: Android Auto (NBT-AAD) instead of CarPlay Advanced Settings
     pub(crate) file: Option<PathBuf>, // ssh-stick: the user's own unlock file
     pub(crate) drive: Option<String>, // ssh-stick: which USB stick
-    pub(crate) format: bool, // ssh-stick: format the stick FAT32 first (erases it)
+    pub(crate) format: bool, // ssh-stick / cic-stick: format the stick FAT32 first (erases it)
+    pub(crate) cert: Option<PathBuf>, // cic-stick: the user's own Android Auto head-unit certificate (PEM)
+    pub(crate) cert_key: Option<PathBuf>, // cic-stick: its private key (PEM)
     pub(crate) for_unit: Option<String>, // install / uninstall from the Apps list: nbt, evo or entrynav2 only
 }
 
@@ -1072,16 +1075,18 @@ fn parse(args: Vec<String>, exe_dir: PathBuf) -> R<Opts> {
         host_key: std::env::var("NBT_HOST_KEY").unwrap_or_default(),
         port_given: false, host_given: false, exe_dir: exe_dir.clone(), action: "install".into(), host: DEFAULT_HOST.into(),
         port: 22, user: "root".into(), password: std::env::var("NBT_PASSWORD").ok(), slot: None, force: false,
-        payload: exe_dir.join("payload"), gateway: None, yes: false, wifi: None, carplay: false, android_auto: false, file: None, drive: None, format: false, for_unit: None,
+        payload: exe_dir.join("payload"), gateway: None, yes: false, wifi: None, carplay: false, android_auto: false, file: None, drive: None, format: false, cert: None, cert_key: None, for_unit: None,
     };
     let mut it = args.into_iter();
     while let Some(a) = it.next() {
         let mut val = |name: &str| it.next().ok_or(format!("{name} needs a value"));
         match a.as_str() {
-            "install" | "uninstall" | "reboot" | "check" | "logs" | "radxa-sd" | "radxa-setup" | "radxa-check" | "ssh-stick" | "ssh-open" | "prefetch" => o.action = a,
+            "install" | "uninstall" | "reboot" | "check" | "logs" | "radxa-sd" | "radxa-setup" | "radxa-check" | "ssh-stick" | "ssh-open" | "prefetch" | "cic-stick" | "cic-result" => o.action = a,
             "--file" => o.file = Some(PathBuf::from(val("--file")?)),
             "--drive" => o.drive = Some(val("--drive")?),
             "--format" => o.format = true,
+            "--cert" => o.cert = Some(PathBuf::from(val("--cert")?)),
+            "--key" => o.cert_key = Some(PathBuf::from(val("--key")?)),
             "--for" => o.for_unit = Some(match val("--for")?.to_lowercase().as_str() {
                 u @ ("nbt" | "evo" | "entrynav2") => u.to_string(),
                 _ => return Err("--for must be nbt, evo or entrynav2".into()),
@@ -1655,6 +1660,12 @@ fn run(o: &Opts) -> R<()> {
     if o.action == "ssh-stick" {
         return sshopen::stick(o); // the laptop's USB stick only: no head unit needed
     }
+    if o.action == "cic-stick" {
+        return cic::stick(o); // a CIC installs from the stick by itself: no cable, no SSH
+    }
+    if o.action == "cic-result" {
+        return cic::result(o);
+    }
     let start = Instant::now();
     let car = find_car(o);
     // Save logs with no head unit to read: a report of the cable instead, so support sees why
@@ -1950,7 +1961,7 @@ fn main() {
     }
     let code = match parse(args, exe_dir) {
         Err(e) => {
-            eprintln!("{e}\nusage: NBT-CarPlay [install|check|logs|reboot|uninstall|ssh-stick|ssh-open|prefetch|radxa-sd|radxa-setup|radxa-check] [--host IP] [--port N] [--user U] [--host-key SHA256:...] [--password PW] [--slot a|b] [--force] [--payload DIR] [--gateway IP] [--carplay] [--android-auto] [--wifi SSID] [--file UNLOCK.bin] [--drive E:] [--format] [--for nbt|evo|entrynav2] [--code CARLINK-CODE] [--yes]");
+            eprintln!("{e}\nusage: NBT-CarPlay [install|check|logs|reboot|uninstall|ssh-stick|ssh-open|prefetch|cic-stick|cic-result|radxa-sd|radxa-setup|radxa-check] [--host IP] [--port N] [--user U] [--host-key SHA256:...] [--password PW] [--slot a|b] [--force] [--payload DIR] [--gateway IP] [--carplay] [--android-auto] [--wifi SSID] [--file UNLOCK.bin] [--drive E:] [--format] [--cert CERT.pem --key PRIVATE.pem] [--for nbt|evo|entrynav2] [--code CARLINK-CODE] [--yes]");
             2
         }
         Ok(o) => {
