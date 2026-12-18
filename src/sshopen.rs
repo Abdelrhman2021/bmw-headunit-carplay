@@ -183,9 +183,10 @@ struct Console<'a> {
     ch: russh::Channel<russh::client::Msg>,
 }
 
-/// the answer without the echoed line (a terminal repeats what it was sent)
+/// the answer without the echoed line (a terminal repeats what it was sent). The first match is the echo: the
+/// answer itself may repeat the command ("sysetshell: cannot execute ..."), and that part must stay in the answer.
 fn answer_part<'a>(out: &'a str, cmd: &str) -> &'a str {
-    out.rfind(cmd).map(|i| &out[i + cmd.len()..]).unwrap_or(out)
+    out.find(cmd).map(|i| &out[i + cmd.len()..]).unwrap_or(out)
 }
 
 /// the value in the answer to "getk SYS_DEBUG": the first number after the echo (0x01, 1, 0x00000001)
@@ -196,9 +197,17 @@ fn parse_value(out: &str) -> Option<u32> {
     })
 }
 
-/// the answer ends in a prompt ("syset:> ", "# ", "$ ")
+/// the answer ends in a prompt ("syset:> ", "# ", "$ "): only the last line counts, and only a short one. The echo
+/// of a line comes in pieces, and a piece may end in '$' ("...:$LD_LIBRARY_PATH sysetshell" cut after the '$'):
+/// that is not a prompt, the answer is still on its way.
 fn prompt_at_end(s: &str) -> bool {
-    s.trim_end_matches(' ').ends_with(['>', '#', '$'])
+    let last = s.rsplit('\n').next().unwrap_or(s).trim_matches([' ', '\r']);
+    !last.is_empty() && last.len() <= 16 && last.ends_with(['>', '#', '$'])
+}
+
+/// the answer ends back in the plain shell ("# ", "$ "): the program did not start, or it ended at once
+fn shell_prompt_at_end(s: &str) -> bool {
+    matches!(s.rsplit('\n').next().unwrap_or(s).trim_matches([' ', '\r']), "#" | "$")
 }
 
 impl<'a> Console<'a> {
@@ -207,7 +216,10 @@ impl<'a> Console<'a> {
             let link = |what: &str, e: russh::Error| format!("{LINK} ({what}: {e})");
             let ch = nbt.h.channel_open_session().await.map_err(|e| link("open", e))?;
             ch.request_pty(false, "dumb", 120, 40, 0, 0, &[]).await.map_err(|e| link("terminal", e))?;
-            ch.exec(true, "PATH=/bin:/usr/bin:/sbin:/usr/sbin:/proc/boot:$PATH; export PATH; sh").await.map_err(|e| link("exec", e))?;
+            // the stick's SSH has PATH=/usr/bin:/bin:/usr/sbin:/sbin and no LD_LIBRARY_PATH; the unit's own login
+            // (/etc/profile on a real F10 NBT) adds /boot/bin, /opt/sys/bin (sysetshell) and the library folders
+            ch.exec(true, "PATH=/bin:/usr/bin:/sbin:/usr/sbin:/proc/boot:$PATH:/boot/bin:/opt/sys/bin:/opt/car/bin; \
+                LD_LIBRARY_PATH=/boot/lib:/lib:/usr/lib:/opt/sys/lib; export PATH LD_LIBRARY_PATH; sh").await.map_err(|e| link("exec", e))?;
             Ok::<_, String>(ch)
         })?;
         let mut c = Console { nbt, ch };
@@ -301,21 +313,22 @@ pub(crate) fn make_permanent(nbt: &Nbt, host: &str, port: u16) -> R<()> {
 /// true: stored, false: was already 1
 fn steps(c: &mut Console) -> R<bool> {
     let nothing = |e: String| format!("{e}. Nothing was written.");
-    // the guide runs sysetshell from a full login on the Intel board. The stick's SSH has a bare environment: a real
-    // F10 NBT (12-17) said "cannot execute - No such file or directory" for sysetshell and "No such file" through
-    // on -f hu-intel. So: as it is, then with the login settings (/etc/profile), then on the Intel board.
+    // the guide runs sysetshell from a full login on the Intel board. The stick's SSH has a bare environment
+    // (PATH=/usr/bin:/bin:/usr/sbin:/sbin): on a real F10 NBT (12-17) sysetshell is /opt/sys/bin/sysetshell, not in
+    // that PATH, and QNX's sh says "cannot execute - No such file or directory" for a program it cannot find. By its
+    // full path, with the unit's library folders (its /etc/profile), it starts. So: full path first, then by name.
     let mut started = false;
-    // the head unit's own programs need its library folder (the reboot line uses the same LD_LIBRARY_PATH)
-    for (how, line) in [("", "sysetshell"),
-        ("with the head unit's library folders", "LD_LIBRARY_PATH=/opt/sys/lib:/lib:/usr/lib:/proc/boot:$LD_LIBRARY_PATH sysetshell"),
-        // QNX says "cannot execute - No such file" also for a script whose first line names a program not here
-        ("as a script", "LD_LIBRARY_PATH=/opt/sys/lib:/lib:/usr/lib:/proc/boot:$LD_LIBRARY_PATH sh \"$(command -v sysetshell)\""),
+    for (how, line) in [("", "/opt/sys/bin/sysetshell"),
+        ("with the head unit's library folders", "LD_LIBRARY_PATH=/boot/lib:/lib:/usr/lib:/opt/sys/lib /opt/sys/bin/sysetshell"),
+        ("by name", "sysetshell"),
         ("with the head unit's login settings", ". /etc/profile 2>/dev/null; sysetshell"),
-        ("on the Intel board", "on -f hu-intel sysetshell")] {
+        ("on the Intel board", "on -f hu-intel /opt/sys/bin/sysetshell")] {
         if !how.is_empty() {
             println!("    (trying {how})");
         }
         match c.send(line) {
+            // started only when its own prompt answers: back at "# " means it did not start, whatever it printed
+            Ok(out) if shell_prompt_at_end(&out) => println!("    (\"{line}\" did not start: the plain shell answered)"),
             Ok(_) => { started = true; break; }
             // starting it writes nothing: whatever the answer, the next way is tried
             Err(e) => println!("    ({e})"),
@@ -353,6 +366,13 @@ mod tests {
         assert_eq!(parse_value("getk SYS_DEBUG\nno such key\n"), None);
         assert!(prompt_at_end("connected\nsyset:> "));
         assert!(!prompt_at_end("connecting..."));
+        assert!(prompt_at_end("# "));
+        assert!(prompt_at_end("sysetshell: cannot execute - No such file or directory\n# "));
+        // a real F10 NBT (12-17): the echo came in pieces, the first ending in '$'; that is not a prompt
+        assert!(!prompt_at_end("LD_LIBRARY_PATH=/opt/sys/lib:/lib:/usr/lib:/proc/boot:$"));
+        assert!(shell_prompt_at_end("sysetshell\nsysetshell: cannot execute - No such file or directory\n# "));
+        assert!(!shell_prompt_at_end("connected\nsyset:> "));
+        assert_eq!(answer_part("sysetshell\nsysetshell: cannot execute\n# ", "sysetshell"), "\nsysetshell: cannot execute\n# ");
         assert_eq!(answer_part("login Diagnose\nlogin denied\n", "login Diagnose"), "\nlogin denied\n");
         let mut tar = vec![0u8; 1024];
         tar[257..262].copy_from_slice(b"ustar");

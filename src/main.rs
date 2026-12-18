@@ -400,7 +400,9 @@ return Err("Login failed: the head unit did not accept this root password. The a
                 let link = |what: &str, e: russh::Error| format!("{LINK} ({what}: {e})");
                 let mut ch = self.h.channel_open_session().await.map_err(|e| link("open", e))?;
                 // an sshd started by an unlock tool may come with a bare PATH: the system's folders first
-                let cmd = format!("PATH=/bin:/usr/bin:/sbin:/usr/sbin:/proc/boot:$PATH; export PATH; {cmd}");
+                // the HU Tool stick's SSH on an F10 NBT has PATH=/usr/bin:/bin:/usr/sbin:/sbin and no `head`; the unit's
+                // own login adds /boot/bin and /opt/sys/bin (added last: the tools found first stay the same)
+                let cmd = format!("PATH=/bin:/usr/bin:/sbin:/usr/sbin:/proc/boot:$PATH:/boot/bin:/opt/sys/bin; export PATH; {cmd}");
                 ch.exec(true, cmd.as_str()).await.map_err(|e| link("exec", e))?;
                 if !stdin.is_empty() {
                     ch.data(stdin).await.map_err(|e| link("send", e))?;
@@ -785,7 +787,7 @@ fn check(nbt: &Nbt) -> R<()> {
          cat {} 2>/dev/null | grep '^version ' | tail -1 | sed 's/^/BOOTED /'; \
          pidin 2>/dev/null | grep -e native_service -e nbt_carplay -e nbt_decoder | sed 's/^/PROC /'; \
          test -f {} && echo CPOFF; \
-         L=`ls -t {}/carplay-*.log {}/logs/carplay-*.log 2>/dev/null | head -1`; test -n \"$L\" && tail -4 \"$L\" | sed 's/^/CPLOG /' && tail -300 \"$L\" | sed 's/^/CPFULL /'; \
+         L=`ls -t {}/carplay-*.log {}/logs/carplay-*.log 2>/dev/null | sed -n 1p`; test -n \"$L\" && tail -4 \"$L\" | sed 's/^/CPLOG /' && tail -300 \"$L\" | sed 's/^/CPFULL /'; \
          echo EHCI `sloginfo 2>/dev/null | grep -c 'Error on Control Transfer'`; \
          echo DIAGKB `du -sk {}/logs {}/logs.prev {}/snapshots {}/freeze-* 2>/dev/null | awk '{{s+=$1}} END {{print s+0}}'`; \
          grep -q 'CarPlay: nbt_carplay' {} 2>/dev/null && echo CPSTART",
@@ -842,7 +844,7 @@ fn check(nbt: &Nbt) -> R<()> {
     } else if cplog.is_empty() {
         println!("iPhone: never seen on USB since the last start");
         if !procs.is_empty() {
-            todo.push("iPhone not seen: NBT's own USB port (armrest, not the 12 V socket adapter), a data cable, no hub; iPhone unlocked; Settings > Screen Time > Content & Privacy > Allowed Apps: CarPlay on".into());
+            todo.push("iPhone not seen: HU Tool USB stick still in? It takes the NBT's only USB port: stick out (CarPlay runs without it), iPhone in. NBT's own USB port (armrest, not the 12 V socket adapter), a data cable, no hub; iPhone unlocked; Settings > Screen Time > Content & Privacy > Allowed Apps: CarPlay on".into());
         }
     } else {
         println!("iPhone, last CarPlay try:");
@@ -907,7 +909,7 @@ fn save_logs(nbt: &Nbt, target: &PathBuf) -> R<()> {
         add("fs/ram3/nbt-aa-native/knob.log", &tail.1)?;
     }
     let overview = nbt.run(&format!(
-        "uname -a; ls -l {} {}/slot-a {}/slot-b {}; pidin 2>&1 | grep -e native_service -e nbt_ -e NmeCmdLine; echo; echo USB:; usb -v 2>&1 | head -300; ls -l /dev/usb* /dev/io-usb* 2>&1",
+        "uname -a; ls -l {} {}/slot-a {}/slot-b {}; pidin 2>&1 | grep -e native_service -e nbt_ -e NmeCmdLine; echo; echo USB:; usb -v 2>&1 | sed -n 1,300p; ls -l /dev/usb* /dev/io-usb* 2>&1",
         q(RT_DIR)?, q(RT_DIR)?, q(RT_DIR)?, q(PLUGIN_DIR)?), b"", false)?.1;
     add("overview.txt", &overview)?;
     add("slog.txt", &nbt.run("sloginfo 2>/dev/null | tail -3000", b"", false)?.1)?;
