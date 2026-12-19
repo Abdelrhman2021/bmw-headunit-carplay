@@ -809,6 +809,34 @@ fn iphone_hint(log: &str, ehci_errors: usize) -> Option<&'static str> {
     None
 }
 
+/// Android Auto's steps (capture-N.log `AA_STEP` lines), the service state (status.txt) and the USB errors -> the fix to try.
+/// YouTube comments 2026-12-19: a phone stuck at "version exchange" and a loop back to "phone connected".
+fn android_hint(steps: &str, state: &str, ehci_errors: usize) -> Option<&'static str> {
+    if state.contains("unsupported_device") {
+        return Some("the device on the NBT's USB port did not offer Android Auto: take out USB sticks; the phone must be unlocked when you plug it in and have Android Auto (built in, or from the Play Store)");
+    }
+    if steps.contains("Protocol refused") {
+        return Some("the phone's Android Auto refused the car: update Android Auto and Google Play services on the phone (Play Store), restart the phone, plug in again");
+    }
+    let last = steps.lines().rev().find_map(|l| l.split_once("AA_STEP ").map(|(_, s)| s.trim())).unwrap_or("");
+    if last == "ready" {
+        return None;
+    }
+    if ehci_errors >= 3 {
+        return Some("USB errors on the cable: use a short, good data cable straight into the armrest USB port (no hub, no extension)");
+    }
+    if last.ends_with("version exchange") {
+        return Some("the phone never answered Android Auto (stuck at 'version exchange'): unlock the phone and answer every Android Auto question on its screen; in the phone's Android Auto settings turn on 'Add new cars to Android Auto' and remove this car under 'Previously connected cars'; force-stop Android Auto (Settings > Apps > Android Auto) or restart the phone, plug in again; still stuck: another short data cable");
+    }
+    if last.ends_with("TLS handshake") {
+        return Some("the phone stopped at Android Auto's secure handshake: check the date and time in iDrive, update Android Auto and Google Play services on the phone, plug in again");
+    }
+    if state.contains("replug_required") {
+        return Some("the phone stopped answering three times in a row: unplug it, force-stop Android Auto on the phone or restart the phone, plug in again; still the same: another short data cable");
+    }
+    None
+}
+
 /// The iDrive controller fix (upstream issues #93, #203): older NBT software serves its control link (DSYSMOSTServer) as
 /// version 4.3, while the CarPlay package opens 4.4, so the controller and the audio source switch never attach. The
 /// package's nbt_knob takes NBT_MOST_MINOR from the environment; this one line in the slots' boot.sh sets it to 3.
@@ -918,6 +946,9 @@ fn check(nbt: &Nbt) -> R<()> {
          pidin 2>/dev/null | grep -e native_service -e nbt_carplay -e nbt_decoder | sed 's/^/PROC /'; \
          test -f {} && echo CPOFF; \
          L=`ls -t {}/carplay-*.log {}/logs/carplay-*.log 2>/dev/null | sed -n 1p`; test -n \"$L\" && tail -4 \"$L\" | sed 's/^/CPLOG /' && tail -300 \"$L\" | sed 's/^/CPFULL /'; \
+         A=`ls -t {NATIVE_DIR}/capture-*.log {RT_DIR}/logs/capture-*.log 2>/dev/null | sed -n 1p`; test -n \"$A\" && grep -e AA_STEP -e 'Protocol refused' \"$A\" | tail -8 | sed 's/^/AASTEP /'; \
+         N={NATIVE_DIR}/native.log; test -f $N || N={RT_DIR}/logs/native.log; echo AAPHONE `grep -c 'step: Android phone found' $N 2>/dev/null`; \
+         grep '^state=' {NATIVE_DIR}/status.txt 2>/dev/null | sed 's/^/AASTATE /'; echo HUYEAR `date +%Y 2>/dev/null`; \
          echo EHCI `sloginfo 2>/dev/null | grep -c 'Error on Control Transfer'`; \
          echo DIAGKB `du -sk {}/logs {}/logs.prev {}/snapshots {}/freeze-* 2>/dev/null | awk '{{s+=$1}} END {{print s+0}}'`; \
          grep -q 'CarPlay: nbt_carplay' {} 2>/dev/null && echo CPSTART; \
@@ -979,23 +1010,43 @@ fn check(nbt: &Nbt) -> R<()> {
     }
     // iPhone: does nbt_carplay ever see it? (its session log appears only once an Apple device is on the NBT's USB)
     let cplog: Vec<&str> = out.lines().filter_map(|l| l.strip_prefix("CPLOG ")).collect();
+    // Android phone: native.log counts its plug-ins, the newest capture-N.log has the session's steps
+    let aa_steps: Vec<&str> = out.lines().filter_map(|l| l.strip_prefix("AASTEP ")).collect();
+    let android = !aa_steps.is_empty() || line("AAPHONE ").and_then(|n| n.parse::<u32>().ok()).unwrap_or(0) > 0;
+    let ehci: usize = line("EHCI ").and_then(|n| n.parse().ok()).unwrap_or(0);
     if out.contains("CPOFF") {
         todo.push(format!("CarPlay is switched off (file {RT_DIR}/carplay.off): uninstall + install, or delete that file"));
     } else if !procs.is_empty() && !out.contains("CPSTART") {
         todo.push("CarPlay did not start this boot: reboot the head unit once (after an install it starts from the next boot)".into());
     } else if cplog.is_empty() {
-        println!("iPhone: never seen on USB since the last start (CarPlay here works by USB cable only, not through iDrive's Bluetooth / Mobile devices)");
-        if !procs.is_empty() {
-            todo.push("iPhone not seen: CarPlay here works by USB cable only (do not pair it in iDrive's Bluetooth / Mobile devices menu). HU Tool USB stick still in? It takes the NBT's only USB port: click Make SSH permanent first (Open SSH tab), then stick out (CarPlay runs without it), iPhone in. NBT's own USB port (armrest, not the 12 V socket adapter), a data cable, no hub; iPhone unlocked; Settings > Screen Time > Content & Privacy > Allowed Apps: CarPlay on".into());
+        // an Android phone on USB instead: the iPhone lines would send its owner the wrong way
+        if !android {
+            println!("iPhone: never seen on USB since the last start (CarPlay here works by USB cable only, not through iDrive's Bluetooth / Mobile devices)");
+            if !procs.is_empty() {
+                todo.push("iPhone not seen: CarPlay here works by USB cable only (do not pair it in iDrive's Bluetooth / Mobile devices menu). HU Tool USB stick still in? It takes the NBT's only USB port: click Make SSH permanent first (Open SSH tab), then stick out (CarPlay runs without it), iPhone in. NBT's own USB port (armrest, not the 12 V socket adapter), a data cable, no hub; iPhone unlocked; Settings > Screen Time > Content & Privacy > Allowed Apps: CarPlay on".into());
+            }
         }
     } else {
         println!("iPhone, last CarPlay try:");
         cplog.iter().for_each(|l| println!("  {l}"));
         let full: Vec<&str> = out.lines().filter_map(|l| l.strip_prefix("CPFULL ")).collect();
-        let ehci = line("EHCI ").and_then(|n| n.parse().ok()).unwrap_or(0);
         if let Some(h) = iphone_hint(&full.join("\n"), ehci) {
             todo.push(h.to_string());
         }
+    }
+    if android {
+        println!("Android phone, last Android Auto try:");
+        if aa_steps.is_empty() {
+            println!("  plugged in, Android Auto did not start");
+        }
+        aa_steps.iter().skip(aa_steps.len().saturating_sub(4)).for_each(|l| println!("  {}", l.trim_start_matches("AA_STEP ")));
+        if let Some(h) = android_hint(&aa_steps.join("\n"), line("AASTATE ").unwrap_or(""), ehci) {
+            todo.push(h.into());
+        }
+    }
+    // upstream (2 reports): with the head unit's clock at 1 January 2000 Android Auto breaks off its session
+    if let Some(y) = line("HUYEAR ").and_then(|y| y.parse::<u32>().ok()).filter(|y| *y < 2020) {
+        todo.push(format!("the head unit's clock is at {y}: Android Auto breaks off with a wrong date. Set the date and time in iDrive (Settings > Time / Date), then plug the phone in again"));
     }
     if !warnings.is_empty() {
         println!("\nNotes:");
@@ -1018,7 +1069,8 @@ fn save_logs(nbt: &Nbt, target: &PathBuf) -> R<()> {
         sources.extend(nbt.listing(&dir)?.into_iter().map(|n| format!("{dir}/{n}")));
     }
     for p in ["/fs/ram3/nbt-aa-plugin.log", "/fs/ram3/nbt-aa-boot.log", "/fs/ram3/nbt-aa-state", "/fs/ram3/nbt-cluster.log",
-              "/fs/ram3/nbt-aa-native/native.log", SLOT_INFO, "/fs/ram3/nbt-reboot.log", GUARD_RAM] {
+              "/fs/ram3/nbt-aa-native/native.log", "/fs/ram3/nbt-aa-native/switch.log", "/fs/ram3/nbt-aa-native/reset.log",
+              "/fs/ram3/nbt-aa-native/status.txt", SLOT_INFO, "/fs/ram3/nbt-reboot.log", GUARD_RAM] {
         sources.push(p.to_string());
     }
     for n in ["slot", "slot-a/version", "slot-b/version", "vid.dpi", "boot.guard", "boot.guard.log"] {
@@ -1052,7 +1104,7 @@ fn save_logs(nbt: &Nbt, target: &PathBuf) -> R<()> {
         add("fs/ram3/nbt-aa-native/knob.log", &tail.1)?;
     }
     let overview = nbt.run(&format!(
-        "uname -a; ls -l {} {}/slot-a {}/slot-b {}; pidin 2>&1 | grep -e native_service -e nbt_ -e NmeCmdLine; echo; echo USB:; usb -v 2>&1 | sed -n 1,300p; ls -l /dev/usb* /dev/io-usb* 2>&1; echo; echo UNLOCK:; ls -l /var/opt/sys/libsrm* /var/opt/sys/srm.cfg 2>&1",
+        "uname -a; date; ls -l {} {}/slot-a {}/slot-b {}; pidin 2>&1 | grep -e native_service -e nbt_ -e NmeCmdLine; echo; echo USB:; usb -v 2>&1 | sed -n 1,300p; ls -l /dev/usb* /dev/io-usb* 2>&1; echo; echo UNLOCK:; ls -l /var/opt/sys/libsrm* /var/opt/sys/srm.cfg 2>&1",
         q(RT_DIR)?, q(RT_DIR)?, q(RT_DIR)?, q(PLUGIN_DIR)?), b"", false)?.1;
     add("overview.txt", &overview)?;
     add("slog.txt", &nbt.run("sloginfo 2>/dev/null | tail -3000", b"", false)?.1)?;
@@ -2317,6 +2369,19 @@ mod tests {
         assert_eq!(parse_df_avail("Filesystem 1k-blocks Used Available Capacity Mounted on\n/dev/a-very-long-name\n  2048000 900000 1148000 44% /var\n"), Some(1148000));
         assert_eq!(parse_df_avail("df: not found"), None);
         assert_eq!(parse_df_avail(""), None);
+    }
+
+    #[test]
+    fn android_hints() {
+        let ve = "AA_STEP Android Auto: version exchange";
+        assert!(android_hint(ve, "state=connecting", 0).unwrap().contains("Add new cars"));
+        assert!(android_hint(&format!("{ve}\nAA_STEP Android Auto: TLS handshake"), "", 0).unwrap().contains("date and time"));
+        assert!(android_hint(&format!("{ve}\nAA_STEP ready"), "state=replug_required", 9).is_none());
+        assert!(android_hint(ve, "", 5).unwrap().contains("USB errors"));
+        assert!(android_hint("", "state=unsupported_device", 0).unwrap().contains("USB sticks"));
+        assert!(android_hint("[AASession] Protocol refused: 1.6 status=1", "", 0).unwrap().contains("update Android Auto"));
+        assert!(android_hint("", "state=replug_required", 0).unwrap().contains("three times"));
+        assert!(android_hint("", "state=connecting", 0).is_none());
     }
 
     #[test]
