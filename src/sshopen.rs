@@ -199,7 +199,11 @@ fn answer_part<'a>(out: &'a str, cmd: &str) -> &'a str {
 
 /// the value in the answer to "getk SYS_DEBUG": the first number after the echo (0x01, 1, 0x00000001)
 fn parse_value(out: &str) -> Option<u32> {
-    answer_part(out, "getk SYS_DEBUG").split(|c: char| !c.is_ascii_alphanumeric()).find_map(|t| match t.strip_prefix("0x").or_else(|| t.strip_prefix("0X")) {
+    let ans = answer_part(out, "getk SYS_DEBUG");
+    // a real F10 NBT (12-18) answers NAME/TYPE/ID/MODIF/RGHTS/SIZE/VALUE lines: only VALUE counts
+    // (the first number was ID 0xf0004109, odd, so it read as "already 1" and nothing was stored)
+    let ans = ans.lines().find_map(|l| l.trim().strip_prefix("VALUE:")).unwrap_or(ans);
+    ans.split(|c: char| !c.is_ascii_alphanumeric()).find_map(|t| match t.strip_prefix("0x").or_else(|| t.strip_prefix("0X")) {
         Some(h) => u32::from_str_radix(h, 16).ok(),
         None => t.parse().ok(),
     })
@@ -390,6 +394,9 @@ mod tests {
         assert_eq!(parse_value("getk SYS_DEBUG\nSYS_DEBUG = 0x00000001\nsyset:> "), Some(1));
         assert_eq!(parse_value("getk SYS_DEBUG\n0\n"), Some(0));
         assert_eq!(parse_value("getk SYS_DEBUG\nno such key\n"), None);
+        let f10 = "getk SYS_DEBUG\n NAME: SYS_DEBUG\n TYPE: bool\n   ID: 0xf0004109\nMODIF: MODIFIER_SYSCTRL\nRGHTS: READ|WRITE\n SIZE: 0x1\nVALUE: 0x00\nsyset:Diagnose> ";
+        assert_eq!(parse_value(f10), Some(0));
+        assert_eq!(parse_value(&f10.replace("VALUE: 0x00", "VALUE: 0x01")), Some(1));
         assert!(prompt_at_end("connected\nsyset:> "));
         assert!(!prompt_at_end("connecting..."));
         assert!(prompt_at_end("# "));
