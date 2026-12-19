@@ -539,8 +539,8 @@ impl App {
     fn cic_ui(&mut self, ui: &mut egui::Ui, running: bool, ctx: &egui::Context) {
         ui.add_enabled_ui(!running, |ui| {
             ui.horizontal(|ui| {
-                ui.selectable_value(&mut self.cic_carplay, false, RichText::new("Android Auto").size(15.0));
                 ui.selectable_value(&mut self.cic_carplay, true, RichText::new("Apple CarPlay").size(15.0));
+                ui.selectable_value(&mut self.cic_carplay, false, RichText::new("Android Auto").size(15.0));
             });
         });
         let cp = self.cic_carplay;
@@ -633,6 +633,7 @@ impl App {
                     for g in all.into_iter().filter(|g| *g != u) {
                         self.app_group(ui, g, false, ctx);
                     }
+                    self.cic_group(ui);
                 });
             }
             None => {
@@ -640,8 +641,34 @@ impl App {
                 for g in all {
                     self.app_group(ui, g, false, ctx);
                 }
+                self.cic_group(ui);
             }
         }
+    }
+
+    /// CIC (iDrive 3) installs from a USB stick, not over the cable: its rows lead to the CIC tab, the choice already made
+    fn cic_group(&mut self, ui: &mut egui::Ui) {
+        egui::Frame::group(ui.style()).inner_margin(5.0).show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.spacing_mut().item_spacing.y = 3.0;
+            ui.horizontal_wrapped(|ui| {
+                ui.label(RichText::new("CIC (iDrive 3)").strong().color(BLUE).size(14.0));
+                ui.label(RichText::new("BMW 2009-2013, CIC HIGH. Installed from a USB stick on the CIC tab: no cable, no SSH.").weak().size(12.0));
+            });
+            for (name, carplay) in [("Apple CarPlay", true), ("Android Auto", false)] {
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new(name).strong().size(14.5));
+                    ui.label(RichText::new("new").small().color(AMBER));
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        let b = egui::Button::new(RichText::new("Make USB stick").strong().color(Color32::WHITE)).fill(BLUE).min_size(egui::vec2(186.0, 28.0));
+                        if ui.add(b).clicked() {
+                            self.cic_carplay = carplay;
+                            self.tab = 4;
+                        }
+                    });
+                });
+            }
+        });
     }
 
     /// full: each app with its description below (your head unit); else one line each, description on hover
@@ -1077,7 +1104,7 @@ pub fn run(exe_dir: PathBuf) {
     let dir = exe_dir.clone();
     let app = App { password: Some(saved_password(&exe_dir)).filter(|p| !p.is_empty()).unwrap_or_else(|| crate::DEFAULT_PASSWORD.to_string()), remember: true, host_key: std::env::var("NBT_HOST_KEY").unwrap_or_default(), radxa_key: std::env::var("NBT_RADXA_HOST_KEY").unwrap_or_default(), exe_dir, confirm: None, close_warned: false, s: s.clone(), auto: None, tab: 0, wifi: String::new(), wifi_pw: String::new(), remote_addr: String::new(), remote_code: String::new(),
         shot: crate::test_hook("NBT_GUI_SHOT").map(|p| (PathBuf::from(p), crate::test_hook("NBT_GUI_SHOT_REMOTE").is_some(), std::time::Instant::now())), shot_sent: false,
-        en_carplay: crate::test_hook("NBT_GUI_CARPLAY").is_some(), evo_aa: crate::test_hook("NBT_GUI_EVOAA").is_some(), unlock_file: String::new(), cic_cert: String::new(), cic_pkey: String::new(), cic_carplay: false, app_for: None,
+        en_carplay: crate::test_hook("NBT_GUI_CARPLAY").is_some(), evo_aa: crate::test_hook("NBT_GUI_EVOAA").is_some(), unlock_file: String::new(), cic_cert: String::new(), cic_pkey: String::new(), cic_carplay: true, app_for: None,
         unlock_then: crate::test_hook("NBT_GUI_UNLOCK").map(|_| &APPS[0]) };
     let mut app = app;
     app.auto = match crate::test_hook("NBT_GUI_TEST").as_deref() {
