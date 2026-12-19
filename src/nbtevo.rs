@@ -191,12 +191,24 @@ fn unstage(nbt: &Nbt, on: &str) {
 fn on_unit(nbt: &Nbt, on: &str, args: &str, secs: u64) -> R<(i32, String)> {
     // its output goes to a file on the unit, read after: a dropped link never cuts the installer off half way
     // (writing to the closed link would stop it)
-    let (code, out) = nbt.run_t(&format!(
-        "{on}/bin/sh {STAGE}/{SCRIPT} {args} > {STAGE}/run.log 2>&1 < /dev/null; R=$?; cat {STAGE}/run.log; exit $R"
-    ), b"", false, secs)?;
+    let (code, out) = nbt.run_t(&on_unit_cmd(on, args), b"", false, secs)?;
     let out = String::from_utf8_lossy(&out).into_owned();
     out.lines().filter(|l| !l.trim().is_empty()).for_each(|l| println!("    {l}"));
     Ok((code, out))
+}
+
+/// The whole line runs on hu-omap, the log's redirect and read-back too: from hu-jacinto (where a real EVO's SSH answers,
+/// 12-18 customer) `on -f hu-omap` took only the first command, the redirect into hu-omap's /fs/sda1 failed on
+/// hu-jacinto, and the installer stopped (1) with no output and never ran.
+fn on_unit_cmd(on: &str, args: &str) -> String {
+    format!("{on}/bin/ksh -c '/bin/sh {STAGE}/{SCRIPT} {args} > {STAGE}/run.log 2>&1 < /dev/null; R=$?; cat {STAGE}/run.log; exit $R'")
+}
+
+#[test]
+fn on_unit_runs_wholly_on_omap() {
+    let c = on_unit_cmd("on -f hu-omap ", "install --yes");
+    let inside = c.strip_prefix("on -f hu-omap /bin/ksh -c '").and_then(|r| r.strip_suffix("'")).expect("one quoted line on hu-omap");
+    assert!(inside.contains("> /fs/sda1/opt/carplay-advanced-upload/run.log") && inside.ends_with("exit $R") && !inside.contains('\''));
 }
 
 fn now() -> u64 {
