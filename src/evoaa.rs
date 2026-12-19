@@ -176,7 +176,8 @@ fn unsend(nbt: &Nbt, on: &str) {
 /// the uploaded script, its output to a file on the unit (a dropped link never cuts it off), its lines shown indented
 fn run_script(nbt: &Nbt, on: &str, secs: u64) -> R<(i32, String)> {
     let (code, out) = nbt.run_t(&format!(
-        "{on}/bin/ksh {UPLOAD}/run.sh > {UPLOAD}/run.log 2>&1 < /dev/null; R=$?; cat {UPLOAD}/run.log; exit $R"
+        // all of it on hu-omap: from hu-jacinto `on` took only the first command (see nbtevo::on_unit_cmd)
+        "{on}/bin/ksh -c '/bin/ksh {UPLOAD}/run.sh > {UPLOAD}/run.log 2>&1 < /dev/null; R=$?; cat {UPLOAD}/run.log; exit $R'"
     ), b"", false, secs)?;
     let out = String::from_utf8_lossy(&out).into_owned();
     out.lines().filter(|l| !l.trim().is_empty() && !l.contains("_DONE") && !l.starts_with("FIREWALL_") && l.trim() != "WARN_RW").for_each(|l| println!("    {l}"));

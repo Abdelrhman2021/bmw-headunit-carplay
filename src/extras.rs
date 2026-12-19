@@ -150,7 +150,8 @@ fn hud_job(o: &Opts, nbt: &Nbt, on: &str) -> R<()> {
     if code != 0 {
         return Err("Could not write to the head unit (storage full or read-only?). Nothing was installed.".into());
     }
-    let r = nbt.run_t(&format!("{on}/bin/ksh {HUD_RUN} 2>&1; R=$?; rm -f {HUD_RUN}; exit $R"), &payload, false, 240);
+    // all of it on hu-omap, the clean-up too (from hu-jacinto `on` took only the first command)
+    let r = nbt.run_t(&format!("{on}/bin/ksh -c '/bin/ksh {HUD_RUN} 2>&1; R=$?; rm -f {HUD_RUN}; exit $R'"), &payload, false, 240);
     let (code, out) = match r {
         Ok(v) => v,
         Err(e) if e.starts_with(LINK) => return Err(format!("{e}: the link dropped while HUD Plus was working on the head unit. \
