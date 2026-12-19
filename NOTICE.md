@@ -118,6 +118,23 @@ permission. It includes mbed TLS 3.6.7 (Apache License 2.0).
 
 > Required Notice: Copyright (c) 2026 josemalm32 (https://github.com/josemalm32)
 
+## The CIC CarPlay package (not part of this program)
+
+With Apple CarPlay picked, the CIC tab puts CarPlay from bmw-cic-mmi on the USB stick
+(<https://github.com/wdijahah/bmw-cic-mmi>). It is not part of this program and not in its release zip: the installer
+downloads the project's official release when the stick is made and refuses any other file.
+
+- release: <https://github.com/wdijahah/bmw-cic-mmi/releases/tag/2026.12.15>
+- file: `cic_cpl-2026.12.15.zip`
+- sha256: `67d7f73034ffdf02eb4101325b0a7a7abb36d909a988e414a950cbbf5a6884a2`
+
+Its files are copied unchanged, licence files included. No MFi identity is in that zip or in this program; each user
+adds their own. CPPlugin, libcicplay and the c64avc decoder are licensed under the GNU General Public License v3.0;
+its `cicaalive` and `dspload` come from AAPlugin and stay under the PolyForm Noncommercial License 1.0.0
+(Required Notice: Copyright (c) 2026 josemalm32). Its NOTICE file lists mbed TLS, lwIP and its other parts.
+
+> Copyright (C) 2026 CPL-CIC_Plugin contributors
+
 ## The packages folder of the release zip
 
 The release zip also carries all five packages above in a folder of their own (`packages`), each the official
