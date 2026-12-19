@@ -286,6 +286,10 @@ fn verdict(report: &str, pl: &Plugin) -> Result<String, String> {
         };
     }
     if !pl.carplay {
+        // the plugin's own words when the CIC software is not C1A / C16A: it changed nothing
+        if report.contains("HmiMain distinto") {
+            return Err("This CIC's software is not C1A or C16A: Android Auto cannot work on it, and nothing was changed.".into());
+        }
         return Ok("The CIC ran the installer: its report is below. On CIC software C1A or C16A: Multimedia > Android Auto.".into());
     }
     if has("DSP_PATCH_FAILED_UNKNOWN_DSP_IMAGE") {

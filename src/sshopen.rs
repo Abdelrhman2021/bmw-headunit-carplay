@@ -77,6 +77,10 @@ pub(crate) fn format_fat32(root: &str) -> R<()> {
         return Ok(());
     }
     let letter = root.chars().next().ok_or("bad drive")?;
+    // Windows makes FAT32 only up to 32 GB: say so before trying (the error text always contains "FAT32", so it cannot tell)
+    if drive_bytes(root).is_some_and(|b| b > 32 * 1024 * 1024 * 1024) {
+        return Err(format!("{root} is bigger than 32 GB: Windows cannot format it as FAT32. Use a USB stick of 32 GB or less. Nothing was erased."));
+    }
     use std::os::windows::process::CommandExt;
     let out = std::process::Command::new("powershell")
         .args(["-NoProfile", "-NonInteractive", "-Command",
@@ -85,13 +89,22 @@ pub(crate) fn format_fat32(root: &str) -> R<()> {
         .output()
         .map_err(|e| format!("Could not format {root}: {e}"))?;
     if !out.status.success() {
-        let msg = String::from_utf8_lossy(&out.stderr);
-        let over32 = msg.contains("size") || msg.contains("32");
         return Err(format!(
-            "Could not format {root} as FAT32{}. Format it yourself (right-click the drive > Format > FAT32), then click Prepare USB stick again.",
-            if over32 { " (Windows formats FAT32 only up to 32 GB: use a smaller stick)" } else { "" }));
+            "Could not format {root} as FAT32. Format it yourself (right-click the drive > Format > FAT32), then click Prepare USB stick again."));
     }
     Ok(())
+}
+
+/// the drive's whole size in bytes, None when Windows cannot say
+#[cfg(windows)]
+fn drive_bytes(root: &str) -> Option<u64> {
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GetDiskFreeSpaceExW(root: *const u16, free: *mut u64, total: *mut u64, total_free: *mut u64) -> i32;
+    }
+    let w: Vec<u16> = root.encode_utf16().chain([0]).collect();
+    let (mut a, mut total, mut c) = (0u64, 0u64, 0u64);
+    (unsafe { GetDiskFreeSpaceExW(w.as_ptr(), &mut a, &mut total, &mut c) } != 0).then_some(total)
 }
 #[cfg(not(windows))]
 pub(crate) fn format_fat32(_root: &str) -> R<()> {
@@ -105,7 +118,8 @@ fn looks_like_unlock(data: &[u8]) -> bool {
 
 /// the one USB stick to use: --drive, or the only removable drive (or the only FAT32 one)
 pub(crate) fn pick_stick(o: &Opts) -> R<(String, String)> {
-    let drives = removable_drives();
+    // an empty card-reader slot is a removable drive with no media: never a choice, never "more than one stick"
+    let drives: Vec<_> = removable_drives().into_iter().filter(|(_, f)| f != "not ready").collect();
     Ok(match &o.drive {
         Some(d) => {
             let want = d.trim_end_matches(['\\', '/']).to_uppercase();
@@ -115,6 +129,8 @@ pub(crate) fn pick_stick(o: &Opts) -> R<(String, String)> {
         None => match &drives[..] {
             [one] => one.clone(),
             [] => return Err("No USB stick in this laptop. Put in an empty USB stick formatted FAT32, then try again.".into()),
+            // formatting erases: with two drives in (a camera SD card, a second stick) it never guesses which
+            many if o.format => return Err(format!("More than one USB stick or memory card in this laptop ({}): take out all but the one for the car, then try again. Nothing was erased.", many.iter().map(|(r, _)| r.as_str()).collect::<Vec<_>>().join(", "))),
             many => {
                 let fat: Vec<_> = many.iter().filter(|(_, f)| f.eq_ignore_ascii_case("FAT32")).collect();
                 match &fat[..] {
