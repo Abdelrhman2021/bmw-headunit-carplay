@@ -4,7 +4,8 @@ A free one-click Windows installer that puts CarPlay / Android Auto on BMW NBT (
 Advanced Settings on NBT EVO (iDrive 5 / 6: it improves CarPlay that already works, it does not activate it) and Android Auto or Apple CarPlay on EntryNav2 head units, from the ENET cable or remotely. **[Download the latest version](../../releases/latest)**
 
 **New: Apple CarPlay on CIC (iDrive 3, BMW 2009-2013)**, from a USB stick, no cable and no SSH:
-[CIC steps and the 3 checks](#carplay-on-cic).
+[CIC steps and the 3 checks](#carplay-on-cic). **New: more apps** (HUD Plus, ID6 Apps, BoostDeck, ShiftDeck, Engine
+Fault Codes, and the mgu Store with every iDrive 7 / 8 app): [see the list](#more-apps-hud-plus-id6-apps-boostdeck-shiftdeck-engine-fault-codes-idrive-78).
 
 Free for everyone: no licence, no account.
 
@@ -245,6 +246,50 @@ Android Auto), with directions in the cluster and the HUD.
   it does not connect.
 - **Uninstall** puts the firewall back as it was and removes it. NBT-AAD is free of charge and under the PolyForm
   Noncommercial License 1.0.0: never sold or bundled with anything sold.
+
+## More apps: HUD Plus, ID6 Apps, BoostDeck, ShiftDeck, Engine Fault Codes, iDrive 7/8
+
+Apps by other authors, in the Apps list: pick your head unit at the top of the list (after a **Check** the app picks
+it for you). Every row says in one line what the app does; **In the car** under it says where it shows up, what it
+changes on the head unit and how it comes off. Same rules as the rest: each is the author's official
+release, checked and never changed; **Install** puts it on, **Remove** takes it off (second click to confirm).
+
+| App | Head unit | What it does | After install |
+|---|---|---|---|
+| [HUD Plus](https://github.com/LeongKY/HUD-Plus) by LeongKY | NBT EVO with the factory HUD | More head-up display pages: shift light, navigation, driving data. The HUD layout (wide F15 or F30) is found by itself. Tested on X5 F15 and 3 Series F30. | My Vehicle > HUD Plus > tick **HUD+ Enable**. Untick it before you update or remove. |
+| [ID6 Apps](https://github.com/CalgonDD/Custom-ID6-Apps) by CalgonDD | NBT EVO, iDrive 6 | 14 apps: boost, shift light, temperatures, fault codes, service history, 0-100 timer and more. | **Open installer** opens its author's own installer (checked, unchanged): Find car, root password, screen size, Connect, Check compatibility, tick your apps, Install selected apps, Restart iDrive. Leave **MStrobe** and **MApps** off: they flash the car's outside lights. |
+| [BoostDeck](https://github.com/CallMeLewis/EntryNav-Apps) by CallMeLewis | EntryNav2 | Eight live engine readings (boost, air-fuel ratio, temperatures). Made on a B58. | My Vehicle > BoostDeck |
+| [ShiftDeck](https://github.com/CallMeLewis/EntryNav-Apps) | EntryNav2 | Rev bar with shift lights, and road speed. | My Vehicle > ShiftDeck |
+| [Engine Fault Codes](https://github.com/CallMeLewis/EntryNav-Apps) | EntryNav2 | Read and clear the engine's fault codes. | My Vehicle > Engine Fault Codes |
+
+- SSH must already be open on the head unit (NBT EVO / EntryNav2: their own SSH unlock).
+- The EntryNav2 apps run their own check first: if it says no (for example "restart the unit first"), nothing is
+  installed and the app shows its reason. Remove keeps their settings.
+- Not working? Ask on the app's own project page (linked above): they made it.
+
+### iDrive 7 / 8 (MGU head unit, most G series from 2019): the mgu Store
+
+| App | What it does |
+|---|---|
+| [mgu Store](https://github.com/robertnisipeanu/mgu-store) by Robert Nisipeanu and IterioDev | An app store on the car's screen. Every app below is installed, updated and removed there. |
+| Redline, G-Force, timers, dyno ([idrive7-apps](https://github.com/cauliflowermossgrape/idrive7-apps)) | Rev bar and shift lights (also on the HUD), G-meter, 0-100 and drag timers, virtual dyno, brake test, oil warm-up. |
+| M Vitals, Live Data, Service | Sport gauges, your own gauge screens and trips, the service items, ZF 8HP gearbox data. Read only. |
+| eDrive | Plug-in hybrids: real electric range, battery health, charge log. |
+| Fault Scanner, Engine Config, Ambient | Fault codes of every control unit (and clearing them), the exhaust flap and the ambient light colour by driving mode. These send commands to the car: read the codes before you clear them; the exhaust flap comes switched off until you arm it. |
+| Doom | Freedoom, for when you are parked. |
+| Maps on cluster ([idrive-apps](https://github.com/robertnisipeanu/idrive-apps)) | Your phone's CarPlay or Android Auto map on the instrument cluster, and on the HUD (experimental). |
+| car-apps, System Monitor | More apps and tools (car-apps mostly iDrive 8). |
+
+1. Root SSH must already be on, and you need root's key file (`id_rsa`) from the tool you turned it on with. This app
+   does not turn SSH on for iDrive 7 / 8: that takes a firmware flash which wipes the head unit's coding.
+2. Laptop with internet, on the car's Wi-Fi hotspot or the ENET cable. Car parked, on a charger or engine running.
+3. Apps list > **iDrive 7/8** > mgu Store > **Open installer**. Its author's installer (checked, unchanged) opens in a
+   window of its own: it finds the head unit, asks for the key file, installs the Store, and asks to restart the head
+   unit: answer `y`.
+4. On the car: **Apps > Store**: tick what you want. **Remove** in our list takes everything the Store put on the
+   head unit off again (it asks first).
+
+The Store sends an anonymous usage count once a day; Store > Settings > **Share usage statistics** turns it off.
 
 ## CIC head units (iDrive 3): CarPlay and Android Auto
 

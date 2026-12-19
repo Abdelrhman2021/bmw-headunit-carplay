@@ -28,6 +28,9 @@ const ENTRYNAV2: &str = "https://github.com/Jiraiya43/EntryNav2-Android-Auto";
 const ENCARPLAY: &str = "https://github.com/oguzkarcan/EntryNav2-CarPlay";
 const NBTEVO: &str = "https://github.com/st1ng/nbtevo-carplay-advanced";
 const NBTAAD: &str = "https://github.com/Sq00ky/Supra-iDrive6-Android-Auto";
+const HUDPLUS: &str = "https://github.com/LeongKY/HUD-Plus";
+const ID6APPS: &str = "https://github.com/CalgonDD/Custom-ID6-Apps";
+const ENAPPS: &str = "https://github.com/CallMeLewis/EntryNav-Apps";
 
 /// The window icon (neutral, drawn for this app), 64 x 64 RGBA (made from the .ico by build.rs's helper, see icon/README).
 fn icon() -> egui::IconData {
@@ -56,6 +59,11 @@ fn about(ui: &mut egui::Ui) {
             ("Oğuz Karcan", "EntryNav2-CarPlay: Apple CarPlay on EntryNav2", ENCARPLAY),
             ("josemalm32", "AAPlugin: Android Auto on CIC HIGH", crate::cic::PROJECT),
             ("bmw-cic-mmi contributors", "CPPlugin: Apple CarPlay on CIC HIGH", crate::cic::CPL_PROJECT),
+            ("LeongKY", "HUD Plus: more head-up display pages on NBT EVO", HUDPLUS),
+            ("CalgonDD", "ID6 Apps: gauges and tools under My Vehicle on NBT EVO", ID6APPS),
+            ("CallMeLewis", "EntryNav-Apps: BoostDeck, ShiftDeck, Engine Fault Codes on EntryNav2", ENAPPS),
+            ("Robert Nisipeanu and IterioDev", "mgu Store: the app store for iDrive 7 / 8, and Maps on cluster", MGU_STORE),
+            ("cauliflowermossgrape", "idrive7-apps: Redline, M Vitals, eDrive, Fault Scanner and more on iDrive 7", IDRIVE7_APPS),
         ] {
             ui.horizontal_wrapped(|ui| {
                 ui.label(RichText::new(who).strong());
@@ -152,6 +160,25 @@ fn about(ui: &mut egui::Ui) {
             and its other parts.\n\
             Copyright (C) 2026 CPL-CIC_Plugin contributors", crate::cic::CPL_VERSION));
         link(ui, crate::cic::CPL_PROJECT, crate::cic::CPL_PROJECT);
+        ui.add_space(8.0);
+        ui.label(RichText::new("More apps from other authors").strong());
+        ui.label(format!("HUD Plus {} by LeongKY (NBT EVO): the official release zip, checked against its sha256, installed by the \
+            release's own head-unit script, every file unchanged. MIT License; its menu plugin (libHUDPlus.so) is under the PolyForm \
+            Noncommercial License 1.0.0: not for commercial use.\n\
+            Required Notice: Copyright 2026 nbtevo-carplay-advanced contributors\n\
+            Required Notice: Copyright (c) 2026 nanaisu - NBT-AAD (https://github.com/Sq00ky/Supra-iDrive6-Android-Auto)\n\
+            ID6 Apps {} by CalgonDD (NBT EVO): its own installer, the official release, checked against its sha256 and opened \
+            unchanged; it installs the apps itself. MIT License; the third-party licences are in its folder.\n\
+            BoostDeck, ShiftDeck and Engine Fault Codes {} by CallMeLewis (EntryNav-Apps, EntryNav2): each its official release \
+            archive, checked against its sha256 and installed unchanged by its own setup.sh. MIT License.\n\
+            mgu Store by Robert Nisipeanu and IterioDev (iDrive 7 / 8): its own installer ({}), the official release, checked \
+            against its sha256 and opened unchanged in a window of its own; the Store then installs every app on the car itself, \
+            from its authors' own sources (idrive7-apps by cauliflowermossgrape, MIT; idrive-apps by Robert Nisipeanu, \
+            GPL-3.0-or-later; car-apps by IterioDev; idrive7-system-monitor by hexlay). mgu Store: GPL-3.0-or-later.",
+            crate::extras::HUD_VERSION, crate::extras::ID6_VERSION, crate::extras::EN_VERSION, crate::extras::MGU_VERSION));
+        for u in [HUDPLUS, ID6APPS, ENAPPS, MGU_STORE, IDRIVE7_APPS] {
+            link(ui, u, u);
+        }
     });
 }
 
@@ -225,6 +252,9 @@ struct App {
     cic_rhd: bool, // CIC CarPlay: a right-hand-drive car
     cic_carplay: bool, // CIC: Apple CarPlay (bmw-cic-mmi, the user's MFi identity) instead of Android Auto
     app_for: Option<Unit>, // the Apps list: the next install / uninstall is for this kind of head unit only
+    app_id: Option<&'static str>, // the Apps list: one of the more apps (extras.rs) for the next install / uninstall
+    group: Unit, // the Apps list shows this head unit's apps
+    seen_unit: Option<Unit>, // the head unit the last Check found: the list follows it once
     unlock_then: Option<&'static AppEntry>, // Install on an NBT with SSH closed: open it with the stick, then this app
 }
 
@@ -300,6 +330,7 @@ impl App {
     fn start(&mut self, action: &'static str, ctx: &egui::Context) {
         self.confirm = None;
         let app_for = self.app_for.take(); // one job only: a later Check or Reboot is for any head unit
+        let app_id = self.app_id.take();
         let radxa = action.starts_with("radxa");
         let remote = remote_target(&self.remote_addr, &self.remote_code);
         if !radxa && remote.is_none() && self.link_requested() { return; }
@@ -338,6 +369,9 @@ impl App {
         }
         if let Some(u) = app_for.filter(|_| matches!(action, "install" | "uninstall")) {
             cmd.args(["--for", u.arg()]); // the job refuses another kind of head unit before sending anything
+        }
+        if let Some(a) = app_id.filter(|_| matches!(action, "install" | "uninstall")) {
+            cmd.args(["--app", a]);
         }
         if action == "ssh-stick" {
             cmd.arg("--format"); // the app makes the stick ready (erases it, FAT32); the button asked twice first
@@ -684,115 +718,146 @@ impl App {
 
     /// the Apps list: your head unit's add-ons first; the others folded away (before a Check: all of them)
     fn apps_ui(&mut self, ui: &mut egui::Ui, unit: Option<Unit>, ctx: &egui::Context) {
-        ui.label(RichText::new(match unit {
-            Some(u) => format!("Apps for your {}", u.name()),
-            None => "Apps - not sure which head unit you have? Click Check: the app finds out.".to_string(),
-        }).strong().size(15.0));
+        // a Check that found the head unit shows its apps; the user can still look at any other
+        if unit.is_some() && unit != self.seen_unit {
+            self.seen_unit = unit;
+            self.group = unit.unwrap_or(Unit::Nbt);
+        }
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing.x = 4.0;
+            ui.label(RichText::new("Apps for").strong().size(15.0));
+            for g in Unit::ALL {
+                let text = if unit == Some(g) { format!("{} (yours)", g.short()) } else { g.short().to_string() };
+                ui.selectable_value(&mut self.group, g, RichText::new(text).size(13.5)).on_hover_text(g.note());
+            }
+        });
+        let g = self.group;
+        ui.add(egui::Label::new(RichText::new(g.note()).weak().size(12.0)).wrap());
+        if unit.is_none() && matches!(g, Unit::Nbt | Unit::Evo | Unit::EntryNav2) {
+            ui.label(RichText::new("Not sure which head unit? Click Check: the app finds out and shows its apps.").weak().size(12.0));
+        }
         let total = crate::ALL_PACKAGES.len();
         let packages = self.s.lock().unwrap().packages; // None: still looking (a few seconds): no line yet
-        if let Some(n) = packages {
-            if n == total {
+        match packages {
+            Some(n) if n == total => {
                 ui.label(RichText::new("All app packages are on this laptop, checked: Install works in the car without internet.").small().color(GREEN));
-            } else {
+            }
+            Some(n) => {
                 ui.label(RichText::new(format!("{n} of {total} app packages on this laptop. Open this app once with internet (Wi-Fi) before you go to the car: it gets the rest by itself.")).small().color(ORANGE));
             }
+            None => {}
         }
-        let all = [Unit::Nbt, Unit::Evo, Unit::EntryNav2];
-        match unit {
-            Some(u) => {
-                self.app_group(ui, u, true, ctx);
-                egui::CollapsingHeader::new("Other head units").default_open(false).show(ui, |ui| {
-                    for g in all.into_iter().filter(|g| *g != u) {
-                        self.app_group(ui, g, false, ctx);
-                    }
-                    self.cic_group(ui);
-                });
-            }
-            None => {
-                // all of them, one line each, so the window still shows the result and Details
-                for g in all {
-                    self.app_group(ui, g, false, ctx);
-                }
-                self.cic_group(ui);
-            }
-        }
-    }
-
-    /// CIC (iDrive 3) installs from a USB stick, not over the cable: its rows lead to the CIC tab, the choice already made
-    fn cic_group(&mut self, ui: &mut egui::Ui) {
-        egui::Frame::group(ui.style()).inner_margin(5.0).show(ui, |ui| {
+        egui::Frame::group(ui.style()).inner_margin(6.0).show(ui, |ui| {
             ui.set_width(ui.available_width());
-            ui.spacing_mut().item_spacing.y = 3.0;
-            ui.horizontal_wrapped(|ui| {
-                ui.label(RichText::new("CIC (iDrive 3)").strong().color(BLUE).size(14.0));
-                ui.label(RichText::new("BMW 2009-2013, CIC HIGH. Installed from a USB stick on the CIC tab: no cable, no SSH.").weak().size(12.0));
-            });
-            for (name, carplay) in [("Apple CarPlay", true), ("Android Auto", false)] {
-                ui.horizontal(|ui| {
-                    ui.label(RichText::new(name).strong().size(14.5));
-                    ui.label(RichText::new("new").small().color(AMBER));
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        let b = egui::Button::new(RichText::new("Make USB stick").strong().color(Color32::WHITE)).fill(BLUE).min_size(egui::vec2(186.0, 28.0));
-                        if ui.add(b).clicked() {
-                            self.cic_carplay = carplay;
-                            self.tab = 4;
-                        }
-                    });
-                });
+            ui.spacing_mut().item_spacing.y = 2.0;
+            let rows: Vec<&'static AppEntry> = APPS.iter().filter(|a| a.unit == g).collect();
+            for (i, a) in rows.iter().enumerate() {
+                if i > 0 {
+                    ui.separator();
+                }
+                self.app_row(ui, a, ctx);
             }
         });
     }
 
-    /// full: each app with its description below (your head unit); else one line each, description on hover
-    fn app_group(&mut self, ui: &mut egui::Ui, g: Unit, full: bool, ctx: &egui::Context) {
-        egui::Frame::group(ui.style()).inner_margin(if full { 8.0 } else { 5.0 }).show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            ui.spacing_mut().item_spacing.y = if full { 6.0 } else { 3.0 };
-            ui.horizontal_wrapped(|ui| {
-                ui.label(RichText::new(g.name()).strong().color(BLUE).size(14.0));
-                ui.label(RichText::new(g.note()).weak().size(12.0));
-            });
-            for a in APPS.iter().filter(|a| a.unit == g) {
-                let about = format!("{}  By {}.", a.what, a.by);
-                ui.horizontal(|ui| {
-                    ui.label(RichText::new(a.name).strong().size(14.5)).on_hover_text(&about);
-                    if a.new {
-                        ui.label(RichText::new("new").small().color(AMBER));
+    /// one app: name and buttons, what it does in one line, and what it does in the car on a click
+    fn app_row(&mut self, ui: &mut egui::Ui, a: &'static AppEntry, ctx: &egui::Context) {
+        ui.horizontal(|ui| {
+            ui.label(RichText::new(a.name).strong().size(14.5));
+            if a.new {
+                ui.label(RichText::new("new").small().color(AMBER));
+            }
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| match a.btn {
+                Btn::InStore => {
+                    ui.label(RichText::new("in the Store").weak().size(12.0));
+                }
+                Btn::Stick(carplay) => {
+                    // CIC installs from a USB stick, not over the cable: the CIC tab, the choice already made
+                    if ui.add(Self::blue("Make USB stick", 186.0)).clicked() {
+                        self.cic_carplay = carplay;
+                        self.tab = 4;
                     }
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        let armed = self.confirm == Some(a.id);
-                        let mut rm = egui::Button::new(if armed { "Sure? Remove" } else { "Remove" }).min_size(egui::vec2(84.0, 28.0));
+                }
+                Btn::Open(action, label) => {
+                    // its author's installer, on this laptop: it connects, installs and removes by itself
+                    if ui.add(Self::blue(label, 186.0)).clicked() {
+                        self.start(action, ctx);
+                    }
+                }
+                Btn::Pair((first, first_label), (second, second_label)) => {
+                    self.armed(ui, a.id, second_label, second, ctx);
+                    let sure = first.starts_with("knob"); // a fix restarts the head unit: asked twice
+                    if sure {
+                        let key = first;
+                        let armed = self.confirm == Some(key);
+                        let mut b = Self::blue(if armed { "Sure?" } else { first_label }, 96.0);
                         if armed {
-                            rm = rm.fill(RED.gamma_multiply(0.35));
+                            b = b.fill(RED.gamma_multiply(0.6));
                         }
-                        if ui.add(rm).clicked() {
-                            if armed {
-                                self.pick(a);
-                                self.start("uninstall", ctx);
-                            } else {
-                                self.confirm = Some(a.id);
-                            }
+                        if ui.add(b).clicked() {
+                            if armed { self.start(first, ctx) } else { self.confirm = Some(key) }
                         }
-                        let inst = egui::Button::new(RichText::new("Install").strong().color(Color32::WHITE)).fill(BLUE).min_size(egui::vec2(96.0, 28.0));
-                        if ui.add(inst).clicked() {
-                            let no_ssh = self.s.lock().unwrap().car.is_none() && remote_target(&self.remote_addr, &self.remote_code).is_none();
-                            if a.unit == Unit::Nbt && no_ssh {
-                                // SSH closed (a stock NBT): the stick steps first, then the app goes on by itself
-                                self.unlock_then = Some(a);
-                                self.s.lock().unwrap().action = ""; // only the Make SSH permanent of this flow leads on
-                                self.tab = 3;
-                            } else {
-                                self.pick(a);
-                                self.start("install", ctx);
-                            }
-                        }
-                    });
-                });
-                if full {
-                    ui.add(egui::Label::new(RichText::new(about).weak().size(12.0)).wrap());
+                    } else if ui.add(Self::blue(first_label, 96.0)).clicked() {
+                        self.start(first, ctx);
+                    }
                 }
-            }
+                Btn::App => {
+                    if self.armed(ui, a.id, "Remove", "uninstall", ctx) {
+                        self.pick(a);
+                        self.start("uninstall", ctx);
+                    }
+                    if ui.add(Self::blue("Install", 96.0)).clicked() {
+                        let no_ssh = self.s.lock().unwrap().car.is_none() && remote_target(&self.remote_addr, &self.remote_code).is_none();
+                        if a.unit == Unit::Nbt && no_ssh {
+                            // SSH closed (a stock NBT): the stick steps first, then the app goes on by itself
+                            self.unlock_then = Some(a);
+                            self.s.lock().unwrap().action = ""; // only the Make SSH permanent of this flow leads on
+                            self.tab = 3;
+                        } else {
+                            self.pick(a);
+                            self.start("install", ctx);
+                        }
+                    }
+                }
+            });
         });
+        ui.add(egui::Label::new(RichText::new(a.what).weak().size(12.0)).wrap());
+        egui::CollapsingHeader::new(RichText::new("In the car").size(12.0)).id_salt(a.id).default_open(crate::test_hook("NBT_GUI_INCAR").as_deref() == Some(a.id)).show(ui, |ui| {
+            ui.add(egui::Label::new(RichText::new(a.car).size(12.5)).wrap());
+            ui.horizontal_wrapped(|ui| {
+                ui.label(RichText::new("Made by").size(12.0).weak());
+                if a.url.is_empty() {
+                    ui.label(RichText::new(a.by).size(12.0));
+                } else {
+                    ui.hyperlink_to(RichText::new(a.by).size(12.0), a.url);
+                }
+            });
+        });
+    }
+
+    /// a Remove / Undo button: asks once more before its job; true when the job should start now (Btn::App picks it)
+    fn armed(&mut self, ui: &mut egui::Ui, key: &'static str, label: &str, action: &'static str, ctx: &egui::Context) -> bool {
+        let armed = self.confirm == Some(key);
+        let mut b = egui::Button::new(if armed { "Sure?" } else { label }).min_size(egui::vec2(84.0, 26.0));
+        if armed {
+            b = b.fill(RED.gamma_multiply(0.35));
+        }
+        if !ui.add(b).clicked() {
+            return false;
+        }
+        if !armed {
+            self.confirm = Some(key);
+            return false;
+        }
+        if action == "uninstall" {
+            return true;
+        }
+        self.start(action, ctx);
+        false
+    }
+
+    fn blue(label: &str, width: f32) -> egui::Button<'static> {
+        egui::Button::new(RichText::new(label).strong().color(Color32::WHITE)).fill(BLUE).min_size(egui::vec2(width, 26.0))
     }
 
     /// what the next install / uninstall is: the app's own choices, and its head unit kind only
@@ -800,6 +865,7 @@ impl App {
         self.en_carplay = a.carplay;
         self.evo_aa = a.android_auto;
         self.app_for = Some(a.unit);
+        self.app_id = a.app;
     }
 
     fn button(&mut self, ui: &mut egui::Ui, action: &'static str, label: &str, confirm: bool, ctx: &egui::Context) {
@@ -990,16 +1056,11 @@ impl eframe::App for App {
                 });
             });
 
-            egui::Grid::new("login").num_columns(2).spacing([12.0, 8.0]).show(ui, |ui| {
-                ui.label("User");
-                ui.label(RichText::new("root").strong());
-                ui.end_row();
-                ui.label("Root password");
-                ui.add_enabled(!running, egui::TextEdit::singleline(&mut self.password).password(true).hint_text("from your SSH unlock").desired_width(260.0));
-                ui.end_row();
-                ui.label("");
-                ui.add_enabled(!running, egui::Checkbox::new(&mut self.remember, "Remember on this laptop"));
-                ui.end_row();
+            // user root, always: only its password is asked
+            ui.horizontal(|ui| {
+                ui.label("Root password").on_hover_text("User root. The password that came with your SSH unlock.");
+                ui.add_enabled(!running, egui::TextEdit::singleline(&mut self.password).password(true).hint_text("from your SSH unlock").desired_width(200.0));
+                ui.add_enabled(!running, egui::Checkbox::new(&mut self.remember, "Remember"));
             });
             let remote_open = self.shot.as_ref().is_some_and(|s| s.1);
             egui::CollapsingHeader::new("Remote install (the car is somewhere else)").default_open(remote_open).show(ui, |ui| {
@@ -1052,14 +1113,12 @@ impl eframe::App for App {
                     self.button(ui, "logs", "Save logs", false, &ctx);
                     self.button(ui, "reboot", "Reboot head unit", true, &ctx);
                 });
-                // NBT CarPlay installed, but the iDrive controller does nothing in it (older NBT software): one setting line
-                ui.horizontal_wrapped(|ui| {
-                    self.button(ui, "knob-fix", "Fix iDrive controller", true, &ctx);
-                    self.button(ui, "knob-unfix", "Undo controller fix", true, &ctx);
-                    ui.label(RichText::new("NBT: CarPlay works, but the iDrive controller does nothing in it").small());
-                });
                 // every add-on on its own row: Install / Remove; a click works with no head unit found too (the job says why)
-                self.apps_ui(ui, unit, &ctx);
+                // its own scroll: the result and Details below always keep a few lines
+                let max = (ui.available_height() - 130.0).max(200.0);
+                egui::ScrollArea::vertical().id_salt("apps").max_height(max).auto_shrink([false, true]).show(ui, |ui| {
+                    self.apps_ui(ui, unit, &ctx);
+                });
             });
             }
             // result
@@ -1097,6 +1156,9 @@ impl eframe::App for App {
                         "radxa-check" => "Radxa checked - see the details below.",
                         "ssh-stick" => "USB stick ready. Now steps 3 and 4 in the car.",
                         "cic-stick" => "CIC stick ready. Now step 3 in the car.",
+                        "id6-installer" => "The ID6 App Installer is open: tick your apps there. Leave MStrobe and MApps off.",
+                        "mgu-first-install" => "The mgu Store installer is open in its own window: answer its questions there.",
+                        "mgu-uninstall" => "The mgu Store remover is open in its own window: it asks before it removes anything.",
                         "cic-remove" => "Remove stick ready. In the car: CIC fully started, stick into the glovebox USB, wait for the restart.",
                         "cic-result" => "The CIC's report is in the details below.",
                         "knob-fix" if log.contains("fix added") => "Controller fix added. The head unit is restarting: then try the iDrive controller in CarPlay.",
@@ -1181,7 +1243,7 @@ pub fn run(exe_dir: PathBuf) {
     let dir = exe_dir.clone();
     let app = App { password: Some(saved_password(&exe_dir)).filter(|p| !p.is_empty()).unwrap_or_else(|| crate::DEFAULT_PASSWORD.to_string()), remember: true, host_key: std::env::var("NBT_HOST_KEY").unwrap_or_default(), radxa_key: std::env::var("NBT_RADXA_HOST_KEY").unwrap_or_default(), exe_dir, confirm: None, close_warned: false, s: s.clone(), auto: None, tab: 0, wifi: String::new(), wifi_pw: String::new(), remote_addr: String::new(), remote_code: String::new(),
         shot: crate::test_hook("NBT_GUI_SHOT").map(|p| (PathBuf::from(p), crate::test_hook("NBT_GUI_SHOT_REMOTE").is_some(), std::time::Instant::now())), shot_sent: false,
-        en_carplay: crate::test_hook("NBT_GUI_CARPLAY").is_some(), evo_aa: crate::test_hook("NBT_GUI_EVOAA").is_some(), unlock_file: String::new(), cic_cert: String::new(), cic_pkey: String::new(), cic_rhd: false, cic_carplay: true, app_for: None,
+        en_carplay: crate::test_hook("NBT_GUI_CARPLAY").is_some(), evo_aa: crate::test_hook("NBT_GUI_EVOAA").is_some(), unlock_file: String::new(), cic_cert: String::new(), cic_pkey: String::new(), cic_rhd: false, cic_carplay: true, app_for: None, app_id: None, group: crate::test_hook("NBT_GUI_GROUP").and_then(|g| g.parse::<usize>().ok()).and_then(|g| Unit::ALL.get(g).copied()).unwrap_or(Unit::Nbt), seen_unit: None,
         unlock_then: crate::test_hook("NBT_GUI_UNLOCK").map(|_| &APPS[0]) };
     let mut app = app;
     app.auto = match crate::test_hook("NBT_GUI_TEST").as_deref() {
@@ -1245,7 +1307,17 @@ fn save_bmp(path: &std::path::Path, img: &egui::ColorImage) -> std::io::Result<(
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
-enum Unit { Nbt, Evo, EntryNav2 }
+enum Unit { Nbt, Evo, EntryNav2, Mgu, Cic }
+
+/// what an app's row offers
+#[derive(Clone, Copy, PartialEq)]
+enum Btn {
+    App,                                                         // Install / Remove over SSH (the job, with its checks)
+    Pair((&'static str, &'static str), (&'static str, &'static str)), // two jobs: (action, label), the second asked twice
+    Open(&'static str, &'static str),                            // its author's installer on this laptop: (action, label)
+    Stick(bool),                                                 // CIC: the CIC tab (true: Apple CarPlay)
+    InStore,                                                     // iDrive 7 / 8: picked in the mgu Store on the car
+}
 
 /// one add-on in the Apps list: its author's official release, installed unchanged (pinned and checked by the job)
 struct AppEntry {
@@ -1253,41 +1325,165 @@ struct AppEntry {
     unit: Unit,
     name: &'static str,
     by: &'static str,
-    what: &'static str,
+    url: &'static str,
+    what: &'static str, // one line, always shown
+    car: &'static str,  // In the car: where it shows, what it changes, how it comes off
     new: bool,
     carplay: bool,      // EntryNav2: Apple CarPlay
     android_auto: bool, // NBT EVO: Android Auto
+    app: Option<&'static str>, // one of the more apps (extras.rs)
+    btn: Btn,
 }
 
-static APPS: [AppEntry; 5] = [
-    AppEntry { id: "app-nbt", unit: Unit::Nbt, name: "CarPlay + Android Auto", by: "JayJay3071, valinet, nanaisu (nbt-android-auto)",
-        what: "Wired Apple CarPlay and Android Auto on the NBT screen, iDrive knob and steering wheel buttons.", new: false, carplay: false, android_auto: false },
-    AppEntry { id: "app-evo-cpa", unit: Unit::Evo, name: "CarPlay Advanced Settings", by: "st1ng",
-        what: "Full-screen CarPlay, the knob, directions in the cluster and HUD. CarPlay must already work on the car.", new: false, carplay: false, android_auto: false },
-    AppEntry { id: "app-evo-aa", unit: Unit::Evo, name: "Android Auto", by: "nanaisu (NBT-AAD)",
-        what: "Android Auto over CarPlay's Wi-Fi. CarPlay must already work. One EVO app at a time: remove the other first.", new: true, carplay: false, android_auto: true },
-    AppEntry { id: "app-en-aa", unit: Unit::EntryNav2, name: "Android Auto", by: "Jiraiya43 (EntryNav2-Android-Auto)",
-        what: "Android Auto on the EntryNav2 screen.", new: false, carplay: false, android_auto: false },
-    AppEntry { id: "app-en-cp", unit: Unit::EntryNav2, name: "Apple CarPlay", by: "Oğuz Karcan (EntryNav2-CarPlay)",
-        what: "Apple CarPlay on the EntryNav2 screen. Still being tested by its author. Can sit next to Android Auto.", new: true, carplay: true, android_auto: false },
+macro_rules! app {
+    ($id:literal, $unit:ident, $name:literal, $by:literal, $url:expr, $what:literal, $car:literal $(, $k:ident: $v:expr)*) => {
+        AppEntry { id: $id, unit: Unit::$unit, name: $name, by: $by, url: $url, what: $what, car: $car $(, $k: $v)*,
+            ..AppEntry::BASE }
+    };
+}
+
+impl AppEntry {
+    const BASE: AppEntry = AppEntry { id: "", unit: Unit::Nbt, name: "", by: "", url: "", what: "", car: "", new: false,
+        carplay: false, android_auto: false, app: None, btn: Btn::App };
+}
+
+const IDRIVE7_APPS: &str = "https://github.com/cauliflowermossgrape/idrive7-apps";
+const MGU_STORE: &str = "https://github.com/robertnisipeanu/mgu-store";
+
+static APPS: [AppEntry; 21] = [
+    app!("app-nbt", Nbt, "CarPlay + Android Auto", "JayJay3071, valinet, nanaisu (nbt-android-auto)", UPSTREAM,
+        "Wired Apple CarPlay and Android Auto on the NBT screen, with the iDrive knob and the steering-wheel buttons.",
+        "Needs REMOTE_HMI and TERMINAL_UI on in HU_NBT coding (E-Sys). After Install the NBT restarts: keep the ignition on \
+        2 minutes. Then plug the phone into the armrest USB port (iPhone unlocked, tap Trust); the first connection takes up \
+        to 3 minutes. It adds its own program files; BMW's software stays as it is. Remove takes its files off and restarts the NBT."),
+    app!("app-nbt-knob", Nbt, "iDrive controller fix", "NBT CarPlay", "",
+        "Only if CarPlay works but the iDrive controller does nothing in it (older NBT software).",
+        "Fix adds one setting line for the controller and restarts the NBT: then try the controller in CarPlay. \
+        Undo takes the line out again and restarts.",
+        btn: Btn::Pair(("knob-fix", "Fix"), ("knob-unfix", "Undo"))),
+    app!("app-evo-cpa", Evo, "CarPlay Advanced Settings", "st1ng (nbtevo-carplay-advanced)", NBTEVO,
+        "Full-screen CarPlay, the iDrive knob in it, directions in the cluster and HUD.",
+        "It does not turn CarPlay on: CarPlay must already work on the car. After Install iDrive restarts with it. One of \
+        CarPlay Advanced and Android Auto at a time: Remove the other first. Remove takes it off and restarts iDrive."),
+    app!("app-evo-aa", Evo, "Android Auto", "nanaisu (NBT-AAD)", NBTAAD,
+        "Android Auto on the screen, over the car's CarPlay Wi-Fi. CarPlay must already work.",
+        "Connect the Android phone the way wireless CarPlay connects. It adds the Android Auto program, its menu and a \
+        firewall rule for it; Remove takes them off and puts the firewall file back as it was. One of CarPlay Advanced and \
+        Android Auto at a time.",
+        new: true, android_auto: true),
+    app!("app-evo-hud", Evo, "HUD Plus", "LeongKY (HUD Plus)", HUDPLUS,
+        "More head-up display pages: shift light, navigation and driving data. Cars with the factory HUD.",
+        "Tested on X5 F15 and 3 Series F30; the HUD layout is found by itself. After Install iDrive restarts by itself: \
+        My Vehicle > HUD Plus > tick HUD+ Enable. Untick it before you update or remove. Remove moves it aside (its settings \
+        are kept) and restarts iDrive.",
+        new: true, app: Some("hudplus")),
+    app!("app-evo-id6", Evo, "ID6 Apps (pick yours)", "CalgonDD (Custom-ID6-Apps)", ID6APPS,
+        "14 apps under My Vehicle: boost, shift light, temperatures, fault codes, service history, 0-100 timer and more. iDrive 6.",
+        "Opens its author's own installer on this laptop (checked, unchanged). In it: Find car, the root password, your screen \
+        size (most cars 1280 x 480), Connect, Check compatibility, tick your apps, Install selected apps, Restart iDrive. Apps \
+        come off in the same installer. Leave MStrobe and MApps off: they flash the car's outside lights.",
+        new: true, btn: Btn::Open("id6-installer", "Open installer")),
+    app!("app-en-aa", EntryNav2, "Android Auto", "Jiraiya43 (EntryNav2-Android-Auto)", ENTRYNAV2,
+        "Android Auto on the EntryNav2 screen.",
+        "Plug the Android phone into the car's USB port. Can sit next to Apple CarPlay. If Android Auto runs, stop it first in \
+        iDrive (Media > Android Auto) before an update. Remove takes its files off and restarts the unit."),
+    app!("app-en-cp", EntryNav2, "Apple CarPlay", "Oğuz Karcan (EntryNav2-CarPlay)", ENCARPLAY,
+        "Apple CarPlay on the EntryNav2 screen. Still being tested by its author.",
+        "Plug the iPhone into the car's USB port (unlocked, tap Trust). Can sit next to Android Auto. Remove takes its files \
+        off and restarts the unit.",
+        new: true, carplay: true),
+    app!("app-en-boost", EntryNav2, "BoostDeck", "CallMeLewis (EntryNav-Apps)", ENAPPS,
+        "Eight live engine readings: boost, air-fuel ratio, temperatures. Made on a B58 engine.",
+        "Its own check runs first: if it says no (for example: restart the unit first), nothing is installed and you see why. \
+        After the restart: My Vehicle > BoostDeck. It only reads values. Remove keeps its settings.",
+        new: true, app: Some("boostdeck")),
+    app!("app-en-shift", EntryNav2, "ShiftDeck", "CallMeLewis (EntryNav-Apps)", ENAPPS,
+        "Rev bar with shift lights, and road speed.",
+        "Its own check runs first. After the restart: My Vehicle > ShiftDeck. It only reads values. Remove keeps its settings.",
+        new: true, app: Some("shiftdeck")),
+    app!("app-en-codes", EntryNav2, "Engine Fault Codes", "CallMeLewis (EntryNav-Apps)", ENAPPS,
+        "Read and clear the engine's fault codes on the screen.",
+        "Its own check runs first. After the restart: My Vehicle > Engine Fault Codes. Clearing deletes the codes in the \
+        engine computer: read them first. Remove keeps its settings.",
+        new: true, app: Some("engine-codes")),
+    app!("app-mgu-store", Mgu, "mgu Store (every app below)", "Robert Nisipeanu and IterioDev (mgu-store)", MGU_STORE,
+        "An app store on the car's screen: every app below is picked, installed, updated and removed there.",
+        "Open installer opens its author's installer in a window of its own (this laptop needs internet). It finds the head \
+        unit (the car's Wi-Fi hotspot or the ENET cable), asks for root's SSH key file, installs the Store and asks to \
+        restart the head unit: answer y. Then the Store tile is under Apps on the screen. Remove takes off everything the \
+        Store put on the head unit (it lists it and asks first). Once a day the Store sends an anonymous usage count: \
+        Store > Settings > Share usage statistics turns it off.",
+        new: true, btn: Btn::Pair(("mgu-first-install", "Open installer"), ("mgu-uninstall", "Remove"))),
+    app!("app-mgu-redline", Mgu, "Redline, G-Force, timers, dyno", "cauliflowermossgrape (idrive7-apps)", IDRIVE7_APPS,
+        "Rev bar and shift lights (also on the HUD), G-meter, 0-100 and drag timers, virtual dyno, brake test, oil warm-up guide.",
+        "In the Store (source idrive7-apps), iDrive 7. They draw at 60 frames a second with their own renderer. Use them \
+        parked or on a closed track.",
+        new: true, btn: Btn::InStore),
+    app!("app-mgu-vitals", Mgu, "M Vitals, Live Data, Service", "cauliflowermossgrape (idrive7-apps)", IDRIVE7_APPS,
+        "Sport gauges (boost, fuel pressures, timing, misfires, tyres), your own gauge screens and trips, the service items, ZF 8HP gearbox data.",
+        "In the Store (idrive7-apps), iDrive 7. These only read the car's values.",
+        new: true, btn: Btn::InStore),
+    app!("app-mgu-edrive", Mgu, "eDrive", "cauliflowermossgrape (idrive7-apps)", IDRIVE7_APPS,
+        "Plug-in hybrids: real electric range, battery health, a charge log, live battery power and temperatures.",
+        "In the Store (idrive7-apps), iDrive 7. It only reads the car's values.",
+        new: true, btn: Btn::InStore),
+    app!("app-mgu-scan", Mgu, "Fault Scanner, Engine Config, Ambient", "cauliflowermossgrape (idrive7-apps)", IDRIVE7_APPS,
+        "Fault codes of every control unit, the exhaust flap by driving mode, ambient light colour by driving mode.",
+        "In the Store (idrive7-apps), iDrive 7. These send commands to the car: Fault Scanner can clear the fault memory of \
+        every control unit (read the codes first, it asks twice); Engine Config's exhaust flap comes switched off (Disarmed) \
+        until you arm it; Ambient sets only the light's colour.",
+        new: true, btn: Btn::InStore),
+    app!("app-mgu-doom", Mgu, "Doom", "cauliflowermossgrape (idrive7-apps)", IDRIVE7_APPS,
+        "Doom (with the free Freedoom levels) for when you are parked.",
+        "In the Store (idrive7-apps), iDrive 7. The head unit restarts once at the end of its install, so the game can have \
+        the iDrive controller.",
+        new: true, btn: Btn::InStore),
+    app!("app-mgu-maps", Mgu, "Maps on cluster", "Robert Nisipeanu (idrive-apps)", "https://github.com/robertnisipeanu/idrive-apps",
+        "Your phone's CarPlay or Android Auto map on the instrument cluster, and on the HUD (experimental).",
+        "In the Store (source idrive-apps), iDrive 7 and 8. Restart the head unit when the Store asks, then in the car's \
+        settings: Instrument cluster > Central display area > Map view. It patches the head unit's CarPlay program (and \
+        Android Auto's where it can); Remove in the Store takes the patch off.",
+        new: true, btn: Btn::InStore),
+    app!("app-mgu-more", Mgu, "car-apps, System Monitor", "IterioDev (car-apps), hexlay (idrive7-system-monitor)", "https://github.com/IterioDev/car-apps",
+        "More apps and tools: car-apps mostly for iDrive 8, System Monitor (the head unit's own load) for iDrive 7.",
+        "In the Store: both are sources it comes with. Any other GitHub app source can be added in the Store (Sources > Add source).",
+        new: true, btn: Btn::InStore),
+    app!("app-cic-cp", Cic, "Apple CarPlay", "wdijahah (bmw-cic-mmi)", "https://github.com/wdijahah/bmw-cic-mmi",
+        "Apple CarPlay on CIC HIGH, from a USB stick: no cable, no SSH. Needs your own MFi identity.",
+        "Make USB stick opens the CIC tab with CarPlay picked: its 3 checks, the steps in the car and the common problems are there.",
+        new: true, btn: Btn::Stick(true)),
+    app!("app-cic-aa", Cic, "Android Auto", "josemalm32 (bmw-cic-androidauto)", "https://github.com/josemalm32/bmw-cic-androidauto",
+        "Android Auto on CIC HIGH, from a USB stick. Needs your own Android Auto head-unit certificate.",
+        "Make USB stick opens the CIC tab with Android Auto picked: the steps in the car and the common problems are there.",
+        btn: Btn::Stick(false)),
 ];
 
 impl Unit {
+    const ALL: [Unit; 5] = [Unit::Nbt, Unit::Evo, Unit::EntryNav2, Unit::Mgu, Unit::Cic];
     fn arg(self) -> &'static str {
-        match self { Unit::Nbt => "nbt", Unit::Evo => "evo", Unit::EntryNav2 => "entrynav2" }
+        match self { Unit::Nbt => "nbt", Unit::Evo => "evo", Unit::EntryNav2 => "entrynav2", Unit::Mgu => "mgu", Unit::Cic => "cic" }
     }
     fn note(self) -> &'static str {
         match self {
-            Unit::Nbt => "BMW and MINI 2013-2016, iDrive 4. SSH closed? Install opens it with a USB stick.",
-            Unit::Evo => "iDrive 5 / 6. These improve CarPlay that already works: they do not activate it.",
-            Unit::EntryNav2 => "iDrive 6 'Entry' unit, F and G series. SSH must already be open (root password of that unlock).",
+            Unit::Nbt => "NBT: BMW and MINI 2013-2016, iDrive 4. ENET cable. SSH closed? Install opens it with a USB stick.",
+            Unit::Evo => "NBT EVO: iDrive 5 and 6, 2016-2019. ENET cable. SSH must already be open (type that root password above).",
+            Unit::EntryNav2 => "EntryNav2: the iDrive 6 'Entry' unit, F and G series. ENET cable. SSH must already be open (that root password above).",
+            Unit::Mgu => "iDrive 7 / 8 (MGU head unit), most G series from 2019. Root SSH must already be on, with root's key file: \
+                this app does not open SSH on these units (that takes a firmware flash that wipes the head unit's coding).",
+            Unit::Cic => "CIC: iDrive 3, BMW 2009-2013 (CIC HIGH). From a USB stick on the CIC tab: no cable, no SSH.",
         }
+    }
+    fn short(self) -> &'static str {
+        match self { Unit::Nbt => "NBT", Unit::Evo => "NBT EVO", Unit::EntryNav2 => "EntryNav2", Unit::Mgu => "iDrive 7/8", Unit::Cic => "CIC" }
     }
 }
 
 impl Unit {
     fn name(self) -> &'static str {
-        match self { Unit::Nbt => "NBT (iDrive 4)", Unit::Evo => "NBT EVO (iDrive 5/6)", Unit::EntryNav2 => "EntryNav2" }
+        match self {
+            Unit::Nbt => "NBT (iDrive 4)", Unit::Evo => "NBT EVO (iDrive 5/6)", Unit::EntryNav2 => "EntryNav2",
+            Unit::Mgu => "iDrive 7/8 (MGU)", Unit::Cic => "CIC (iDrive 3)",
+        }
     }
 }
 

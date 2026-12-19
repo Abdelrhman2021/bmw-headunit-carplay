@@ -1,0 +1,404 @@
+//! More apps from other authors, each its official release, checked against its sha256 and never changed:
+//! - NBT EVO: HUD Plus by LeongKY (https://github.com/LeongKY/HUD-Plus, MIT; its menu plugin libHUDPlus.so PolyForm
+//!   Noncommercial 1.0.0). Installed by the release's own head-unit script (scripts/Install-F15HudPlus.ps1, the part it
+//!   sends to the car), filled in the way that script's computer half fills it: profile Automatic, iDrive restart on.
+//! - EntryNav2: BoostDeck, ShiftDeck and Engine Fault Codes by CallMeLewis (https://github.com/CallMeLewis/EntryNav-Apps,
+//!   MIT), each its own archive with its own setup.sh, run as the project's docs/INSTALLING.md says (check, install;
+//!   uninstall keeps the settings).
+//! - NBT EVO: ID6 Apps by CalgonDD (https://github.com/CalgonDD/Custom-ID6-Apps, MIT): its own Windows installer is opened,
+//!   the user ticks the apps there (it fits each app to the car's screen and checks the car's software itself).
+//! Every command is a fixed text: nothing typed or read from the car goes into one.
+use crate::{official_package, Nbt, Opts, Package, LINK, R};
+use std::io::{Cursor, Read, Write};
+use std::path::PathBuf;
+
+pub const HUD_VERSION: &str = "1.0.8";
+pub const HUD_PACKAGE: Package = Package {
+    prefix: "hud-plus-v", ext: ".zip", file: "HUD-Plus-v1.0.8-Windows.zip",
+    url: "https://github.com/LeongKY/HUD-Plus/releases/download/v1.0.8/HUD-Plus-v1.0.8-Windows.zip",
+    sha256: "6ae02e0549851b4ee2669831f146c4ce7eddd01c7cea760dd1d41d375cf82b89",
+    sha_hook: "NBT_TEST_HUD_SHA256", url_hook: "NBT_HUD_URL", what: "HUD Plus package (NBT EVO)",
+};
+const HUD_DIR: &str = "/var/opt/hmi/data/ID5/Plugins/HUDPlus";
+const HUD_RUN: &str = "/var/opt/hmi/data/ID5/.nbt-carplay-hudplus.sh";
+const HUD_DONE: &str = "=== HUD Plus operation complete ===";
+
+pub const EN_VERSION: &str = "0.1.3";
+/// one EntryNav-Apps app: its id (archive and folder name), its plugin folder, its name in the Apps list
+pub struct EnApp {
+    pub id: &'static str,
+    plugin: &'static str,
+    pub name: &'static str,
+    pub package: Package,
+}
+macro_rules! en_app {
+    ($id:literal, $plugin:literal, $name:literal, $sha:literal, $hook:literal, $url:literal) => {
+        EnApp { id: $id, plugin: $plugin, name: $name, package: Package {
+            prefix: concat!($id, "-0.1.3"), ext: ".tar", file: concat!($id, "-0.1.3-armhf.tar"),
+            url: concat!("https://github.com/CallMeLewis/EntryNav-Apps/releases/download/v0.1.3/", $id, "-0.1.3-armhf.tar"),
+            sha256: $sha, sha_hook: $hook, url_hook: $url, what: concat!($name, " package (EntryNav2)"),
+        } }
+    };
+}
+pub static EN_APPS: [EnApp; 3] = [
+    en_app!("boostdeck", "BoostDeck", "BoostDeck", "2ec83aee45b2cb3d9ff54dab8d1ee95d5c62437af543d1743992665509c39699", "NBT_TEST_BOOSTDECK_SHA256", "NBT_BOOSTDECK_URL"),
+    en_app!("shiftdeck", "ShiftDeck", "ShiftDeck", "eac5a47863a99928235caa6b46c1e67257b3447e9d471e016b173e40e85f49d1", "NBT_TEST_SHIFTDECK_SHA256", "NBT_SHIFTDECK_URL"),
+    en_app!("engine-codes", "EngineCodes", "Engine Fault Codes", "ac4aae694b3aab983de040c106060de8e360acabe941580c102aee015b8c768a", "NBT_TEST_ENGINECODES_SHA256", "NBT_ENGINECODES_URL"),
+];
+
+pub const ID6_VERSION: &str = "2.0.1";
+pub const ID6_PACKAGE: Package = Package {
+    prefix: "id6-app-installer-windows", ext: ".zip", file: "ID6-App-Installer-Windows-x64.zip",
+    url: "https://github.com/CalgonDD/Custom-ID6-Apps/releases/download/v2.0.1/ID6-App-Installer-Windows-x64.zip",
+    sha256: "5eb7eae281296122196015dd09fb4bd223dadbc29312f8ab63578a6b1c31534d",
+    sha_hook: "NBT_TEST_ID6_SHA256", url_hook: "NBT_ID6_URL", what: "ID6 App Installer (NBT EVO)",
+};
+const ID6_EXE: &str = "ID6 App Installer.exe";
+
+fn read_file(path: &PathBuf) -> R<Vec<u8>> {
+    std::fs::read(path).map_err(|e| format!("cannot read {}: {e}", path.display()))
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// HUD Plus (NBT EVO)
+
+/// every file of the release zip, by its path below the top folder
+fn zip_files(data: &[u8], file: &str) -> R<Vec<(String, Vec<u8>)>> {
+    let mut z = zip::ZipArchive::new(Cursor::new(data)).map_err(|e| format!("Payload damaged: {file} ({e})"))?;
+    let mut out = Vec::new();
+    for i in 0..z.len() {
+        let mut f = z.by_index(i).map_err(|e| format!("Payload damaged: {file} ({e})"))?;
+        if f.is_dir() {
+            continue;
+        }
+        let name = f.name().map_err(|e| format!("Payload damaged: {file} ({e})"))?.split_once('/').map(|(_, r)| r.to_string()).unwrap_or_default();
+        let mut buf = Vec::new();
+        f.read_to_end(&mut buf).map_err(|e| format!("Payload damaged: {file} ({e})"))?;
+        out.push((name, buf));
+    }
+    Ok(out)
+}
+
+/// The release's own head-unit script, filled in as its Install-F15HudPlus.ps1 fills it, and what goes to its stdin.
+/// operation: Install, Update or Uninstall.
+fn hud_script(data: &[u8], operation: &str) -> R<(String, Vec<u8>)> {
+    let files = zip_files(data, HUD_PACKAGE.file)?;
+    let get = |p: &str| files.iter().find(|(n, _)| n == p).map(|(_, d)| d.clone())
+        .ok_or_else(|| format!("Payload damaged: {p} is not in {}.", HUD_PACKAGE.file));
+    let text = |p: &str| get(p).map(|d| String::from_utf8_lossy(&d).replace('\r', ""));
+    let ps1 = text("scripts/Install-F15HudPlus.ps1")?;
+    let remote = ps1.split_once("$remote = @'\n").and_then(|(_, r)| r.split_once("\n'@")).map(|(r, _)| r.to_string())
+        .ok_or("Payload damaged: the head-unit part of Install-F15HudPlus.ps1 was not found.")?;
+    let menu = text("plugin/HUDPlus.xml")?.trim_end().to_string();
+    let manifest = text("plugin/HUDPlus.manifest")?.trim_end().to_string();
+    // the version label the script checks: <label id="158" text="V1.2.3"/>
+    let version = menu.split("id=\"158\"").nth(1).and_then(|r| r.split("text=\"").nth(1)).and_then(|r| r.split('"').next())
+        .filter(|v| v.starts_with('V') && v[1..].split('.').count() == 3 && v[1..].split('.').all(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit())))
+        .ok_or("Payload damaged: the HUD Plus menu version is missing.")?.to_string();
+    let (mut payload, mut cases) = (Vec::new(), Vec::new());
+    let (mut image_off, mut image_size) = (0, 0);
+    if operation != "Uninstall" {
+        for p in ["F15", "F30"] {
+            let dir = format!("out/{}-hud-plus", p.to_lowercase());
+            let (plugin, worker) = (get(&format!("{dir}/libHUDPlus.so"))?, get(&format!("{dir}/hudplus-worker.so"))?);
+            cases.push(format!("        {p}) plugin_offset={}; plugin_size={}; worker_offset={}; worker_size={} ;;",
+                payload.len(), plugin.len(), payload.len() + plugin.len(), worker.len()));
+            payload.extend_from_slice(&plugin);
+            payload.extend_from_slice(&worker);
+        }
+        // the image database: the two menu pictures in a zip, as the script's computer half makes it
+        let mut images = zip::ZipWriter::new(Cursor::new(Vec::new()));
+        let opt = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+        for n in ["55001.png", "55002.png"] {
+            images.start_file(n, opt).map_err(|e| e.to_string())?;
+            images.write_all(&get(&format!("plugin/images/{n}"))?).map_err(|e| e.to_string())?;
+        }
+        let images = images.finish().map_err(|e| e.to_string())?.into_inner();
+        (image_off, image_size) = (payload.len(), images.len());
+        payload.extend_from_slice(&images);
+    }
+    // the same replacements, in the same order
+    let script = remote.replace("HUDPLUS_OPERATION", operation).replace("HUDPLUS_REQUESTED_PROFILE", "Auto")
+        .replace("PROFILE_PAYLOAD_CASES", &cases.join("\n")).replace("AA_SESSION_PRIORITY", "0").replace("RESTART_IDRIVE", "1")
+        .replace("PAYLOAD_SIZE", &payload.len().to_string()).replace("WORKER_SIZE", "0")
+        .replace("IMAGE_DB_OFFSET", &image_off.to_string()).replace("IMAGE_DB_SIZE", &image_size.to_string())
+        .replace("HUDPLUS_VERSION", &version).replace("MANIFEST_XML", &manifest).replace("MENU_XML", &menu);
+    Ok((script, payload))
+}
+
+fn hud_installed(nbt: &Nbt, on: &str) -> R<bool> {
+    Ok(nbt.read(&format!("{on}/bin/ksh -c '[ -f {HUD_DIR}/HUDPlus.manifest ] && echo HUD_ON; true'"))?.contains("HUD_ON"))
+}
+
+fn hud_job(o: &Opts, nbt: &Nbt, on: &str) -> R<()> {
+    let installed = hud_installed(nbt, on)?;
+    let operation = match (o.action.as_str(), installed) {
+        ("install", false) => "Install",
+        ("install", true) => "Update",
+        ("uninstall", false) => return Ok(println!("HUD Plus: Not installed: nothing to remove.")),
+        ("uninstall", true) => "Uninstall",
+        ("check", i) => return Ok(println!("NBT EVO head unit: HUD Plus {}", if i { "is installed. iDrive: My Vehicle > HUD Plus." } else { "is not installed." })),
+        _ => return crate::evoaa::appreset(o, nbt, on),
+    };
+    let data = read_file(&official_package(&o.exe_dir, &HUD_PACKAGE)?)?;
+    let (script, payload) = hud_script(&data, operation)?;
+    println!("NBT EVO head unit: HUD Plus {HUD_VERSION} by LeongKY: {operation}");
+    if operation != "Uninstall" {
+        println!("  note    For cars with the factory head-up display. The HUD layout is found by itself (wide F15 or F30).");
+    }
+    let (code, _) = nbt.run(&format!("{on}/bin/ksh -c 'cat > {HUD_RUN}'"), script.as_bytes(), false)?;
+    if code != 0 {
+        return Err("Could not write to the head unit (storage full or read-only?). Nothing was installed.".into());
+    }
+    let r = nbt.run_t(&format!("{on}/bin/ksh {HUD_RUN} 2>&1; R=$?; rm -f {HUD_RUN}; exit $R"), &payload, false, 240);
+    let (code, out) = match r {
+        Ok(v) => v,
+        Err(e) if e.starts_with(LINK) => return Err(format!("{e}: the link dropped while HUD Plus was working on the head unit. \
+            It finishes or puts everything back by itself. Wait 2 minutes, then click Install again.")),
+        Err(e) => return Err(e),
+    };
+    let out = String::from_utf8_lossy(&out).into_owned();
+    out.lines().filter(|l| !l.trim().is_empty()).for_each(|l| println!("    {l}"));
+    if code != 0 || !out.contains(HUD_DONE) {
+        let last = out.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("no answer").trim();
+        return Err(format!("HUD Plus said: {last} Nothing was changed."));
+    }
+    println!("\nDone. iDrive restarts by itself (about a minute).");
+    if operation == "Uninstall" {
+        println!("HUD Plus is removed. Its settings are kept on the head unit (HUDPlusUninstalled).");
+    } else {
+        println!("Then: My Vehicle > HUD Plus > tick HUD+ Enable. Untick it before you update or remove HUD Plus.");
+    }
+    Ok(())
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// EntryNav-Apps (EntryNav2)
+
+/// the last line the app's setup.sh said, for the error
+fn last_line(out: &str) -> String {
+    out.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("no answer").trim().to_string()
+}
+
+fn setup(nbt: &Nbt, cmd: &str, secs: u64) -> R<(i32, String)> {
+    let (code, out) = nbt.run_t(&format!("{cmd} < /dev/null 2>&1"), b"", false, secs)?;
+    let out = String::from_utf8_lossy(&out).into_owned();
+    out.lines().filter(|l| !l.trim().is_empty()).for_each(|l| println!("    {l}"));
+    Ok((code, out))
+}
+
+fn en_job(o: &Opts, nbt: &Nbt, app: &EnApp) -> R<()> {
+    let installed_setup = format!("/opt/hmi/data/ro/Plugins/{}/setup.sh", app.plugin);
+    let installed = nbt.read(&format!("[ -f {installed_setup} ] && echo APP_ON; true"))?.contains("APP_ON");
+    match o.action.as_str() {
+        "install" => {
+            let data = read_file(&official_package(&o.exe_dir, &app.package)?)?;
+            let (tar, dir) = (app.package.file, format!("{}-{EN_VERSION}", app.id));
+            println!("EntryNav2 head unit: {} {EN_VERSION} by CallMeLewis (EntryNav-Apps){}", app.name, if installed { ": update" } else { "" });
+            println!("  copy    {tar} ({} KB) to the head unit's memory", data.len() / 1024);
+            let (_, got) = nbt.run(&format!("cat > /tmp/{tar} && wc -c < /tmp/{tar}"), &data, true)?;
+            if String::from_utf8_lossy(&got).trim() != data.len().to_string() {
+                return Err(format!("{LINK} (the package arrived incomplete)"));
+            }
+            let clean = || { let _ = nbt.run(&format!("rm -rf /tmp/{dir} /tmp/{tar}"), b"", false); };
+            let (code, _) = nbt.run(&format!("cd /tmp/ && rm -rf {dir} && tar -xf {tar}"), b"", false)?;
+            if code != 0 {
+                clean();
+                return Err(format!("{LINK} (the package did not unpack on the head unit)"));
+            }
+            println!("  check   the app's own check (writes nothing):");
+            let (code, out) = setup(nbt, &format!("sh /tmp/{dir}/setup.sh check"), 120)?;
+            if code != 0 {
+                clean();
+                return Err(format!("{} cannot be installed on this head unit yet: {} Nothing was installed.", app.name, last_line(&out)));
+            }
+            println!("  install");
+            let (code, out) = setup(nbt, &format!("sh /tmp/{dir}/setup.sh install"), 300)?;
+            clean();
+            if code != 0 {
+                return Err(format!("{} was not installed: {} The app's own installer puts everything back when it stops.", app.name, last_line(&out)));
+            }
+            println!("\n{} is installed. After the restart: My Vehicle > {}.", app.name, app.name);
+        }
+        "uninstall" if !installed => return Ok(println!("{}: Not installed: nothing to remove.", app.name)),
+        "uninstall" => {
+            println!("EntryNav2 head unit: remove {} (its settings stay)", app.name);
+            let (code, out) = setup(nbt, &format!("sh {installed_setup} uninstall"), 300)?;
+            if code != 0 {
+                return Err(format!("{} was not removed: {}", app.name, last_line(&out)));
+            }
+        }
+        "check" => return Ok(println!("EntryNav2 head unit: {} {}", app.name, if installed { "is installed." } else { "is not installed." })),
+        _ => {}
+    }
+    if let Err(e) = crate::entrynav2::reboot(nbt) {
+        println!("Only the automatic restart did not work ({e}). Restart it yourself: hold iDrive's on/off button about 30 s.");
+    }
+    Ok(())
+}
+
+/// an Apps-list job for one of these apps on an EntryNav2 / NBT EVO; None: the id is not one of them
+pub fn run(o: &Opts, nbt: &Nbt, on: Option<&str>, app: &str) -> Option<R<()>> {
+    match (app, on) {
+        ("hudplus", Some(on)) => Some(hud_job(o, nbt, on)),
+        ("hudplus", None) => Some(Err("HUD Plus is for an NBT EVO (iDrive 5/6). Nothing was sent.".into())),
+        (id, None) => EN_APPS.iter().find(|a| a.id == id).map(|a| en_job(o, nbt, a)),
+        (id, Some(_)) if EN_APPS.iter().any(|a| a.id == id) => Some(Err("This app is for an EntryNav2. Nothing was sent.".into())),
+        _ => None,
+    }
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// ID6 Apps (NBT EVO): the author's own installer
+
+/// Unpacks the official installer next to this app (only the files of the checked release) and opens it.
+pub fn id6_open(o: &Opts) -> R<()> {
+    let zip = official_package(&o.exe_dir, &ID6_PACKAGE)?;
+    let files = zip_files_flat(&read_file(&zip)?)?;
+    let dir = o.exe_dir.join("packages").join(format!("ID6-App-Installer-{ID6_VERSION}"));
+    for (name, data) in &files {
+        let path = dir.join(name);
+        // already there and the same: kept (the installer keeps its own settings beside it)
+        if std::fs::read(&path).map(|d| &d == data).unwrap_or(false) {
+            continue;
+        }
+        if let Some(p) = path.parent() {
+            std::fs::create_dir_all(p).map_err(|e| format!("cannot make {}: {e}", p.display()))?;
+        }
+        std::fs::write(&path, data).map_err(|e| format!("cannot save {}: {e}", path.display()))?;
+    }
+    let exe = dir.join(ID6_EXE);
+    if !exe.is_file() {
+        return Err(format!("Payload damaged: {ID6_EXE} is not in {}.", ID6_PACKAGE.file));
+    }
+    println!("ID6 Apps {ID6_VERSION} by CalgonDD: its own installer, checked, in {}", dir.display());
+    if crate::test_hook("NBT_TEST_NO_LAUNCH").is_none() {
+        std::process::Command::new(&exe).current_dir(&dir).spawn().map_err(|e| format!("could not open {ID6_EXE}: {e}"))?;
+    }
+    println!("Opened. In it: Find car, then the head unit's root password, your screen size (most cars 1280 x 480), \
+        Connect, Check compatibility, tick the apps you want, Install selected apps, Restart iDrive.");
+    println!("Leave MStrobe and MApps off: they flash the car's outside lights.");
+    Ok(())
+}
+
+// iDrive 7 / 8 (MGU): the mgu Store by Robert Nisipeanu and IterioDev (https://github.com/robertnisipeanu/mgu-store,
+// GPL-3.0-or-later). Its own Windows installer (mgu-install, from the release named "installer") is opened in a window
+// of its own: it finds the head unit, asks for root's SSH key, installs the Store and asks before it restarts the unit.
+// Every app (idrive7-apps, idrive-apps, car-apps, ...) is then picked on the car's screen. Root SSH is never opened here.
+pub const MGU_VERSION: &str = "2026-11-01"; // the installer release's date: it has no version number of its own
+pub const MGU_PACKAGE: Package = Package {
+    prefix: "mgu-install-windows-x64", ext: ".exe.gz", file: "mgu-install-windows-x64.exe.gz",
+    url: "https://github.com/robertnisipeanu/mgu-store/releases/download/installer/mgu-install-windows-x64.exe.gz",
+    sha256: "ef2bd527c00336b33fc78b82ecb3d2605a77e8fbc8bfebb6cfe613109c147d3f",
+    sha_hook: "NBT_TEST_MGU_SHA256", url_hook: "NBT_MGU_URL", what: "mgu Store installer (iDrive 7 / 8)",
+};
+
+/// opens the mgu Store's installer for first-install (Install), uninstall (Remove) or status, in a console of its own:
+/// it asks its own questions there (root's key, restart y/N) and keeps the window open at the end to be read
+pub fn mgu_open(o: &Opts, cmd: &str) -> R<()> {
+    let gz = official_package(&o.exe_dir, &MGU_PACKAGE)?;
+    let mut exe_data = Vec::new();
+    flate2::read::GzDecoder::new(Cursor::new(read_file(&gz)?)).read_to_end(&mut exe_data)
+        .map_err(|e| format!("Payload damaged: {} ({e})", MGU_PACKAGE.file))?;
+    if !exe_data.starts_with(b"MZ") {
+        return Err(format!("Payload damaged: {} holds no Windows program.", MGU_PACKAGE.file));
+    }
+    let dir = o.exe_dir.join("packages").join(format!("mgu-install-{MGU_VERSION}"));
+    let exe = dir.join("mgu-install.exe");
+    if std::fs::read(&exe).map(|d| d != exe_data).unwrap_or(true) {
+        std::fs::create_dir_all(&dir).map_err(|e| format!("cannot make {}: {e}", dir.display()))?;
+        std::fs::write(&exe, &exe_data).map_err(|e| format!("cannot save {}: {e}", exe.display()))?;
+    }
+    println!("mgu Store installer ({MGU_VERSION}) by Robert Nisipeanu and IterioDev: checked, in {}", dir.display());
+    let line = format!("\"{}\" {cmd} & echo. & pause", exe.display());
+    if crate::test_hook("NBT_TEST_NO_LAUNCH").is_some() {
+        println!("would run: {line}");
+    } else {
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            const CREATE_NEW_CONSOLE: u32 = 0x0000_0010;
+            crate::system_cmd(r"System32\cmd.exe").arg("/c").raw_arg(format!("\"{line}\"")).current_dir(&dir)
+                .creation_flags(CREATE_NEW_CONSOLE).spawn().map_err(|e| format!("could not open the installer: {e}"))?;
+        }
+    }
+    match cmd {
+        "first-install" => {
+            println!("Opened in its own window. It finds the head unit (car Wi-Fi hotspot or ENET cable) and asks for root's SSH key:");
+            println!("pick the key file (id_rsa) or the folder of the tool you opened SSH with. At the end answer y to restart the head unit.");
+            println!("Then the Store tile is under Apps on the car's screen: pick, install and remove every app there.");
+        }
+        "uninstall" => println!("Opened in its own window: it lists what the Store put on the head unit and asks before it removes it (answer y)."),
+        _ => println!("Opened in its own window: it shows what is installed and changes nothing."),
+    }
+    Ok(())
+}
+
+/// the release zip's files by their own path (no top folder in this one); unsafe names refused
+fn zip_files_flat(data: &[u8]) -> R<Vec<(PathBuf, Vec<u8>)>> {
+    let file = ID6_PACKAGE.file;
+    let mut z = zip::ZipArchive::new(Cursor::new(data)).map_err(|e| format!("Payload damaged: {file} ({e})"))?;
+    let mut out = Vec::new();
+    for i in 0..z.len() {
+        let mut f = z.by_index(i).map_err(|e| format!("Payload damaged: {file} ({e})"))?;
+        if f.is_dir() {
+            continue;
+        }
+        let path = f.enclosed_name().ok_or_else(|| format!("Payload damaged: {file} (an unsafe file name)"))?;
+        let mut buf = Vec::new();
+        f.read_to_end(&mut buf).map_err(|e| format!("Payload damaged: {file} ({e})"))?;
+        out.push((path, buf));
+    }
+    Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn hud_zip(ps1: &str) -> Vec<u8> {
+        let mut z = zip::ZipWriter::new(Cursor::new(Vec::new()));
+        let opt = zip::write::SimpleFileOptions::default();
+        let files: [(&str, &[u8]); 9] = [
+            ("scripts/Install-F15HudPlus.ps1", ps1.as_bytes()),
+            ("plugin/HUDPlus.xml", b"<menu><label id=\"158\" text=\"V1.0.8\"/></menu>\r\n"),
+            ("plugin/HUDPlus.manifest", b"<plugin><id>230</id></plugin>\n"),
+            ("plugin/images/55001.png", b"png1"), ("plugin/images/55002.png", b"png2"),
+            ("out/f15-hud-plus/libHUDPlus.so", b"P15"), ("out/f15-hud-plus/hudplus-worker.so", b"WORKER15"),
+            ("out/f30-hud-plus/libHUDPlus.so", b"P30"), ("out/f30-hud-plus/hudplus-worker.so", b"WORKER30"),
+        ];
+        for (n, d) in files {
+            z.start_file(format!("HUD-Plus-v1.0.8-Windows/{n}"), opt).unwrap();
+            z.write_all(d).unwrap();
+        }
+        z.finish().unwrap().into_inner()
+    }
+
+    #[test]
+    fn hud_script_filled_like_the_release_does() {
+        let ps1 = "x\r\n$remote = @'\r\nop=HUDPLUS_OPERATION p=HUDPLUS_REQUESTED_PROFILE r=RESTART_IDRIVE n=PAYLOAD_SIZE i=IMAGE_DB_OFFSET/IMAGE_DB_SIZE v=HUDPLUS_VERSION\r\ncase\r\nPROFILE_PAYLOAD_CASES\r\nesac\r\nMANIFEST_XML\r\n'@\r\nrest";
+        let (s, payload) = hud_script(&hud_zip(ps1), "Install").unwrap();
+        assert!(s.starts_with("op=Install p=Auto r=1 n="), "{s}");
+        assert!(s.contains("        F15) plugin_offset=0; plugin_size=3; worker_offset=3; worker_size=8 ;;"), "{s}");
+        assert!(s.contains("        F30) plugin_offset=11; plugin_size=3; worker_offset=14; worker_size=8 ;;"), "{s}");
+        assert!(s.contains("v=V1.0.8") && s.contains("<plugin><id>230</id></plugin>") && !s.contains('\r'));
+        assert!(s.contains(&format!("n={} i=22/{}", payload.len(), payload.len() - 22)));
+        assert_eq!(&payload[..22], b"P15WORKER15P30WORKER30");
+        let (s, payload) = hud_script(&hud_zip(ps1), "Uninstall").unwrap();
+        assert!(s.starts_with("op=Uninstall p=Auto r=1 n=0 i=0/0") && payload.is_empty(), "{s}");
+        assert!(hud_script(&hud_zip("no script here"), "Install").is_err());
+    }
+
+    #[test]
+    fn real_releases_match() {
+        // the real files, when a test run downloaded them next to the exe (skipped otherwise)
+        let dir = std::env::current_dir().unwrap().join("packages");
+        if let Ok(d) = std::fs::read(dir.join(HUD_PACKAGE.file)) {
+            let (s, payload) = hud_script(&d, "Install").unwrap();
+            assert!(s.contains("=== HUD Plus operation complete ===") && s.contains("F30) plugin_offset=") && payload.len() > 600_000);
+        }
+        for a in &EN_APPS {
+            assert!(a.package.file.starts_with(a.package.prefix) && a.package.url.ends_with(a.package.file));
+        }
+    }
+}

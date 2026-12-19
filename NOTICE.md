@@ -135,9 +135,34 @@ its `cicaalive` and `dspload` come from AAPlugin and stay under the PolyForm Non
 
 > Copyright (C) 2026 CPL-CIC_Plugin contributors
 
+## More apps from other authors (not part of this program)
+
+Each is its project's official release, checked against its sha256 and never changed:
+
+- HUD Plus by LeongKY (<https://github.com/LeongKY/HUD-Plus>), release v1.0.8, `HUD-Plus-v1.0.8-Windows.zip`,
+  sha256 `6ae02e0549851b4ee2669831f146c4ce7eddd01c7cea760dd1d41d375cf82b89`. Installed by the release's own head-unit
+  script (the part `scripts/Install-F15HudPlus.ps1` sends to the car), filled in as that script fills it. MIT License;
+  its menu plugin (`src/hudplus_plugin.cpp`, `libHUDPlus.so`) is under the PolyForm Noncommercial License 1.0.0.
+  Required Notice: Copyright 2026 nbtevo-carplay-advanced contributors.
+  Required Notice: Copyright (c) 2026 nanaisu - NBT-AAD (https://github.com/Sq00ky/Supra-iDrive6-Android-Auto).
+- BoostDeck, ShiftDeck and Engine Fault Codes from EntryNav-Apps by CallMeLewis
+  (<https://github.com/CallMeLewis/EntryNav-Apps>), release v0.1.3, each its own `*-0.1.3-armhf.tar`, installed by its
+  own `setup.sh`. MIT License (Copyright (c) 2026 ID6 Apps contributors; full text in `packages/README.txt`).
+- ID6 Apps by CalgonDD (<https://github.com/CalgonDD/Custom-ID6-Apps>), release v2.0.1,
+  `ID6-App-Installer-Windows-x64.zip`, sha256 `5eb7eae281296122196015dd09fb4bd223dadbc29312f8ab63578a6b1c31534d`.
+  Not in the release zip: downloaded when its button is clicked, unpacked unchanged next to the app and opened; it
+  installs the apps itself. MIT License (Copyright (c) 2026 CalgonDD); its third-party licences are in its folder.
+
+- mgu Store by Robert Nisipeanu and IterioDev (<https://github.com/robertnisipeanu/mgu-store>), its Windows installer
+  `mgu-install-windows-x64.exe.gz` from the release named `installer` (published 2026-11-01), sha256
+  `ef2bd527c00336b33fc78b82ecb3d2605a77e8fbc8bfebb6cfe613109c147d3f`. Not in the release zip: downloaded when its
+  button is clicked, unpacked unchanged next to the app and opened in a window of its own; it installs the Store, and
+  the Store installs every app on the car from its authors' own sources. GPL-3.0-or-later; its third-party parts are
+  listed in its `THIRD_PARTY_NOTICES.md`.
+
 ## The packages folder of the release zip
 
-The release zip also carries all five packages above in a folder of their own (`packages`), each the official
+The release zip also carries the first five packages above, HUD Plus and the three EntryNav-Apps archives in a folder of their own (`packages`), each the official
 release byte for byte, unchanged, with its sha256 checked by the app, so every Install works in the car without
 internet. They are not part of this program and not under its GPL licence: they are passed on free of charge, for
 noncommercial use, as their licences allow, with every Required Notice; `packages/README.txt` lists each one with

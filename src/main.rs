@@ -7,13 +7,14 @@
 //! together, no full read-back), batched chmod/mv/mkdir, one preflight call, unchanged files never re-sent.
 //!
 //! Double-click: asks the root password, installs into the free slot (resumes by itself if the link drops), offers a
-//! reboot. CLI: NBT-CarPlay [install|check|logs|reboot|uninstall|ssh-stick|ssh-open|cic-stick|cic-remove|cic-result|knob-fix|knob-unfix|radxa-sd|radxa-setup|radxa-check] [--host IP] [--port 22] [--user root] [--password PW]
+//! reboot. CLI: NBT-CarPlay [install|check|logs|reboot|uninstall|ssh-stick|ssh-open|cic-stick|cic-remove|cic-result|id6-installer|mgu-first-install|mgu-uninstall|mgu-status|knob-fix|knob-unfix|radxa-sd|radxa-setup|radxa-check] [--host IP] [--port 22] [--user root] [--password PW]
 //!      [--slot a|b] [--force] [--payload DIR] [--gateway IP] [--carplay (EntryNav2: Apple CarPlay, not Android Auto)]
 #![windows_subsystem = "windows"]
 mod cic;
 mod encarplay;
 mod evoaa;
 mod entrynav2;
+mod extras;
 mod gui;
 mod nbtevo;
 mod radxa;
@@ -1179,6 +1180,7 @@ pub(crate) struct Opts {
     pub(crate) cert_key: Option<PathBuf>, // cic-stick: its private key (PEM)
     pub(crate) rhd: bool, // cic-stick --carplay: a right-hand-drive car (CPLSET/drive.txt = 1)
     pub(crate) for_unit: Option<String>, // install / uninstall from the Apps list: nbt, evo or entrynav2 only
+    pub(crate) app: Option<String>, // install / uninstall of one more app (extras.rs): hudplus, boostdeck, shiftdeck, engine-codes
 }
 
 fn parse(args: Vec<String>, exe_dir: PathBuf) -> R<Opts> {
@@ -1186,19 +1188,23 @@ fn parse(args: Vec<String>, exe_dir: PathBuf) -> R<Opts> {
         host_key: std::env::var("NBT_HOST_KEY").unwrap_or_default(),
         port_given: false, host_given: false, exe_dir: exe_dir.clone(), action: "install".into(), host: DEFAULT_HOST.into(),
         port: 22, user: "root".into(), password: std::env::var("NBT_PASSWORD").ok(), slot: None, force: false,
-        payload: exe_dir.join("payload"), gateway: None, yes: false, wifi: None, carplay: false, android_auto: false, file: None, drive: None, format: false, cert: None, cert_key: None, rhd: false, for_unit: None,
+        payload: exe_dir.join("payload"), gateway: None, yes: false, wifi: None, carplay: false, android_auto: false, file: None, drive: None, format: false, cert: None, cert_key: None, rhd: false, for_unit: None, app: None,
     };
     let mut it = args.into_iter();
     while let Some(a) = it.next() {
         let mut val = |name: &str| it.next().ok_or(format!("{name} needs a value"));
         match a.as_str() {
-            "install" | "uninstall" | "reboot" | "check" | "logs" | "radxa-sd" | "radxa-setup" | "radxa-check" | "ssh-stick" | "ssh-open" | "prefetch" | "cic-stick" | "cic-remove" | "cic-result" | "knob-fix" | "knob-unfix" => o.action = a,
+            "install" | "uninstall" | "reboot" | "check" | "logs" | "radxa-sd" | "radxa-setup" | "radxa-check" | "ssh-stick" | "ssh-open" | "prefetch" | "cic-stick" | "cic-remove" | "cic-result" | "knob-fix" | "knob-unfix" | "id6-installer" | "mgu-first-install" | "mgu-uninstall" | "mgu-status" => o.action = a,
             "--file" => o.file = Some(PathBuf::from(val("--file")?)),
             "--drive" => o.drive = Some(val("--drive")?),
             "--format" => o.format = true,
             "--cert" => o.cert = Some(PathBuf::from(val("--cert")?)),
             "--key" => o.cert_key = Some(PathBuf::from(val("--key")?)),
             "--rhd" => o.rhd = true,
+            "--app" => o.app = Some(match val("--app")?.to_lowercase().as_str() {
+                a @ ("hudplus" | "boostdeck" | "shiftdeck" | "engine-codes") => a.to_string(),
+                _ => return Err("--app must be hudplus, boostdeck, shiftdeck or engine-codes".into()),
+            }),
             "--for" => o.for_unit = Some(match val("--for")?.to_lowercase().as_str() {
                 u @ ("nbt" | "evo" | "entrynav2") => u.to_string(),
                 _ => return Err("--for must be nbt, evo or entrynav2".into()),
@@ -1703,7 +1709,9 @@ pub(crate) fn official_package(exe_dir: &PathBuf, p: &Package) -> R<PathBuf> {
 }
 
 /// every app's official package: taken ahead of time while the laptop has internet, so Install works in the car without
-pub(crate) const ALL_PACKAGES: [&Package; 5] = [&NBT_PACKAGE, &nbtevo::PACKAGE, &evoaa::PACKAGE, &entrynav2::PACKAGE, &encarplay::PACKAGE];
+/// (the ID6 App Installer is not among them: 31 MB, fetched when its button is clicked)
+pub(crate) static ALL_PACKAGES: [&Package; 9] = [&NBT_PACKAGE, &nbtevo::PACKAGE, &evoaa::PACKAGE, &entrynav2::PACKAGE, &encarplay::PACKAGE,
+    &extras::HUD_PACKAGE, &extras::EN_APPS[0].package, &extras::EN_APPS[1].package, &extras::EN_APPS[2].package];
 
 /// how many of them are on this PC, checked; the missing ones are downloaded first (checked too)
 pub(crate) fn prefetch(exe_dir: &PathBuf) -> usize {
@@ -1778,6 +1786,12 @@ fn run(o: &Opts) -> R<()> {
     }
     if o.action == "cic-result" {
         return cic::result(o);
+    }
+    if o.action == "id6-installer" {
+        return extras::id6_open(o); // the author's own installer, on this laptop: it connects to the car itself
+    }
+    if let Some(cmd) = o.action.strip_prefix("mgu-") {
+        return extras::mgu_open(o, cmd); // iDrive 7 / 8: the mgu Store's own installer, in a window of its own
     }
     let start = Instant::now();
     let car = find_car(o);
@@ -1913,11 +1927,17 @@ fn run(o: &Opts) -> R<()> {
     if entrynav2::detect(&first)? {
         nbt_only()?;
         for_unit("entrynav2")?;
+        if let Some(r) = o.app.as_deref().and_then(|a| extras::run(o, &first, None, a)) {
+            return r;
+        }
         return if o.carplay { encarplay::run(o, &first) } else { entrynav2::run(o, &first) };
     }
     if let Some(on) = nbtevo::detect(&first)? {
         nbt_only()?;
         for_unit("evo")?;
+        if let Some(r) = o.app.as_deref().and_then(|a| extras::run(o, &first, Some(&on), a)) {
+            return r;
+        }
         // Android Auto or CarPlay Advanced Settings, as picked; a restart is the same for both
         return if o.android_auto && o.action != "reboot" { evoaa::run(o, &first, &on, &host) } else { nbtevo::run(o, &first, &on) };
     }
@@ -2107,7 +2127,7 @@ fn main() {
     }
     let code = match parse(args, exe_dir) {
         Err(e) => {
-            eprintln!("{e}\nusage: NBT-CarPlay [install|check|logs|reboot|uninstall|ssh-stick|ssh-open|prefetch|cic-stick|cic-remove|cic-result|knob-fix|knob-unfix|radxa-sd|radxa-setup|radxa-check] [--host IP] [--port N] [--user U] [--host-key SHA256:...] [--password PW] [--slot a|b] [--force] [--payload DIR] [--gateway IP] [--carplay] [--android-auto] [--wifi SSID] [--file UNLOCK.bin] [--drive E:] [--format] [--cert CERT.pem --key PRIVATE.pem] [--rhd] [--for nbt|evo|entrynav2] [--code CARLINK-CODE] [--yes]");
+            eprintln!("{e}\nusage: NBT-CarPlay [install|check|logs|reboot|uninstall|ssh-stick|ssh-open|prefetch|cic-stick|cic-remove|cic-result|id6-installer|mgu-first-install|mgu-uninstall|mgu-status|knob-fix|knob-unfix|radxa-sd|radxa-setup|radxa-check] [--host IP] [--port N] [--user U] [--host-key SHA256:...] [--password PW] [--slot a|b] [--force] [--payload DIR] [--gateway IP] [--carplay] [--android-auto] [--wifi SSID] [--file UNLOCK.bin] [--drive E:] [--format] [--cert CERT.pem --key PRIVATE.pem] [--rhd] [--for nbt|evo|entrynav2] [--code CARLINK-CODE] [--yes]");
             2
         }
         Ok(o) => {
