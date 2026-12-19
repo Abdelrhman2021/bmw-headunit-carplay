@@ -87,7 +87,7 @@ fn state(nbt: &Nbt, on: &str, files: Option<&[(String, Vec<u8>)]>) -> R<State> {
 }
 
 const BOTH: &str = "CarPlay Advanced Settings is installed on this head unit. It and Android Auto both use the cluster and the HUD \
-    and were never tested together, so only one of them at a time. To change: pick CarPlay Advanced, click Uninstall, then come back.";
+    and were never tested together, so only one of them at a time. To change: click Remove on CarPlay Advanced Settings, then come back.";
 
 /// the start of both scripts: R is empty on the head unit ($0 is exactly the uploaded script); a test head unit's folder elsewhere
 const ROOT: &str = r#"trap '' HUP
@@ -254,7 +254,7 @@ fn check(nbt: &Nbt, on: &str, files: &[(String, Vec<u8>)]) -> R<String> {
     t += &format!("  CarPlay software: {}; CarPlay Wi-Fi settings: {}\n", if s.carplay_sw { "yes" } else { "no" }, if s.carplay_wifi { "found" } else { "not found" });
     let mut todo = Vec::new();
     if s.aa && s.cpa {
-        todo.push("Both are installed: they were never tested together. Remove one (pick it, click Uninstall).".to_string());
+        todo.push("Both are installed: they were never tested together. Click Remove on one of them.".to_string());
     }
     if !s.carplay_sw {
         todo.push("This software has no CarPlay part: Android Auto (NBT-AAD) cannot work on it.".into());
@@ -321,13 +321,29 @@ pub(crate) fn appreset(o: &Opts, nbt: &Nbt, on: &str) -> R<()> {
     appreset_now(nbt, on)
 }
 
+/// what OnOffDSICommander needs outside a login shell (HUD Plus's own installer runs it so)
+const ONOFF_ENV: &str = "LD_LIBRARY_PATH=/opt/hmi/lib:/opt/hmi/otf:/boot/lib:/lib:/usr/lib:/opt/sys/lib:/opt/car/lib DSI_IP_ADDRESS=160.48.199.254 DSI_APS_PARTITION_NAME=interaction";
+
+/// the appreset program is not on an SSH shell's PATH on most units (1803: /opt/car/bin, /opt/core/bin; 1703: on
+/// hu-jacinto only) and needs its library folders: by name first (as before), then by full path on the SSH board,
+/// then on hu-omap. 127 = not there, the next way is tried.
 fn appreset_now(nbt: &Nbt, on: &str) -> R<()> {
-    match nbt.run_t(&format!("{on}/bin/ksh -c 'OnOffDSICommander appreset'"), b"", false, 60) {
-        Ok((0, _)) => Ok(println!("iDrive is restarting; it is back in about a minute.")),
-        Err(e) if e.starts_with(LINK) => Ok(println!("iDrive is restarting (if the screen did not restart within 2 minutes: turn the ignition off and on).")),
-        Ok((c, _)) => Err(format!("appreset failed ({c})")),
-        Err(e) => Err(e),
+    let mut ways = vec![format!("{on}/bin/ksh -c 'OnOffDSICommander appreset'")];
+    for pre in if on.is_empty() { vec![""] } else { vec!["", on] } {
+        for bin in ["/opt/car/bin/OnOffDSICommander", "/opt/core/bin/OnOffDSICommander"] {
+            ways.push(format!("{pre}/bin/ksh -c '[ -x {bin} ] || exit 127; {ONOFF_ENV} {bin} appreset'"));
+        }
     }
+    let mut last = 127;
+    for w in ways {
+        match nbt.run_t(&w, b"", false, 60) {
+            Ok((0, _)) => return Ok(println!("iDrive is restarting; it is back in about a minute.")),
+            Err(e) if e.starts_with(LINK) => return Ok(println!("iDrive is restarting (if the screen did not restart within 2 minutes: turn the ignition off and on).")),
+            Ok((c, _)) => last = c,
+            Err(e) => return Err(e),
+        }
+    }
+    Err(format!("appreset failed ({last})"))
 }
 
 pub fn run(o: &Opts, nbt: &Nbt, on: &str, host: &str) -> R<()> {

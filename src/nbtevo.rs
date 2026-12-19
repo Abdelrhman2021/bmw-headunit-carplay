@@ -240,7 +240,7 @@ fn backup_here(nbt: &Nbt, on: &str, target: &PathBuf) -> R<usize> {
     Ok(paths.len())
 }
 
-fn aa_installed(nbt: &Nbt, on: &str) -> R<bool> {
+pub(crate) fn aa_installed(nbt: &Nbt, on: &str) -> R<bool> {
     Ok(nbt.read(&format!("{on}/bin/ksh -c '[ -d {} ] || [ -f /opt/aa/nbt-aad ] && echo AA_ON; true'", crate::evoaa::PLUGIN))?.contains("AA_ON"))
 }
 
@@ -413,15 +413,18 @@ fn reboot(nbt: &Nbt, on: &str, rel: &Release) -> R<()> {
         Err(e) if e.starts_with(LINK) && (e.contains("no exit status") || e.contains("(timeout")) => {
             Ok(println!("The head unit is restarting (if the screen did not restart within 2 minutes: turn the ignition off and on)."))
         }
-        Ok((c, _)) => {
+        // the installer's own "did not restart" is 3; any other code from hu-jacinto is `on -f hu-omap` losing the
+        // board that is going down: it is restarting (the upload folder is cleared by the next run)
+        Ok((3, _)) => {
             unstage(nbt, on);
-            Err(format!("restart failed ({c})"))
+            Err("restart failed (3)".into())
         }
+        Ok((_, _)) => Ok(println!("The head unit is restarting (if the screen did not restart within 2 minutes: turn the ignition off and on).")),
         Err(e) => Err(e),
     }
 }
 
-fn cpa_installed(nbt: &Nbt, on: &str) -> R<bool> {
+pub(crate) fn cpa_installed(nbt: &Nbt, on: &str) -> R<bool> {
     Ok(nbt.read(&format!("{on}/bin/ksh -c '[ -d {CPA_PLUGIN} ] && echo CPA_ON; true'"))?.contains("CPA_ON"))
 }
 
@@ -441,7 +444,7 @@ pub fn run(o: &Opts, nbt: &Nbt, on: &str) -> R<()> {
             // one of the two at a time: both hook the cluster and the HUD and were never tested together
             if aa_installed(nbt, on)? {
                 return Err("Android Auto (NBT-AAD) is installed on this head unit. It and CarPlay Advanced Settings both use the cluster and the HUD \
-                    and were never tested together, so only one of them at a time. To change: pick Android Auto, click Uninstall, then come back. Nothing was installed.".into());
+                    and were never tested together, so only one of them at a time. To change: click Remove on Android Auto, then come back. Nothing was installed.".into());
             }
             let rel = release()?;
             println!("Package CarPlay Advanced Settings {VERSION}, {} plugin files", rel.plugin.len());
@@ -459,7 +462,7 @@ pub fn run(o: &Opts, nbt: &Nbt, on: &str) -> R<()> {
         }
         "uninstall" if !cpa_installed(nbt, on)? => {
             Ok(println!("CarPlay Advanced Settings: Not installed: nothing to remove.{}", if aa_installed(nbt, on)? {
-                " Android Auto (NBT-AAD) is installed: to remove it, pick Android Auto, then Uninstall." } else { "" }))
+                " Android Auto (NBT-AAD) is installed: to remove it, click Remove on Android Auto." } else { "" }))
         }
         "uninstall" => {
             let rel = release()?;

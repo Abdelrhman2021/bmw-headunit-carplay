@@ -224,7 +224,7 @@ fn check(o: &Opts) -> R<()> {
     let pw = radxa_password();
     let script = "echo '== board'; tr -d '\\000' < /proc/device-tree/model 2>/dev/null; echo; uptime -p 2>/dev/null; \
         echo '== services'; for s in nbt-gadget nbt-bridge bluetooth avahi-daemon NetworkManager; do printf '%-14s %s\\n' $s $(systemctl is-active $s 2>/dev/null); done; \
-        echo '== car Wi-Fi'; grep -E '^(SSID|PSK|CHANNEL)=' /etc/nbt-bridge.conf 2>/dev/null || echo 'not set up'; nmcli -t -f DEVICE,STATE,CONNECTION device 2>/dev/null; \
+        echo '== car Wi-Fi'; (grep -E '^(SSID|PSK|CHANNEL)=' /etc/nbt-bridge.conf 2>/dev/null || echo 'not set up') | sed 's/^PSK=.*/PSK=(set, not shown)/'; nmcli -t -f DEVICE,STATE,CONNECTION device 2>/dev/null; \
         echo '== USB to the NBT'; cat /sys/class/udc/*/state 2>/dev/null || echo none; \
         echo '== Bluetooth'; timeout 5 bluetoothctl show 2>/dev/null | grep -E 'Name|Powered|Discoverable|Pairable'; timeout 5 bluetoothctl devices Paired 2>/dev/null; \
         echo '== temperature'; awk '{printf \"%.0f C\\n\", $1/1000}' /sys/class/thermal/thermal_zone0/temp 2>/dev/null; \
@@ -240,7 +240,7 @@ fn check(o: &Opts) -> R<()> {
     }
     for s in ["nbt-gadget", "nbt-bridge", "bluetooth", "avahi-daemon", "NetworkManager"] {
         if out.contains("SSID=") && !active(s) {
-            todo.push(format!("{s} is not running: Save these lines and send them to me"));
+            todo.push(format!("{s} is not running: click Save logs and send the file to support at esysmax.com"));
         }
     }
     if out.contains("SSID=") && out.contains("== USB to the NBT\nnot attached") {

@@ -352,6 +352,10 @@ fn watch_car(s: Arc<Mutex<Shared>>, ctx: egui::Context) {
                 g.cable = cable;
                 g.adapter = adapter;
                 g.bad_code = bad_code;
+                // unplugged or another car: the last job's head unit kind is not this one's any more
+                if found.is_none() || found != g.car {
+                    g.job_car = None;
+                }
                 g.car = found;
                 g.searched = true;
             }
@@ -779,6 +783,10 @@ impl App {
             Some(n) if n == total => {
                 ui.label(RichText::new("All app packages are on this laptop, checked: Install works in the car without internet.").small().color(GREEN));
             }
+            // run from inside the zip: Windows unpacks only the exe to a temp folder, the packages are not next to it
+            _ if self.exe_dir.to_string_lossy().to_lowercase().contains("\\appdata\\local\\temp\\") => {
+                ui.label(RichText::new("This app runs from inside the zip. Close it, right-click the zip > Extract All, then run NBT-CarPlay.exe from the unzipped folder.").small().color(ORANGE));
+            }
             Some(n) => {
                 ui.label(RichText::new(format!("{n} of {total} app packages on this laptop. Open this app once with internet (Wi-Fi) before you go to the car: it gets the rest by itself.")).small().color(ORANGE));
             }
@@ -848,7 +856,12 @@ impl App {
                         if a.unit == Unit::Nbt && no_ssh {
                             // SSH closed (a stock NBT): the stick steps first, then the app goes on by itself
                             self.unlock_then = Some(a);
-                            self.s.lock().unwrap().action = ""; // only the Make SSH permanent of this flow leads on
+                            {
+                                let mut g = self.s.lock().unwrap();
+                                g.action = ""; // only the Make SSH permanent of this flow leads on
+                                g.code = None; // no old result box on the Open SSH tab
+                                g.log.clear();
+                            }
                             self.tab = 3;
                         } else {
                             self.pick(a);
@@ -1130,7 +1143,7 @@ impl eframe::App for App {
                     "5. Click Check first, then Install on your app in the Apps list. Keep the ignition on 2 minutes after the restart.",
                     "6. Stick out, iPhone in (unlocked), tap Trust. First connection up to 3 minutes.",
                     "EntryNav2 (iDrive 6 'Entry' unit, F and G series): Android Auto and Apple CarPlay are separate apps in the Apps list (both can be on the car). Its SSH must already be open: type the root password that came with that unlock. If Android Auto runs, stop it first in iDrive (Media > Android Auto).",
-                    "NBT EVO (iDrive 5 / 6): only for cars where CarPlay ALREADY works - this does NOT activate CarPlay. Two apps in the Apps list: CarPlay Advanced (full-screen CarPlay, knob, directions in the cluster and HUD) or Android Auto (NBT-AAD, runs on CarPlay's Wi-Fi). One of them at a time: to change, Uninstall the one that is on first. Its SSH must already be open: type that root password.",
+                    "NBT EVO (iDrive 5 / 6): only for cars where CarPlay ALREADY works - this does NOT activate CarPlay. Two apps in the Apps list: CarPlay Advanced (full-screen CarPlay, knob, directions in the cluster and HUD) or Android Auto (NBT-AAD, runs on CarPlay's Wi-Fi). One of them at a time: to change, click Remove on the one that is on first. Its SSH must already be open: type that root password.",
                     "Remote: any remote-desktop app the customer already has (or likes) works - they share the code, you connect.",
                 ] {
                     ui.label(t);
@@ -1552,6 +1565,8 @@ fn unit_kind(log: &str) -> Option<Unit> {
         Some(Unit::Evo)
     } else if log.contains("EntryNav2 head unit") {
         Some(Unit::EntryNav2)
+    } else if log.contains("parts of an NBT EVO") {
+        None // an NBT EVO the NBT check refused: not an NBT, whatever it printed before
     } else if log.contains("System: QNX") {
         Some(Unit::Nbt)
     } else {
@@ -1577,7 +1592,7 @@ mod tests {
         use super::{unit_kind, Unit};
         assert_eq!(unit_kind(""), None);
         assert_eq!(unit_kind("System: QNX 6.5.0\n  ok      HMI data directory"), Some(Unit::Nbt));
-        assert_eq!(unit_kind("System: QNX 6.5.0\nERROR: This head unit has parts of an NBT EVO"), Some(Unit::Nbt));
+        assert_eq!(unit_kind("System: QNX 6.5.0\nERROR: This head unit has parts of an NBT EVO"), None);
         assert_eq!(unit_kind("NBT EVO head unit: Android Auto 1.9.133"), Some(Unit::Evo));
         assert_eq!(unit_kind("EntryNav2 head unit: Android Auto 1.0.0"), Some(Unit::EntryNav2));
     }

@@ -986,7 +986,7 @@ fn check(nbt: &Nbt) -> R<()> {
     } else if cplog.is_empty() {
         println!("iPhone: never seen on USB since the last start (CarPlay here works by USB cable only, not through iDrive's Bluetooth / Mobile devices)");
         if !procs.is_empty() {
-            todo.push("iPhone not seen: CarPlay here works by USB cable only (do not pair it in iDrive's Bluetooth / Mobile devices menu). HU Tool USB stick still in? It takes the NBT's only USB port: stick out (CarPlay runs without it), iPhone in. NBT's own USB port (armrest, not the 12 V socket adapter), a data cable, no hub; iPhone unlocked; Settings > Screen Time > Content & Privacy > Allowed Apps: CarPlay on".into());
+            todo.push("iPhone not seen: CarPlay here works by USB cable only (do not pair it in iDrive's Bluetooth / Mobile devices menu). HU Tool USB stick still in? It takes the NBT's only USB port: click Make SSH permanent first (Open SSH tab), then stick out (CarPlay runs without it), iPhone in. NBT's own USB port (armrest, not the 12 V socket adapter), a data cable, no hub; iPhone unlocked; Settings > Screen Time > Content & Privacy > Allowed Apps: CarPlay on".into());
         }
     } else {
         println!("iPhone, last CarPlay try:");
@@ -1052,10 +1052,14 @@ fn save_logs(nbt: &Nbt, target: &PathBuf) -> R<()> {
         add("fs/ram3/nbt-aa-native/knob.log", &tail.1)?;
     }
     let overview = nbt.run(&format!(
-        "uname -a; ls -l {} {}/slot-a {}/slot-b {}; pidin 2>&1 | grep -e native_service -e nbt_ -e NmeCmdLine; echo; echo USB:; usb -v 2>&1 | sed -n 1,300p; ls -l /dev/usb* /dev/io-usb* 2>&1",
+        "uname -a; ls -l {} {}/slot-a {}/slot-b {}; pidin 2>&1 | grep -e native_service -e nbt_ -e NmeCmdLine; echo; echo USB:; usb -v 2>&1 | sed -n 1,300p; ls -l /dev/usb* /dev/io-usb* 2>&1; echo; echo UNLOCK:; ls -l /var/opt/sys/libsrm* /var/opt/sys/srm.cfg 2>&1",
         q(RT_DIR)?, q(RT_DIR)?, q(RT_DIR)?, q(PLUGIN_DIR)?), b"", false)?.1;
     add("overview.txt", &overview)?;
     add("slog.txt", &nbt.run("sloginfo 2>/dev/null | tail -3000", b"", false)?.1)?;
+    // this laptop's side: the window's earlier jobs (their errors, the SSH key, package checks), the last 300 KB
+    if let Some(h) = std::env::current_exe().ok().and_then(|e| std::fs::read(e.with_file_name("nbt-aa-history.txt")).ok()) {
+        add("laptop-history.txt", &h[h.len().saturating_sub(300_000)..])?;
+    }
     zip.finish().map_err(|e| e.to_string())?;
     println!("{count} log files saved: {}", target.display());
     Ok(())
@@ -1771,7 +1775,7 @@ pub(crate) fn official_package(exe_dir: &PathBuf, p: &Package) -> R<PathBuf> {
         return Ok(path);
     }
     let dest = exe_dir.join(file);
-    let part = exe_dir.join(format!("{file}.part"));
+    let part = exe_dir.join(format!("{file}.{}.part", std::process::id())); // the window and a job may fetch at once
     let from = test_hook(p.url_hook).unwrap_or_else(|| url.to_string());
     println!("Downloading the official {} {file} from the project's GitHub release...", p.what);
     let mut curl = system_cmd(r"System32\curl.exe");
@@ -1952,7 +1956,9 @@ fn run(o: &Opts) -> R<()> {
     let stick = test_hook("NBT_TEST_PORT31").and_then(|p| p.parse().ok()).unwrap_or(31u16);
     let first = match connect() {
         Ok(n) => n,
-        Err(e) if e.starts_with("Login failed") && port != stick && (!o.port_given || stick != 31) && link_code().is_none() && ssh_answers(&host, stick) => {
+        // the GUI always passes --port (the port it saw first, often 22): the fallback must work then too, or its
+        // own "Login failed: leave the stick in" advice can never work
+        Err(e) if e.starts_with("Login failed") && port != stick && link_code().is_none() && ssh_answers(&host, stick) => {
             println!("Port {port} did not take these passwords, but the USB stick's SSH answers on port 31: using that.");
             port_c.set(stick);
             connect()?
@@ -2021,7 +2027,11 @@ fn run(o: &Opts) -> R<()> {
         if let Some(r) = o.app.as_deref().and_then(|a| extras::run(o, &first, None, a)) {
             return r;
         }
-        return if o.carplay { encarplay::run(o, &first) } else { entrynav2::run(o, &first) };
+        // Check and Save logs without a pick (the window's own buttons): the app that is on, so the To do and the
+        // logs are about what this car has (CarPlay only -> CarPlay's, not "Android Auto is not installed")
+        let read_only = matches!(o.action.as_str(), "check" | "logs");
+        let carplay = o.carplay || (read_only && !o.android_auto && encarplay::installed(&first)? && !entrynav2::installed(&first)?);
+        return if carplay { encarplay::run(o, &first) } else { entrynav2::run(o, &first) };
     }
     if let Some(on) = nbtevo::detect(&first)? {
         nbt_only()?;
@@ -2030,7 +2040,9 @@ fn run(o: &Opts) -> R<()> {
             return r;
         }
         // Android Auto or CarPlay Advanced Settings, as picked; a restart is the same for both
-        return if o.android_auto && o.action != "reboot" { evoaa::run(o, &first, &on, &host) } else { nbtevo::run(o, &first, &on) };
+        let read_only = matches!(o.action.as_str(), "check" | "logs");
+        let aa = o.android_auto || (read_only && !o.carplay && nbtevo::aa_installed(&first, &on)? && !nbtevo::cpa_installed(&first, &on)?);
+        return if aa && o.action != "reboot" { evoaa::run(o, &first, &on, &host) } else { nbtevo::run(o, &first, &on) };
     }
     for_unit("nbt")?;
     // the NBT package: a missing or damaged download is found before anything is written to the car
@@ -2094,7 +2106,14 @@ fn run(o: &Opts) -> R<()> {
                 println!("\nCarPlay is installed. Only the automatic reboot did not work ({e}).");
                 println!("Reboot it yourself: hold the NBT's power (volume) button about 30 s until the screen restarts.");
             }
-            println!("Then: HU Tool USB stick (if you used one) out of the NBT port, iPhone cable in.");
+            if port == stick {
+                // SSH lives only on the stick until Make SSH permanent stored it: pulling the stick first locks the user out
+                println!("SSH is not permanent yet (USB stick mode): click Make SSH permanent on the Open SSH tab NOW, with the stick in.");
+                println!("Without it, Check, Save logs and Uninstall cannot reach the head unit once the stick is out.");
+                println!("Then: stick out, lock the car and let it sleep about 15 minutes, then iPhone cable in.");
+            } else {
+                println!("Then: HU Tool USB stick (if you used one) out of the NBT port, iPhone cable in.");
+            }
             Ok(())
         }
         "uninstall" => {

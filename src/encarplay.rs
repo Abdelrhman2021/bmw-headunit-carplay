@@ -67,7 +67,7 @@ fn check_archive(gz: &[u8]) -> R<Vec<(String, String)>> {
 }
 
 /// install.sh's own sign of an installed copy (it refuses to install over it)
-fn installed(nbt: &Nbt) -> R<bool> {
+pub(crate) fn installed(nbt: &Nbt) -> R<bool> {
     Ok(nbt.read(&format!("test -f {BACKUP}/manifest.txt && echo CP_INSTALLED"))?.contains("CP_INSTALLED"))
 }
 

@@ -246,6 +246,11 @@ fn uninstall(nbt: &Nbt) -> R<bool> {
 }
 
 /// installed files against the release's MD5SUMS (the archive on this PC), service, guard, last log lines. Reads only.
+/// the project's own mark of an installed copy
+pub(crate) fn installed(nbt: &Nbt) -> R<bool> {
+    Ok(nbt.read(&format!("test -f {AA_DIR}/.installed-by-entryaad && echo EN_MARK"))?.contains("EN_MARK"))
+}
+
 fn check(nbt: &Nbt, exe_dir: &PathBuf) -> R<()> {
     let list: Vec<(String, String)> = crate::local_package(exe_dir, &PACKAGE).0
         .and_then(|p| std::fs::read(p).ok())
@@ -264,7 +269,7 @@ fn check(nbt: &Nbt, exe_dir: &PathBuf) -> R<()> {
         (sum.len() == 32).then(|| (sum.to_ascii_lowercase(), path.trim_start_matches('/').to_string()))
     }).collect();
     if on_car.is_empty() {
-        println!("Android Auto: not installed.\n\nTo do:\n  - Android Auto is not installed: click Install.");
+        println!("Android Auto: not installed.\n\nTo do:\n  - Android Auto is not installed: click Install on Android Auto in the Apps list.");
         return Ok(());
     }
     let mut todo = Vec::new();
