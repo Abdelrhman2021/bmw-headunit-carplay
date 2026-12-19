@@ -262,7 +262,12 @@ release, checked and never changed; **Install** puts it on, **Remove** takes it 
 | [ShiftDeck](https://github.com/CallMeLewis/EntryNav-Apps) | EntryNav2 | Rev bar with shift lights, and road speed. | My Vehicle > ShiftDeck |
 | [Engine Fault Codes](https://github.com/CallMeLewis/EntryNav-Apps) | EntryNav2 | Read and clear the engine's fault codes. | My Vehicle > Engine Fault Codes |
 
-- SSH must already be open on the head unit (NBT EVO / EntryNav2: their own SSH unlock).
+- **SSH closed on an NBT EVO?** The first NBT EVO row, **Turn SSH on**, opens
+  [NBT-Evo SSH Unlocker](https://github.com/Xayanix/nbt-evo-ssh-unlocker) by Xayanix (used with his permission). The
+  app first reads the head unit's software version (read only) and opens it only on **007.xxx**: on other software its
+  file would stop the head unit from starting. It needs Python 3 (the app says how to get it). A battery charger on the
+  car; afterwards leave Root password empty and click Check. Its **Restore factory (revert)** closes SSH again.
+- EntryNav2: SSH must already be open (its own SSH unlock).
 - The EntryNav2 apps run their own check first: if it says no (for example "restart the unit first"), nothing is
   installed and the app shows its reason. Remove keeps their settings.
 - Not working? Ask on the app's own project page (linked above): they made it.
@@ -271,7 +276,8 @@ release, checked and never changed; **Install** puts it on, **Remove** takes it 
 
 | App | What it does |
 |---|---|
-| [mgu Store](https://github.com/robertnisipeanu/mgu-store) by Robert Nisipeanu and IterioDev | An app store on the car's screen. Every app below is installed, updated and removed there. |
+| 1. Turn SSH on: [MGU-SSH](https://github.com/cauliflowermossgrape/idrive7-8-ssh-root) by cauliflowermossgrape | Turns root SSH on for good over the ENET cable, once per head unit, and saves root's key. |
+| 2. [mgu Store](https://github.com/robertnisipeanu/mgu-store) by Robert Nisipeanu and IterioDev | An app store on the car's screen. Every app below is installed, updated and removed there. |
 | Redline, G-Force, timers, dyno ([idrive7-apps](https://github.com/cauliflowermossgrape/idrive7-apps)) | Rev bar and shift lights (also on the HUD), G-meter, 0-100 and drag timers, virtual dyno, brake test, oil warm-up. |
 | M Vitals, Live Data, Service | Sport gauges, your own gauge screens and trips, the service items, ZF 8HP gearbox data. Read only. |
 | eDrive | Plug-in hybrids: real electric range, battery health, charge log. |
@@ -280,12 +286,17 @@ release, checked and never changed; **Install** puts it on, **Remove** takes it 
 | Maps on cluster ([idrive-apps](https://github.com/robertnisipeanu/idrive-apps)) | Your phone's CarPlay or Android Auto map on the instrument cluster, and on the HUD (experimental). |
 | car-apps, System Monitor | More apps and tools (car-apps mostly iDrive 8). |
 
-1. Root SSH must already be on, and you need root's key file (`id_rsa`) from the tool you turned it on with. This app
-   does not turn SSH on for iDrive 7 / 8: that takes a firmware flash which wipes the head unit's coding.
+1. **Turn SSH on (once per car):** Apps list > **iDrive 7/8** > **Open SSH tool**. Its author's MGU-SSH (checked,
+   unchanged) opens as administrator: Windows asks, answer Yes.
+   - **Back up the coding first** (its preflight, or E-Sys): the flash clears the head unit's coding and its Digital
+     Key pairings. A battery charger on the car, ignition on, ENET cable in. Then its one-click flow.
+   - Settings reset afterwards? Recode the head unit from your backup (E-Sys).
+   - **Never run the flash again** on that car. SSH stopped answering: its **Enable** (no flash). Stuck on the
+     programming screen: its **Recovery > exit-prog**. Never on a head unit that keeps restarting.
 2. Laptop with internet, on the car's Wi-Fi hotspot or the ENET cable. Car parked, on a charger or engine running.
-3. Apps list > **iDrive 7/8** > mgu Store > **Open installer**. Its author's installer (checked, unchanged) opens in a
-   window of its own: it finds the head unit, asks for the key file, installs the Store, and asks to restart the head
-   unit: answer `y`.
+3. **mgu Store > Open installer**. Its author's installer (checked, unchanged) opens in a window of its own: it finds
+   the head unit, signs in with the key step 1 saved (SSH turned on another way: it asks for your key file), installs
+   the Store, and asks to restart the head unit: answer `y`.
 4. On the car: **Apps > Store**: tick what you want. **Remove** in our list takes everything the Store put on the
    head unit off again (it asks first).
 

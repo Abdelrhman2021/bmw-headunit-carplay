@@ -160,6 +160,14 @@ Each is its project's official release, checked against its sha256 and never cha
   the Store installs every app on the car from its authors' own sources. GPL-3.0-or-later; its third-party parts are
   listed in its `THIRD_PARTY_NOTICES.md`.
 
+- NBT-Evo SSH Unlocker by Xayanix (<https://github.com/Xayanix/nbt-evo-ssh-unlocker>), commit `1791228bb5d8`, its
+  three files each checked by sha256 (`notices/PERMISSION-xayanix-nbt-evo-ssh-unlocker.txt`). Used with the author's
+  permission; not in the release zip: downloaded when its button is clicked and opened unchanged with its own launcher.
+- MGU-SSH by cauliflowermossgrape (<https://github.com/cauliflowermossgrape/idrive7-8-ssh-root>), release v1.4.0,
+  `MGU-SSH-windows.zip`, sha256 `68452a4389617fefc851ed435ef789353f15a38505b18230ed9db561359c3fe5`. Not in the release
+  zip: downloaded when its button is clicked, unpacked unchanged next to the app and opened; it turns root SSH on
+  itself, and the keys it saves stay in its own folder. The Unlicense (public domain).
+
 ## The packages folder of the release zip
 
 The release zip also carries the first five packages above, HUD Plus and the three EntryNav-Apps archives in a folder of their own (`packages`), each the official

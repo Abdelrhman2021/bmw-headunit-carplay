@@ -1,0 +1,17 @@
+Permission: NBT-Evo SSH Unlocker by Xayanix
+
+Project: https://github.com/Xayanix/nbt-evo-ssh-unlocker (commit 1791228bb5d8)
+Files, used unchanged and checked by sha256 before use:
+  nbt_optdebug_flash.py  1bb80ecab6f209364ed9d498407597aac5a9008ac9eb3a7599221470d652e426
+  nbt_ssh_unlock_gui.py  37f68e326ab0e87058617bf2279689b15077dc2064d4e796a4e698e0523c71ae
+  Start_SSH_Unlock.bat   6bc500fcd5adcc1791da3a41c528c52a5dcd53cc32c91a24f0b067a1142d5dd3
+
+On 2026-12-18 Xayanix gave esysmax.com permission, on Telegram, to use this tool in NBT CarPlay.
+All credit for it goes to Xayanix. The files are not in NBT CarPlay's release zip: they are downloaded from the
+author's repository when its button is clicked, and opened with the author's own launcher.
+
+What it does on an NBT EVO (software 007.xxx only): writes an OPT_DEBUG starter.cfg over the ENET cable so that
+SSH, telnet and qconn start as root; its Restore factory (revert) writes the stock file back. NBT CarPlay reads the
+head unit's software version first (read only) and opens the tool only on 007.xxx. It never touches FSC codes.
+
+The files are not covered by this program's GPL-3.0 licence: they stay their author's work.

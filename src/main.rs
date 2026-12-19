@@ -7,7 +7,7 @@
 //! together, no full read-back), batched chmod/mv/mkdir, one preflight call, unchanged files never re-sent.
 //!
 //! Double-click: asks the root password, installs into the free slot (resumes by itself if the link drops), offers a
-//! reboot. CLI: NBT-CarPlay [install|check|logs|reboot|uninstall|ssh-stick|ssh-open|cic-stick|cic-remove|cic-result|id6-installer|mgu-first-install|mgu-uninstall|mgu-status|knob-fix|knob-unfix|radxa-sd|radxa-setup|radxa-check] [--host IP] [--port 22] [--user root] [--password PW]
+//! reboot. CLI: NBT-CarPlay [install|check|logs|reboot|uninstall|ssh-stick|ssh-open|cic-stick|cic-remove|cic-result|id6-installer|mgu-first-install|mgu-uninstall|mgu-status|mgu-ssh|evo-ssh|knob-fix|knob-unfix|radxa-sd|radxa-setup|radxa-check] [--host IP] [--port 22] [--user root] [--password PW]
 //!      [--slot a|b] [--force] [--payload DIR] [--gateway IP] [--carplay (EntryNav2: Apple CarPlay, not Android Auto)]
 #![windows_subsystem = "windows"]
 mod cic;
@@ -393,6 +393,10 @@ impl Nbt {
         let h = rt.block_on(async {
             let mut h = h;
             let mut ok = h.authenticate_password(user, password).await.map_err(|e| format!("{LINK} (login: {e})"))?.success();
+            if !ok {
+                // no root password at all (an NBT EVO after its SSH unlock): the "none" login
+                ok = h.authenticate_none(user).await.map(|r| r.success()).unwrap_or(false);
+            }
             if !ok {
                 // some sshd builds take the password only as "keyboard-interactive": answer each prompt with it
                 use russh::client::KeyboardInteractiveAuthResponse as K;
@@ -1075,21 +1079,66 @@ fn hsfz_frame(ctrl: u16, payload: &[u8]) -> Vec<u8> {
     f
 }
 
-pub(crate) fn gateway_reboot(host: &str, gateway: Option<&str>) -> R<()> {
-    if link_code().is_some() {
-        return Err("Remote reboot stopped. The car link cannot forward a gateway restart.".into());
-    }
-    let source = enet_source(host);
-    let gw: IpAddr = match gateway {
-        Some(g) => g.parse().map_err(|_| format!("bad gateway address {g}"))?,
+/// the car's gateway (HSFZ, port 6801): --gateway, else the one that answered on this laptop's ENET address
+pub(crate) fn find_gateway(host: Option<&str>, gateway: Option<&str>) -> R<IpAddr> {
+    let source = host.and_then(enet_source);
+    match gateway {
+        Some(g) => g.parse().map_err(|_| format!("bad gateway address {g}")),
         None => {
             println!("Looking for the car's gateway on ENET ...");
             let cars = car_networks();
             cars.iter().find(|(l, _)| source == Some(IpAddr::V4(*l))).or(cars.first()).map(|(_, g)| IpAddr::V4(*g))
                 .or_else(|| discover_gateway(source))
-                .ok_or("No gateway answered: ENET cable and ignition? Or hold the power button ~30 s.")?
+                .ok_or_else(|| "No gateway answered: ENET cable and ignition? Or hold the power button ~30 s.".to_string())
         }
+    }
+}
+
+/// one UDS read through the gateway (HSFZ, tester F4): the ECU's answer, positive or 7F (never a write)
+pub(crate) fn gateway_read(gw: IpAddr, ecu: u8, uds: &[u8]) -> R<Vec<u8>> {
+    let addr = SocketAddr::new(gw, 6801);
+    let mut sock = tcp_connect(&addr, Duration::from_secs(5)).map_err(|e| format!("cannot reach the gateway {gw}: {e}"))?;
+    let mut payload = vec![0xF4, ecu];
+    payload.extend(uds);
+    sock.write_all(&hsfz_frame(0x0001, &payload)).map_err(|e| e.to_string())?;
+    let mut deadline = Instant::now() + Duration::from_secs(6);
+    let read = |sock: &mut TcpStream, n: usize, deadline: Instant| -> R<Vec<u8>> {
+        let mut buf = vec![0u8; n];
+        let left = deadline.saturating_duration_since(Instant::now()).max(Duration::from_millis(1));
+        sock.set_read_timeout(Some(left)).map_err(|e| e.to_string())?;
+        sock.read_exact(&mut buf).map_err(|_| "no answer from the head unit through the gateway".to_string())?;
+        Ok(buf)
     };
+    loop {
+        let hdr = read(&mut sock, 6, deadline)?;
+        let len = u32::from_be_bytes([hdr[0], hdr[1], hdr[2], hdr[3]]) as usize;
+        let ctrl = u16::from_be_bytes([hdr[4], hdr[5]]);
+        if len > 65536 {
+            return Err(format!("invalid HSFZ frame length ({len})"));
+        }
+        let body = read(&mut sock, len, deadline)?;
+        match ctrl {
+            0x0012 => {
+                let _ = sock.write_all(&hsfz_frame(0x0013, &[0xF4])); // alive check
+            }
+            0x0001 if body.len() >= 3 && body[0] == ecu => {
+                let r = body[2..].to_vec();
+                if r.len() >= 3 && r[0] == 0x7F && r[2] == 0x78 {
+                    deadline = Instant::now() + Duration::from_secs(6); // still working
+                    continue;
+                }
+                return Ok(r);
+            }
+            _ => {} // 0x0002: the gateway's ack of the request
+        }
+    }
+}
+
+pub(crate) fn gateway_reboot(host: &str, gateway: Option<&str>) -> R<()> {
+    if link_code().is_some() {
+        return Err("Remote reboot stopped. The car link cannot forward a gateway restart.".into());
+    }
+    let gw = find_gateway(Some(host), gateway)?;
     println!("Reboot through the gateway {gw}");
     let addr = SocketAddr::new(gw, 6801);
     let mut sock = tcp_connect(&addr, Duration::from_secs(5)).map_err(|e| format!("cannot reach the gateway {gw}: {e}"))?;
@@ -1194,7 +1243,7 @@ fn parse(args: Vec<String>, exe_dir: PathBuf) -> R<Opts> {
     while let Some(a) = it.next() {
         let mut val = |name: &str| it.next().ok_or(format!("{name} needs a value"));
         match a.as_str() {
-            "install" | "uninstall" | "reboot" | "check" | "logs" | "radxa-sd" | "radxa-setup" | "radxa-check" | "ssh-stick" | "ssh-open" | "prefetch" | "cic-stick" | "cic-remove" | "cic-result" | "knob-fix" | "knob-unfix" | "id6-installer" | "mgu-first-install" | "mgu-uninstall" | "mgu-status" => o.action = a,
+            "install" | "uninstall" | "reboot" | "check" | "logs" | "radxa-sd" | "radxa-setup" | "radxa-check" | "ssh-stick" | "ssh-open" | "prefetch" | "cic-stick" | "cic-remove" | "cic-result" | "knob-fix" | "knob-unfix" | "id6-installer" | "mgu-first-install" | "mgu-uninstall" | "mgu-status" | "mgu-ssh" | "evo-ssh" => o.action = a,
             "--file" => o.file = Some(PathBuf::from(val("--file")?)),
             "--drive" => o.drive = Some(val("--drive")?),
             "--format" => o.format = true,
@@ -1790,6 +1839,12 @@ fn run(o: &Opts) -> R<()> {
     if o.action == "id6-installer" {
         return extras::id6_open(o); // the author's own installer, on this laptop: it connects to the car itself
     }
+    if o.action == "evo-ssh" {
+        return extras::evo_ssh_open(o); // NBT EVO: reads its version, then its author's SSH unlock tool
+    }
+    if o.action == "mgu-ssh" {
+        return extras::mgu_ssh_open(o); // iDrive 7 / 8: its author's root SSH tool, on this laptop
+    }
     if let Some(cmd) = o.action.strip_prefix("mgu-") {
         return extras::mgu_open(o, cmd); // iDrive 7 / 8: the mgu Store's own installer, in a window of its own
     }
@@ -2127,7 +2182,7 @@ fn main() {
     }
     let code = match parse(args, exe_dir) {
         Err(e) => {
-            eprintln!("{e}\nusage: NBT-CarPlay [install|check|logs|reboot|uninstall|ssh-stick|ssh-open|prefetch|cic-stick|cic-remove|cic-result|id6-installer|mgu-first-install|mgu-uninstall|mgu-status|knob-fix|knob-unfix|radxa-sd|radxa-setup|radxa-check] [--host IP] [--port N] [--user U] [--host-key SHA256:...] [--password PW] [--slot a|b] [--force] [--payload DIR] [--gateway IP] [--carplay] [--android-auto] [--wifi SSID] [--file UNLOCK.bin] [--drive E:] [--format] [--cert CERT.pem --key PRIVATE.pem] [--rhd] [--for nbt|evo|entrynav2] [--code CARLINK-CODE] [--yes]");
+            eprintln!("{e}\nusage: NBT-CarPlay [install|check|logs|reboot|uninstall|ssh-stick|ssh-open|prefetch|cic-stick|cic-remove|cic-result|id6-installer|mgu-first-install|mgu-uninstall|mgu-status|mgu-ssh|evo-ssh|knob-fix|knob-unfix|radxa-sd|radxa-setup|radxa-check] [--host IP] [--port N] [--user U] [--host-key SHA256:...] [--password PW] [--slot a|b] [--force] [--payload DIR] [--gateway IP] [--carplay] [--android-auto] [--wifi SSID] [--file UNLOCK.bin] [--drive E:] [--format] [--cert CERT.pem --key PRIVATE.pem] [--rhd] [--for nbt|evo|entrynav2] [--code CARLINK-CODE] [--yes]");
             2
         }
         Ok(o) => {

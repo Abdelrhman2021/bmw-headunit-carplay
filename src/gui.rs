@@ -31,6 +31,14 @@ const NBTAAD: &str = "https://github.com/Sq00ky/Supra-iDrive6-Android-Auto";
 const HUDPLUS: &str = "https://github.com/LeongKY/HUD-Plus";
 const ID6APPS: &str = "https://github.com/CalgonDD/Custom-ID6-Apps";
 const ENAPPS: &str = "https://github.com/CallMeLewis/EntryNav-Apps";
+/// where to find esysmax.com: shown first on About
+const SOCIAL: [(&str, &str); 5] = [
+    ("YouTube", "https://www.youtube.com/@Esysmax"),
+    ("How-to video", "https://youtu.be/piITFvpaNPk"),
+    ("Instagram @esysmax", "https://www.instagram.com/esysmax/"),
+    ("TikTok @esysmax", "https://www.tiktok.com/@esysmax"),
+    ("Telegram", "https://t.me/esysmax"),
+];
 
 /// The window icon (neutral, drawn for this app), 64 x 64 RGBA (made from the .ico by build.rs's helper, see icon/README).
 fn icon() -> egui::IconData {
@@ -44,141 +52,170 @@ fn link(ui: &mut egui::Ui, text: &str, url: &str) {
     }
 }
 
-/// About: who made what, the licences, and the upstream notices and permission in full.
+/// About: esysmax.com and where to find us first, then who made what, then the licences (nbt-android-auto's
+/// notice, permission and source link stay open: its permission asks for them in full on the About screen).
 fn about(ui: &mut egui::Ui) {
     egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-        ui.label(RichText::new(format!("NBT CarPlay {}", env!("CARGO_PKG_VERSION"))).strong().size(16.0));
-        ui.add_space(4.0);
-        ui.label(RichText::new("Thanks to the people who made this possible").strong());
-        ui.label("This app only installs their work, unchanged. All the credit for what runs in the car goes to them:");
-        for (who, what, url) in [
-            ("JayJay3071, Valentin Radu and nanaisu", "nbt-android-auto: CarPlay and Android Auto on NBT", UPSTREAM),
-            ("Jiraiya43", "EntryNav2-Android-Auto: Android Auto on EntryNav2", ENTRYNAV2),
-            ("st1ng", "CarPlay Advanced Settings: full-screen CarPlay, knob and HUD directions on NBT EVO", NBTEVO),
-            ("nanaisu", "NBT-AAD: Android Auto on NBT EVO", NBTAAD),
-            ("Oğuz Karcan", "EntryNav2-CarPlay: Apple CarPlay on EntryNav2", ENCARPLAY),
-            ("josemalm32", "AAPlugin: Android Auto on CIC HIGH", crate::cic::PROJECT),
-            ("bmw-cic-mmi contributors", "CPPlugin: Apple CarPlay on CIC HIGH", crate::cic::CPL_PROJECT),
-            ("LeongKY", "HUD Plus: more head-up display pages on NBT EVO", HUDPLUS),
-            ("CalgonDD", "ID6 Apps: gauges and tools under My Vehicle on NBT EVO", ID6APPS),
-            ("CallMeLewis", "EntryNav-Apps: BoostDeck, ShiftDeck, Engine Fault Codes on EntryNav2", ENAPPS),
-            ("Robert Nisipeanu and IterioDev", "mgu Store: the app store for iDrive 7 / 8, and Maps on cluster", MGU_STORE),
-            ("cauliflowermossgrape", "idrive7-apps: Redline, M Vitals, eDrive, Fault Scanner and more on iDrive 7", IDRIVE7_APPS),
-        ] {
+        egui::Frame::group(ui.style()).show(ui, |ui| {
+            ui.set_width(ui.available_width());
             ui.horizontal_wrapped(|ui| {
-                ui.label(RichText::new(who).strong());
-                ui.label("-");
-                link(ui, what, url);
+                ui.label(RichText::new(format!("NBT CarPlay {}", env!("CARGO_PKG_VERSION"))).strong().size(16.0));
+                ui.label("free installer by");
+                if ui.link(RichText::new("esysmax.com").size(16.0)).on_hover_text(ESYSMAX).clicked() {
+                    let _ = crate::system_cmd("explorer.exe").arg(ESYSMAX).spawn();
+                }
             });
-        }
-        ui.horizontal_wrapped(|ui| {
-            ui.label(RichText::new("HU Tool's author").strong());
-            ui.label("- the NBT-SSH unlock file built into Open SSH, shared with permission");
+            ui.horizontal_wrapped(|ui| {
+                for (i, (name, url)) in SOCIAL.iter().enumerate() {
+                    if i > 0 {
+                        ui.label("·");
+                    }
+                    link(ui, name, url);
+                }
+            });
+            ui.label(RichText::new("Copyright (C) 2026 esysmax.com. Free for everyone, no licence or account needed. \
+                GPL-3.0-only, NO WARRANTY; see LICENSE.").weak());
         });
-        ui.label("If it helps you, give their projects a star on GitHub.");
-        ui.add_space(8.0);
-        ui.horizontal(|ui| {
-            ui.label("Free installer, made by");
-            link(ui, "esysmax.com", ESYSMAX);
-        });
-        ui.horizontal(|ui| {
-            link(ui, "Watch the video (YouTube)", "https://youtu.be/piITFvpaNPk");
-            ui.label("·");
-            link(ui, "Instagram @esysmax", "https://www.instagram.com/esysmax/");
-        });
-        ui.label("Copyright (C) 2026 esysmax.com. This program comes with NO WARRANTY; see LICENSE.");
-        ui.label(BASED_ON);
-        ui.horizontal(|ui| {
-            ui.label("Source of the CarPlay package (GPL-3.0-only parts):");
-        });
-        link(ui, UPSTREAM, UPSTREAM);
         ui.add_space(6.0);
-        ui.label("This installer is free software under the GNU General Public License version 3 (GPL-3.0-only); its source \
-            comes with it. The packages it installs are not part of it: the download carries each project's official release \
-            unchanged in its packages folder (or the app downloads it), checks its sha256, and installs it exactly as \
-            released, under the package's own licences (PolyForm Noncommercial License 1.0.0, with GPL-3.0-only parts; \
-            see packages/README.txt). Free for everyone; no licence or account needed.");
+        ui.label(RichText::new("Credits: what runs in the car is their work").strong());
+        ui.label(RichText::new("This app only installs it, unchanged. If it helps you, give their projects a star on GitHub.").weak());
+        egui::Grid::new("credits").num_columns(2).spacing([10.0, 3.0]).show(ui, |ui| {
+            const EVO_SSH: &str = "https://github.com/Xayanix/nbt-evo-ssh-unlocker";
+            for (unit, rows) in [
+                ("NBT (iDrive 4)", &[
+                    ("JayJay3071, Valentin Radu, nanaisu", "nbt-android-auto: CarPlay, Android Auto", UPSTREAM),
+                    ("HU Tool's author", "NBT-SSH unlock file in Open SSH, with permission", ""),
+                ][..]),
+                ("NBT EVO (iDrive 5 / 6)", &[
+                    ("st1ng", "CarPlay Advanced Settings", NBTEVO),
+                    ("nanaisu", "NBT-AAD: Android Auto", NBTAAD),
+                    ("Xayanix", "NBT-Evo SSH Unlocker, with permission", EVO_SSH),
+                    ("LeongKY", "HUD Plus", HUDPLUS),
+                    ("CalgonDD", "ID6 Apps", ID6APPS),
+                ][..]),
+                ("EntryNav2", &[
+                    ("Jiraiya43", "EntryNav2-Android-Auto", ENTRYNAV2),
+                    ("Oğuz Karcan", "EntryNav2-CarPlay", ENCARPLAY),
+                    ("CallMeLewis", "EntryNav-Apps: BoostDeck, ShiftDeck, Codes", ENAPPS),
+                ][..]),
+                ("iDrive 7 / 8 (MGU)", &[
+                    ("cauliflowermossgrape", "MGU-SSH, idrive7-apps", IDRIVE7_APPS),
+                    ("Robert Nisipeanu, IterioDev", "mgu Store, Maps on cluster", MGU_STORE),
+                ][..]),
+                ("CIC (iDrive 3)", &[
+                    ("josemalm32", "AAPlugin: Android Auto", crate::cic::PROJECT),
+                    ("bmw-cic-mmi contributors", "CPPlugin: Apple CarPlay", crate::cic::CPL_PROJECT),
+                ][..]),
+            ] {
+                ui.label(RichText::new(unit).color(AMBER).strong());
+                ui.end_row();
+                for (who, what, url) in rows {
+                    ui.label(RichText::new(*who).strong());
+                    if url.is_empty() {
+                        ui.label(*what);
+                    } else {
+                        link(ui, what, url);
+                    }
+                    ui.end_row();
+                }
+            }
+        });
         ui.add_space(8.0);
-        ui.label(RichText::new("Notices").strong());
+        ui.label(RichText::new("Licences").strong());
+        egui::CollapsingHeader::new("This installer: GPL-3.0-only").id_salt("lic-self").show(ui, |ui| {
+            ui.label("This installer is free software under the GNU General Public License version 3 (GPL-3.0-only); its source \
+                comes with it. The packages it installs are not part of it: the download carries each project's official release \
+                unchanged in its packages folder (or the app downloads it), checks its sha256, and installs it exactly as \
+                released, under the package's own licences (PolyForm Noncommercial License 1.0.0, with GPL-3.0-only parts; \
+                see packages/README.txt). Free for everyone; no licence or account needed.");
+        });
+        egui::CollapsingHeader::new("EntryNav2 head units: Android Auto").id_salt("lic-0").show(ui, |ui| {
+            ui.label(format!("On an EntryNav2 head unit this installer puts EntryNav2-Android-Auto {} by Jiraiya43 on it: the project's \
+                official release archive (from the packages folder, or downloaded), checked against its sha256, installed exactly as released with the \
+                project's own steps. It is under its own licence, the PolyForm Noncommercial License 1.0.0: \
+                Copyright (c) 2026 Jiraiya43, free for any noncommercial use; commercial use is not allowed.", crate::entrynav2::VERSION));
+            link(ui, ENTRYNAV2, ENTRYNAV2);
+        });
+        egui::CollapsingHeader::new("NBT EVO head units: CarPlay Advanced Settings").id_salt("lic-1").show(ui, |ui| {
+            ui.label(format!("On an NBT EVO head unit this installer puts CarPlay Advanced Settings {} by st1ng on it (full-screen \
+                CarPlay, knob and touchpad, directions in the cluster and HUD). It does not activate CarPlay: CarPlay must already \
+                work in the car. It is the project's official release zip, downloaded and \
+                checked against its sha256, sent unchanged and installed by the project's own installer. It is under its own \
+                licence, the PolyForm Noncommercial License 1.0.0: Copyright 2026 nbtevo-carplay-advanced contributors, free for \
+                any noncommercial use; commercial use is not allowed.", crate::nbtevo::VERSION));
+            link(ui, NBTEVO, NBTEVO);
+        });
+        egui::CollapsingHeader::new("EntryNav2 head units: Apple CarPlay").id_salt("lic-2").show(ui, |ui| {
+            ui.label(format!("When Apple CarPlay is picked for an EntryNav2, this installer puts EntryNav2-CarPlay {} by Oğuz Karcan \
+                on it: the project's official release archive (from the packages folder, or downloaded), checked against its sha256, installed exactly as \
+                released by the project's own installer (it backs up every file it changes; Uninstall puts them back). It is \
+                under the GNU General Public License v3.0 or later, except platform files derived from EntryNav2-Android-Auto, \
+                which stay under the PolyForm Noncommercial License 1.0.0: not for commercial use as a whole.\n\
+                Required Notice: Copyright (c) 2026 Oğuz Karcan - EntryNav2-CarPlay\n\
+                Required Notice: Copyright (c) 2026 Jiraiya43 - EntryNav2 (EntryEvo) Android Auto", crate::encarplay::VERSION));
+            link(ui, ENCARPLAY, ENCARPLAY);
+        });
+        egui::CollapsingHeader::new("NBT EVO head units: Android Auto").id_salt("lic-3").show(ui, |ui| {
+            ui.label(format!("When Android Auto is picked for an NBT EVO, this installer puts NBT-AAD {} by nanaisu on it: the project's \
+                official release package, downloaded from its GitHub release and checked against its sha256 and its own file list, \
+                sent unchanged and installed with the steps of the project's install guide (Uninstall takes it off and puts the \
+                firewall back as it was). It uses CarPlay's Wi-Fi, so CarPlay must already work in the car. NBT-AAD is free of \
+                charge; it is under the PolyForm Noncommercial License 1.0.0 (https://polyformproject.org/licenses/noncommercial/1.0.0): \
+                not for commercial use, never sold or bundled with anything sold.\n\
+                Required Notice: Copyright (c) 2026 nanaisu - NBT-AAD (https://github.com/Sq00ky/Supra-iDrive6-Android-Auto)", crate::evoaa::VERSION));
+            link(ui, NBTAAD, NBTAAD);
+        });
+        egui::CollapsingHeader::new("CIC head units: Android Auto").id_salt("lic-4").show(ui, |ui| {
+            ui.label(format!("The CIC tab puts AAPlugin {} by josemalm32 on a USB stick: the project's official release zip, downloaded \
+                from its GitHub release and checked against its sha256, every file copied unchanged; the CIC installs it by itself. \
+                The certificate and key inside that zip are not the project's and not ours: they are never copied, kept or used. \
+                Android Auto needs the user's own head-unit certificate. AAPlugin is under the PolyForm Noncommercial License 1.0.0: \
+                free for any noncommercial use; selling it, or devices or installation services with it, needs josemalm32's written \
+                permission. It includes mbed TLS (Apache License 2.0).\n\
+                Required Notice: Copyright (c) 2026 josemalm32 (https://github.com/josemalm32)", crate::cic::VERSION));
+            link(ui, crate::cic::PROJECT, crate::cic::PROJECT);
+        });
+        egui::CollapsingHeader::new("CIC head units: Apple CarPlay").id_salt("lic-5").show(ui, |ui| {
+            ui.label(format!("With Apple CarPlay picked, the CIC tab puts CarPlay {} from bmw-cic-mmi on the USB stick: the project's \
+                official release zip, downloaded from its GitHub release and checked against its sha256, every file copied unchanged. \
+                CarPlay needs the user's own MFi identity; this app has none and never gives one. CPPlugin, libcicplay and the c64avc \
+                decoder are under the GNU GPL v3.0; its cicaalive and dspload come from AAPlugin and stay under the PolyForm \
+                Noncommercial License 1.0.0 (Required Notice: Copyright (c) 2026 josemalm32). The release's NOTICE lists mbed TLS, lwIP \
+                and its other parts.\n\
+                Copyright (C) 2026 CPL-CIC_Plugin contributors", crate::cic::CPL_VERSION));
+            link(ui, crate::cic::CPL_PROJECT, crate::cic::CPL_PROJECT);
+        });
+        egui::CollapsingHeader::new("More apps from other authors").id_salt("lic-more").show(ui, |ui| {
+            ui.label(format!("HUD Plus {} by LeongKY (NBT EVO): the official release zip, checked against its sha256, installed by the \
+                release's own head-unit script, every file unchanged. MIT License; its menu plugin (libHUDPlus.so) is under the PolyForm \
+                Noncommercial License 1.0.0: not for commercial use.\n\
+                Required Notice: Copyright 2026 nbtevo-carplay-advanced contributors\n\
+                Required Notice: Copyright (c) 2026 nanaisu - NBT-AAD (https://github.com/Sq00ky/Supra-iDrive6-Android-Auto)\n\
+                ID6 Apps {} by CalgonDD (NBT EVO): its own installer, the official release, checked against its sha256 and opened \
+                unchanged; it installs the apps itself. MIT License; the third-party licences are in its folder.\n\
+                BoostDeck, ShiftDeck and Engine Fault Codes {} by CallMeLewis (EntryNav-Apps, EntryNav2): each its official release \
+                archive, checked against its sha256 and installed unchanged by its own setup.sh. MIT License.\n\
+                mgu Store by Robert Nisipeanu and IterioDev (iDrive 7 / 8): its own installer ({}), the official release, checked \
+                against its sha256 and opened unchanged in a window of its own; the Store then installs every app on the car itself, \
+                from its authors' own sources (idrive7-apps by cauliflowermossgrape, MIT; idrive-apps by Robert Nisipeanu, \
+                GPL-3.0-or-later; car-apps by IterioDev; idrive7-system-monitor by hexlay). mgu Store: GPL-3.0-or-later.\n\
+                MGU-SSH {} by cauliflowermossgrape (idrive7-8-ssh-root, iDrive 7 / 8): its official release, checked against its \
+                sha256 and opened unchanged; it turns root SSH on itself. The Unlicense (public domain).",
+                crate::extras::HUD_VERSION, crate::extras::ID6_VERSION, crate::extras::EN_VERSION, crate::extras::MGU_VERSION,
+                crate::extras::MGU_SSH_VERSION));
+            for u in [HUDPLUS, ID6APPS, ENAPPS, MGU_STORE, IDRIVE7_APPS] {
+                link(ui, u, u);
+            }
+        });
+        ui.add_space(8.0);
+        ui.label(RichText::new("nbt-android-auto: notices and permission (in full, as its licence asks)").strong());
+        ui.label(BASED_ON);
+        ui.label("Source of the CarPlay package (GPL-3.0-only parts):");
+        link(ui, UPSTREAM, UPSTREAM);
         ui.add(egui::Label::new(RichText::new(REQUIRED_NOTICES).monospace().size(12.0)).wrap());
-        ui.add_space(8.0);
+        ui.add_space(6.0);
         ui.label(RichText::new("Additional Permission for Binary Releases (full text)").strong());
         ui.add(egui::Label::new(RichText::new(PERMISSION).monospace().size(12.0)).wrap());
-        ui.add_space(8.0);
-        ui.label(RichText::new("EntryNav2 head units: Android Auto").strong());
-        ui.label(format!("On an EntryNav2 head unit this installer puts EntryNav2-Android-Auto {} by Jiraiya43 on it: the project's \
-            official release archive (from the packages folder, or downloaded), checked against its sha256, installed exactly as released with the \
-            project's own steps. It is under its own licence, the PolyForm Noncommercial License 1.0.0: \
-            Copyright (c) 2026 Jiraiya43, free for any noncommercial use; commercial use is not allowed.", crate::entrynav2::VERSION));
-        link(ui, ENTRYNAV2, ENTRYNAV2);
-        ui.add_space(8.0);
-        ui.label(RichText::new("NBT EVO head units: CarPlay Advanced Settings").strong());
-        ui.label(format!("On an NBT EVO head unit this installer puts CarPlay Advanced Settings {} by st1ng on it (full-screen \
-            CarPlay, knob and touchpad, directions in the cluster and HUD). It does not activate CarPlay: CarPlay must already \
-            work in the car. It is the project's official release zip, downloaded and \
-            checked against its sha256, sent unchanged and installed by the project's own installer. It is under its own \
-            licence, the PolyForm Noncommercial License 1.0.0: Copyright 2026 nbtevo-carplay-advanced contributors, free for \
-            any noncommercial use; commercial use is not allowed.", crate::nbtevo::VERSION));
-        link(ui, NBTEVO, NBTEVO);
-        ui.add_space(8.0);
-        ui.label(RichText::new("EntryNav2 head units: Apple CarPlay").strong());
-        ui.label(format!("When Apple CarPlay is picked for an EntryNav2, this installer puts EntryNav2-CarPlay {} by Oğuz Karcan \
-            on it: the project's official release archive (from the packages folder, or downloaded), checked against its sha256, installed exactly as \
-            released by the project's own installer (it backs up every file it changes; Uninstall puts them back). It is \
-            under the GNU General Public License v3.0 or later, except platform files derived from EntryNav2-Android-Auto, \
-            which stay under the PolyForm Noncommercial License 1.0.0: not for commercial use as a whole.\n\
-            Required Notice: Copyright (c) 2026 Oğuz Karcan - EntryNav2-CarPlay\n\
-            Required Notice: Copyright (c) 2026 Jiraiya43 - EntryNav2 (EntryEvo) Android Auto", crate::encarplay::VERSION));
-        link(ui, ENCARPLAY, ENCARPLAY);
-        ui.add_space(8.0);
-        ui.label(RichText::new("NBT EVO head units: Android Auto").strong());
-        ui.label(format!("When Android Auto is picked for an NBT EVO, this installer puts NBT-AAD {} by nanaisu on it: the project's \
-            official release package, downloaded from its GitHub release and checked against its sha256 and its own file list, \
-            sent unchanged and installed with the steps of the project's install guide (Uninstall takes it off and puts the \
-            firewall back as it was). It uses CarPlay's Wi-Fi, so CarPlay must already work in the car. NBT-AAD is free of \
-            charge; it is under the PolyForm Noncommercial License 1.0.0 (https://polyformproject.org/licenses/noncommercial/1.0.0): \
-            not for commercial use, never sold or bundled with anything sold.\n\
-            Required Notice: Copyright (c) 2026 nanaisu - NBT-AAD (https://github.com/Sq00ky/Supra-iDrive6-Android-Auto)", crate::evoaa::VERSION));
-        link(ui, NBTAAD, NBTAAD);
-        ui.add_space(8.0);
-        ui.label(RichText::new("CIC head units: Android Auto").strong());
-        ui.label(format!("The CIC tab puts AAPlugin {} by josemalm32 on a USB stick: the project's official release zip, downloaded \
-            from its GitHub release and checked against its sha256, every file copied unchanged; the CIC installs it by itself. \
-            The certificate and key inside that zip are not the project's and not ours: they are never copied, kept or used. \
-            Android Auto needs the user's own head-unit certificate. AAPlugin is under the PolyForm Noncommercial License 1.0.0: \
-            free for any noncommercial use; selling it, or devices or installation services with it, needs josemalm32's written \
-            permission. It includes mbed TLS (Apache License 2.0).\n\
-            Required Notice: Copyright (c) 2026 josemalm32 (https://github.com/josemalm32)", crate::cic::VERSION));
-        link(ui, crate::cic::PROJECT, crate::cic::PROJECT);
-        ui.add_space(8.0);
-        ui.label(RichText::new("CIC head units: Apple CarPlay").strong());
-        ui.label(format!("With Apple CarPlay picked, the CIC tab puts CarPlay {} from bmw-cic-mmi on the USB stick: the project's \
-            official release zip, downloaded from its GitHub release and checked against its sha256, every file copied unchanged. \
-            CarPlay needs the user's own MFi identity; this app has none and never gives one. CPPlugin, libcicplay and the c64avc \
-            decoder are under the GNU GPL v3.0; its cicaalive and dspload come from AAPlugin and stay under the PolyForm \
-            Noncommercial License 1.0.0 (Required Notice: Copyright (c) 2026 josemalm32). The release's NOTICE lists mbed TLS, lwIP \
-            and its other parts.\n\
-            Copyright (C) 2026 CPL-CIC_Plugin contributors", crate::cic::CPL_VERSION));
-        link(ui, crate::cic::CPL_PROJECT, crate::cic::CPL_PROJECT);
-        ui.add_space(8.0);
-        ui.label(RichText::new("More apps from other authors").strong());
-        ui.label(format!("HUD Plus {} by LeongKY (NBT EVO): the official release zip, checked against its sha256, installed by the \
-            release's own head-unit script, every file unchanged. MIT License; its menu plugin (libHUDPlus.so) is under the PolyForm \
-            Noncommercial License 1.0.0: not for commercial use.\n\
-            Required Notice: Copyright 2026 nbtevo-carplay-advanced contributors\n\
-            Required Notice: Copyright (c) 2026 nanaisu - NBT-AAD (https://github.com/Sq00ky/Supra-iDrive6-Android-Auto)\n\
-            ID6 Apps {} by CalgonDD (NBT EVO): its own installer, the official release, checked against its sha256 and opened \
-            unchanged; it installs the apps itself. MIT License; the third-party licences are in its folder.\n\
-            BoostDeck, ShiftDeck and Engine Fault Codes {} by CallMeLewis (EntryNav-Apps, EntryNav2): each its official release \
-            archive, checked against its sha256 and installed unchanged by its own setup.sh. MIT License.\n\
-            mgu Store by Robert Nisipeanu and IterioDev (iDrive 7 / 8): its own installer ({}), the official release, checked \
-            against its sha256 and opened unchanged in a window of its own; the Store then installs every app on the car itself, \
-            from its authors' own sources (idrive7-apps by cauliflowermossgrape, MIT; idrive-apps by Robert Nisipeanu, \
-            GPL-3.0-or-later; car-apps by IterioDev; idrive7-system-monitor by hexlay). mgu Store: GPL-3.0-or-later.",
-            crate::extras::HUD_VERSION, crate::extras::ID6_VERSION, crate::extras::EN_VERSION, crate::extras::MGU_VERSION));
-        for u in [HUDPLUS, ID6APPS, ENAPPS, MGU_STORE, IDRIVE7_APPS] {
-            link(ui, u, u);
-        }
     });
 }
 
@@ -1157,6 +1194,8 @@ impl eframe::App for App {
                         "ssh-stick" => "USB stick ready. Now steps 3 and 4 in the car.",
                         "cic-stick" => "CIC stick ready. Now step 3 in the car.",
                         "id6-installer" => "The ID6 App Installer is open: tick your apps there. Leave MStrobe and MApps off.",
+                        "evo-ssh" => "NBT EVO software 007.xxx: the SSH tool is open. A charger on the car, then its steps.",
+                        "mgu-ssh" => "MGU-SSH is open (as administrator): back up the coding first, then its one-click flow.",
                         "mgu-first-install" => "The mgu Store installer is open in its own window: answer its questions there.",
                         "mgu-uninstall" => "The mgu Store remover is open in its own window: it asks before it removes anything.",
                         "cic-remove" => "Remove stick ready. In the car: CIC fully started, stick into the glovebox USB, wait for the restart.",
@@ -1350,7 +1389,7 @@ impl AppEntry {
 const IDRIVE7_APPS: &str = "https://github.com/cauliflowermossgrape/idrive7-apps";
 const MGU_STORE: &str = "https://github.com/robertnisipeanu/mgu-store";
 
-static APPS: [AppEntry; 21] = [
+static APPS: [AppEntry; 23] = [
     app!("app-nbt", Nbt, "CarPlay + Android Auto", "JayJay3071, valinet, nanaisu (nbt-android-auto)", UPSTREAM,
         "Wired Apple CarPlay and Android Auto on the NBT screen, with the iDrive knob and the steering-wheel buttons.",
         "Needs REMOTE_HMI and TERMINAL_UI on in HU_NBT coding (E-Sys). After Install the NBT restarts: keep the ignition on \
@@ -1361,6 +1400,14 @@ static APPS: [AppEntry; 21] = [
         "Fix adds one setting line for the controller and restarts the NBT: then try the controller in CarPlay. \
         Undo takes the line out again and restarts.",
         btn: Btn::Pair(("knob-fix", "Fix"), ("knob-unfix", "Undo"))),
+    app!("app-evo-ssh", Evo, "Turn SSH on (once per car)", "Xayanix (nbt-evo-ssh-unlocker)", "https://github.com/Xayanix/nbt-evo-ssh-unlocker",
+        "Its author's tool turns root SSH on over the ENET cable. NBT EVO software 007.xxx only: the app checks that first.",
+        "The app first reads the head unit's software version (read only): anything but 007.xxx is refused, because the \
+        tool's file would stop that head unit from starting. Then it opens the tool (checked, unchanged; it needs Python 3, \
+        the app says how to get it). In it: Offline self-test, Detect, Test (shows the VIN), tick I understand the risk, \
+        Unlock SSH, type UNLOCK. A battery charger on the car. The head unit restarts in about 50 s; then leave Root \
+        password empty and click Check. To close SSH again: the tool's Restore factory (revert). It never touches FSC codes.",
+        new: true, btn: Btn::Open("evo-ssh", "Open SSH tool")),
     app!("app-evo-cpa", Evo, "CarPlay Advanced Settings", "st1ng (nbtevo-carplay-advanced)", NBTEVO,
         "Full-screen CarPlay, the iDrive knob in it, directions in the cluster and HUD.",
         "It does not turn CarPlay on: CarPlay must already work on the car. After Install iDrive restarts with it. One of \
@@ -1406,10 +1453,21 @@ static APPS: [AppEntry; 21] = [
         "Its own check runs first. After the restart: My Vehicle > Engine Fault Codes. Clearing deletes the codes in the \
         engine computer: read them first. Remove keeps its settings.",
         new: true, app: Some("engine-codes")),
-    app!("app-mgu-store", Mgu, "mgu Store (every app below)", "Robert Nisipeanu and IterioDev (mgu-store)", MGU_STORE,
+    app!("app-mgu-ssh", Mgu, "1. Turn SSH on (once per car)", "cauliflowermossgrape (idrive7-8-ssh-root, MGU-SSH)",
+        "https://github.com/cauliflowermossgrape/idrive7-8-ssh-root",
+        "Its author's tool turns root SSH on for good over the ENET cable. Once per head unit: never again after it worked.",
+        "Opens MGU-SSH (checked, unchanged) as administrator: Windows asks, answer Yes. In it: 1. back up the coding first \
+        (its preflight, or E-Sys): the flash clears the head unit's coding and its Digital Key pairings. 2. A battery \
+        charger on the car, ignition on, ENET cable in, then its one-click flow: it flashes, turns SSH on for good and saves \
+        root's key. 3. Settings reset afterwards? Recode the head unit from your backup (E-Sys). Never run the flash again: \
+        SSH stopped answering = its Enable (no flash); stuck on the programming screen = its Recovery > exit-prog. Never on \
+        a head unit that keeps restarting. The key it saves stays in its folder here, and step 2 uses it by itself.",
+        new: true, btn: Btn::Open("mgu-ssh", "Open SSH tool")),
+    app!("app-mgu-store", Mgu, "2. mgu Store (every app below)", "Robert Nisipeanu and IterioDev (mgu-store)", MGU_STORE,
         "An app store on the car's screen: every app below is picked, installed, updated and removed there.",
         "Open installer opens its author's installer in a window of its own (this laptop needs internet). It finds the head \
-        unit (the car's Wi-Fi hotspot or the ENET cable), asks for root's SSH key file, installs the Store and asks to \
+        unit (the car's Wi-Fi hotspot or the ENET cable), signs in with the key step 1 saved (or asks for the key file), \
+        installs the Store and asks to \
         restart the head unit: answer y. Then the Store tile is under Apps on the screen. Remove takes off everything the \
         Store put on the head unit (it lists it and asks first). Once a day the Store sends an anonymous usage count: \
         Store > Settings > Share usage statistics turns it off.",
@@ -1466,10 +1524,11 @@ impl Unit {
     fn note(self) -> &'static str {
         match self {
             Unit::Nbt => "NBT: BMW and MINI 2013-2016, iDrive 4. ENET cable. SSH closed? Install opens it with a USB stick.",
-            Unit::Evo => "NBT EVO: iDrive 5 and 6, 2016-2019. ENET cable. SSH must already be open (type that root password above).",
+            Unit::Evo => "NBT EVO: iDrive 5 and 6, 2016-2019. ENET cable. SSH closed? The first row turns it on (software 007.xxx); \
+                SSH already open: its root password above.",
             Unit::EntryNav2 => "EntryNav2: the iDrive 6 'Entry' unit, F and G series. ENET cable. SSH must already be open (that root password above).",
-            Unit::Mgu => "iDrive 7 / 8 (MGU head unit), most G series from 2019. Root SSH must already be on, with root's key file: \
-                this app does not open SSH on these units (that takes a firmware flash that wipes the head unit's coding).",
+            Unit::Mgu => "iDrive 7 / 8 (MGU head unit), most G series from 2019. Two steps: turn SSH on once (first row), \
+                then the mgu Store: every app is picked on the car's screen.",
             Unit::Cic => "CIC: iDrive 3, BMW 2009-2013 (CIC HIGH). From a USB stick on the CIC tab: no cable, no SSH.",
         }
     }

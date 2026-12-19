@@ -254,19 +254,9 @@ pub fn run(o: &Opts, nbt: &Nbt, on: Option<&str>, app: &str) -> Option<R<()>> {
 /// Unpacks the official installer next to this app (only the files of the checked release) and opens it.
 pub fn id6_open(o: &Opts) -> R<()> {
     let zip = official_package(&o.exe_dir, &ID6_PACKAGE)?;
-    let files = zip_files_flat(&read_file(&zip)?)?;
+    let files = zip_files_flat(&read_file(&zip)?, ID6_PACKAGE.file)?;
     let dir = o.exe_dir.join("packages").join(format!("ID6-App-Installer-{ID6_VERSION}"));
-    for (name, data) in &files {
-        let path = dir.join(name);
-        // already there and the same: kept (the installer keeps its own settings beside it)
-        if std::fs::read(&path).map(|d| &d == data).unwrap_or(false) {
-            continue;
-        }
-        if let Some(p) = path.parent() {
-            std::fs::create_dir_all(p).map_err(|e| format!("cannot make {}: {e}", p.display()))?;
-        }
-        std::fs::write(&path, data).map_err(|e| format!("cannot save {}: {e}", path.display()))?;
-    }
+    unpack(&dir, &files)?;
     let exe = dir.join(ID6_EXE);
     if !exe.is_file() {
         return Err(format!("Payload damaged: {ID6_EXE} is not in {}.", ID6_PACKAGE.file));
@@ -284,7 +274,7 @@ pub fn id6_open(o: &Opts) -> R<()> {
 // iDrive 7 / 8 (MGU): the mgu Store by Robert Nisipeanu and IterioDev (https://github.com/robertnisipeanu/mgu-store,
 // GPL-3.0-or-later). Its own Windows installer (mgu-install, from the release named "installer") is opened in a window
 // of its own: it finds the head unit, asks for root's SSH key, installs the Store and asks before it restarts the unit.
-// Every app (idrive7-apps, idrive-apps, car-apps, ...) is then picked on the car's screen. Root SSH is never opened here.
+// Every app (idrive7-apps, idrive-apps, car-apps, ...) is then picked on the car's screen.
 pub const MGU_VERSION: &str = "2026-11-01"; // the installer release's date: it has no version number of its own
 pub const MGU_PACKAGE: Package = Package {
     prefix: "mgu-install-windows-x64", ext: ".exe.gz", file: "mgu-install-windows-x64.exe.gz",
@@ -292,6 +282,179 @@ pub const MGU_PACKAGE: Package = Package {
     sha256: "ef2bd527c00336b33fc78b82ecb3d2605a77e8fbc8bfebb6cfe613109c147d3f",
     sha_hook: "NBT_TEST_MGU_SHA256", url_hook: "NBT_MGU_URL", what: "mgu Store installer (iDrive 7 / 8)",
 };
+
+/// a release's files into dir; one already there and the same is kept, and files the program made there itself stay
+fn unpack(dir: &std::path::Path, files: &[(PathBuf, Vec<u8>)]) -> R<()> {
+    for (name, data) in files {
+        let path = dir.join(name);
+        // already there and the same: kept (the installer keeps its own settings beside it)
+        if std::fs::read(&path).map(|d| &d == data).unwrap_or(false) {
+            continue;
+        }
+        if let Some(p) = path.parent() {
+            std::fs::create_dir_all(p).map_err(|e| format!("cannot make {}: {e}", p.display()))?;
+        }
+        std::fs::write(&path, data).map_err(|e| format!("cannot save {}: {e}", path.display()))?;
+    }
+    Ok(())
+}
+
+// iDrive 7 / 8: root SSH, once per head unit, with MGU-SSH by cauliflowermossgrape
+// (https://github.com/cauliflowermossgrape/idrive7-8-ssh-root, Unlicense): its official Windows release, checked and
+// opened unchanged (as administrator, as its author asks), in a folder of its own next to this app. The keys it saves
+// stay in its own data folder there; the Store's installer below is pointed at them.
+pub const MGU_SSH_VERSION: &str = "1.4.0";
+pub const MGU_SSH_PACKAGE: Package = Package {
+    prefix: "mgu-ssh-windows", ext: ".zip", file: "MGU-SSH-windows.zip",
+    url: "https://github.com/cauliflowermossgrape/idrive7-8-ssh-root/releases/download/v1.4.0/MGU-SSH-windows.zip",
+    sha256: "68452a4389617fefc851ed435ef789353f15a38505b18230ed9db561359c3fe5",
+    sha_hook: "NBT_TEST_MGUSSH_SHA256", url_hook: "NBT_MGUSSH_URL", what: "MGU-SSH (iDrive 7 / 8 root SSH)",
+};
+const MGU_KEY: &str = concat!("id", "_rsa"); // the file name MGU-SSH saves root's key under, per car
+
+fn mgu_ssh_dir(o: &Opts) -> PathBuf {
+    o.exe_dir.join("packages").join(format!("MGU-SSH-{MGU_SSH_VERSION}"))
+}
+
+/// the root keys MGU-SSH saved, one per car (data/enrollments/<VIN>/<key>), newest first
+fn mgu_keys(o: &Opts) -> Vec<PathBuf> {
+    let mut keys: Vec<(std::time::SystemTime, PathBuf)> = std::fs::read_dir(mgu_ssh_dir(o).join("MGU-SSH").join("data").join("enrollments"))
+        .into_iter().flatten().flatten()
+        .map(|e| e.path().join(MGU_KEY))
+        .filter(|k| k.is_file())
+        .map(|k| (std::fs::metadata(&k).and_then(|m| m.modified()).unwrap_or(std::time::UNIX_EPOCH), k))
+        .collect();
+    keys.sort_by(|a, b| b.0.cmp(&a.0));
+    keys.into_iter().map(|k| k.1).collect()
+}
+
+pub fn mgu_ssh_open(o: &Opts) -> R<()> {
+    let zip = official_package(&o.exe_dir, &MGU_SSH_PACKAGE)?;
+    let files = zip_files_flat(&read_file(&zip)?, MGU_SSH_PACKAGE.file)?;
+    let dir = mgu_ssh_dir(o);
+    let exe = dir.join("MGU-SSH").join("MGU-SSH.exe");
+    if !files.iter().any(|(n, _)| dir.join(n) == exe) {
+        return Err(format!("Payload damaged: MGU-SSH/MGU-SSH.exe is not in {}.", MGU_SSH_PACKAGE.file));
+    }
+    unpack(&dir, &files)?;
+    let at = exe.parent().unwrap_or(&dir).to_path_buf();
+    println!("MGU-SSH {MGU_SSH_VERSION} by cauliflowermossgrape: its own program, checked, in {}", at.display());
+    if crate::test_hook("NBT_TEST_NO_LAUNCH").is_some() {
+        println!("would run as administrator: {}", exe.display());
+    } else {
+        // as administrator, as its author asks: Windows then uses the 169.254.x.x address on the ENET cable
+        let q = |p: &std::path::Path| p.display().to_string().replace('\'', "''");
+        let ps = format!("Start-Process -FilePath '{}' -WorkingDirectory '{}' -Verb RunAs", q(&exe), q(&at));
+        let ok = crate::system_cmd(r"System32\WindowsPowerShell\v1.0\powershell.exe").args(["-NoProfile", "-Command", &ps]).status()
+            .map_err(|e| format!("could not open MGU-SSH: {e}"))?;
+        if !ok.success() {
+            return Err("MGU-SSH was not opened: Windows asked to let it make changes and got No. Click again and answer Yes.".into());
+        }
+    }
+    println!("Opened (Windows asks to let it make changes: Yes). In it, once per head unit:");
+    println!("1. Back up the coding first (its preflight, or E-Sys): the flash clears the head unit's coding.");
+    println!("2. A battery charger on the car, ignition on, ENET cable in. Then its one-click flow: it flashes, turns SSH on for good and saves root's key.");
+    println!("3. Never run the flash again on that car. SSH stopped answering? Its Enable (no flash). Stuck on the programming screen? Its Recovery > exit-prog.");
+    println!("4. Settings reset? Recode the head unit from your backup. Then mgu Store > Open installer here: it uses that key by itself.");
+    Ok(())
+}
+
+// NBT EVO: root SSH with nbt-evo-ssh-unlocker by Xayanix (https://github.com/Xayanix/nbt-evo-ssh-unlocker; the author
+// gave esysmax.com permission to use it in NBT CarPlay: notices/PERMISSION-xayanix-nbt-evo-ssh-unlocker.txt). Its files at
+// one commit, each sha256-pinned and unchanged, opened with its own launcher (it needs Python 3). Its starter.cfg fits
+// NBT EVO software 007.xxx only: the head unit's version is read first (read-only, SVK) and anything else is refused.
+pub const EVO_SSH_COMMIT: &str = "1791228bb5d8";
+macro_rules! xay_file {
+    ($prefix:literal, $name:literal, $ext:literal, $sha:literal, $hook:literal) => {
+        Package { prefix: $prefix, ext: $ext, file: concat!($name, $ext),
+            url: concat!("https://raw.githubusercontent.com/Xayanix/nbt-evo-ssh-unlocker/1791228bb5d8/", $name, $ext),
+            sha256: $sha, sha_hook: $hook, url_hook: "NBT_EVOSSH_URL", what: "NBT-Evo SSH Unlocker file" }
+    };
+}
+pub static EVO_SSH_FILES: [Package; 3] = [
+    xay_file!("nbt_optdebug_flash", "nbt_optdebug_flash", ".py", "1bb80ecab6f209364ed9d498407597aac5a9008ac9eb3a7599221470d652e426", "NBT_TEST_EVOSSH_FLASH_SHA256"),
+    xay_file!("nbt_ssh_unlock_gui", "nbt_ssh_unlock_gui", ".py", "37f68e326ab0e87058617bf2279689b15077dc2064d4e796a4e698e0523c71ae", "NBT_TEST_EVOSSH_GUI_SHA256"),
+    xay_file!("start_ssh_unlock", "Start_SSH_Unlock", ".bat", "6bc500fcd5adcc1791da3a41c528c52a5dcd53cc32c91a24f0b067a1142d5dd3", "NBT_TEST_EVOSSH_BAT_SHA256"),
+];
+
+/// the software versions (main.sub.patch) of the SWFL entries in an SVK (UDS 22 F1 01 answer after 62 F1 01):
+/// [version][progDep][count u16][fingerprint][count x (class, id u32, main, sub, patch)], the entries last
+fn svk_swfl(svk: &[u8]) -> R<Vec<(u8, u8, u8)>> {
+    if svk.len() < 4 {
+        return Err("the head unit's version list is too short".into());
+    }
+    let n = u16::from_be_bytes([svk[2], svk[3]]) as usize;
+    let first = svk.len().checked_sub(n * 8).filter(|f| *f >= 4).ok_or("the head unit's version list is damaged")?;
+    Ok(svk[first..].chunks(8).filter(|e| e[0] == 0x08).map(|e| (e[5], e[6], e[7])).collect())
+}
+
+/// 007.xxx on every software part: the tool's file fits. Anything else: never opened (a wrong starter.cfg = no boot)
+fn evo_family_ok(swfl: &[(u8, u8, u8)]) -> Result<(), String> {
+    let v = |e: &(u8, u8, u8)| format!("{:03}.{:03}.{:03}", e.0, e.1, e.2);
+    if swfl.is_empty() {
+        return Err("the head unit reported no software version".into());
+    }
+    match swfl.iter().find(|e| e.0 != 7) {
+        None => Ok(()),
+        Some(e) => Err(format!("software {} is not the 007.xxx family this tool is made for", v(e))),
+    }
+}
+
+pub fn evo_ssh_open(o: &Opts) -> R<()> {
+    // 1. read-only: is it an NBT EVO on software 007.xxx? (no session, no write: one read, 22 F1 01)
+    let gw = crate::find_gateway(None, o.gateway.as_deref())?;
+    println!("Reading the head unit's software version through the gateway {gw} (read only) ...");
+    let r = crate::gateway_read(gw, 0x63, &[0x22, 0xF1, 0x01])?;
+    if r.len() < 3 || r[..3] != [0x62, 0xF1, 0x01] {
+        return Err(format!("The head unit did not give its software version ({:02X?}). Nothing was opened. \
+            Ignition on, iDrive fully started, then click again.", &r[..r.len().min(3)]));
+    }
+    let swfl = svk_swfl(&r[3..])?;
+    let list: Vec<String> = swfl.iter().map(|e| format!("{:03}.{:03}.{:03}", e.0, e.1, e.2)).collect();
+    println!("Software parts: {}", list.join(", "));
+    if let Err(why) = evo_family_ok(&swfl) {
+        return Err(format!("Not opened: {why}. Its file would stop this head unit from starting. Nothing was changed."));
+    }
+    println!("NBT EVO software 007.xxx: the tool's file fits.");
+    // 2. its files, checked, in a folder of their own
+    let dir = o.exe_dir.join("packages").join(format!("nbt-evo-ssh-unlocker-{EVO_SSH_COMMIT}"));
+    let mut files = Vec::new();
+    for p in &EVO_SSH_FILES {
+        files.push((PathBuf::from(p.file), read_file(&official_package(&o.exe_dir, p)?)?));
+    }
+    unpack(&dir, &files)?;
+    println!("NBT-Evo SSH Unlocker by Xayanix ({EVO_SSH_COMMIT}): its own files, checked, in {}", dir.display());
+    // 3. Python 3: the tool's own need
+    let python = ["py", "python"].iter().any(|p| {
+        let mut c = std::process::Command::new(p);
+        c.arg("--version").stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            c.creation_flags(0x0800_0000);
+        }
+        c.status().map(|s| s.success()).unwrap_or(false)
+    });
+    if !python && crate::test_hook("NBT_TEST_NO_LAUNCH").is_none() {
+        return Err("This tool needs Python 3 on this laptop (its author's choice). Install it: open PowerShell and type  \
+            winget install --id Python.Python.3.12 -e  then close and click Open SSH tool again.".into());
+    }
+    let bat = dir.join("Start_SSH_Unlock.bat");
+    if crate::test_hook("NBT_TEST_NO_LAUNCH").is_some() {
+        println!("would run: {}", bat.display());
+    } else {
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            crate::system_cmd(r"System32\cmd.exe").arg("/c").arg(&bat).current_dir(&dir)
+                .creation_flags(0x0000_0010).spawn().map_err(|e| format!("could not open the tool: {e}"))?;
+        }
+    }
+    println!("Opened. In it: Offline self-test (ALL PASS), Detect, Test (shows the car's VIN), tick I understand the risk,");
+    println!("Unlock SSH and type UNLOCK. A battery charger on the car. The head unit restarts in about 50 s.");
+    println!("Then here: Root password empty, click Check. To close SSH again: the tool's Restore factory (revert).");
+    Ok(())
+}
 
 /// opens the mgu Store's installer for first-install (Install), uninstall (Remove) or status, in a console of its own:
 /// it asks its own questions there (root's key, restart y/N) and keeps the window open at the end to be read
@@ -310,7 +473,13 @@ pub fn mgu_open(o: &Opts, cmd: &str) -> R<()> {
         std::fs::write(&exe, &exe_data).map_err(|e| format!("cannot save {}: {e}", exe.display()))?;
     }
     println!("mgu Store installer ({MGU_VERSION}) by Robert Nisipeanu and IterioDev: checked, in {}", dir.display());
-    let line = format!("\"{}\" {cmd} & echo. & pause", exe.display());
+    // the key MGU-SSH saved here (newest car first): the installer signs in with it, no file window
+    let key = mgu_keys(o).into_iter().next();
+    if let Some(k) = &key {
+        println!("Root's key from MGU-SSH: {}", k.display());
+    }
+    let id = key.map(|k| format!(" --identity \"{}\"", k.display())).unwrap_or_default();
+    let line = format!("\"{}\" {cmd}{id} & echo. & pause", exe.display());
     if crate::test_hook("NBT_TEST_NO_LAUNCH").is_some() {
         println!("would run: {line}");
     } else {
@@ -334,9 +503,8 @@ pub fn mgu_open(o: &Opts, cmd: &str) -> R<()> {
     Ok(())
 }
 
-/// the release zip's files by their own path (no top folder in this one); unsafe names refused
-fn zip_files_flat(data: &[u8]) -> R<Vec<(PathBuf, Vec<u8>)>> {
-    let file = ID6_PACKAGE.file;
+/// a release zip's files by their own path; unsafe names refused
+fn zip_files_flat(data: &[u8], file: &str) -> R<Vec<(PathBuf, Vec<u8>)>> {
     let mut z = zip::ZipArchive::new(Cursor::new(data)).map_err(|e| format!("Payload damaged: {file} ({e})"))?;
     let mut out = Vec::new();
     for i in 0..z.len() {
@@ -372,6 +540,20 @@ mod tests {
             z.write_all(d).unwrap();
         }
         z.finish().unwrap().into_inner()
+    }
+
+    #[test]
+    fn evo_version_gate() {
+        // [version 01][progDep 01][2 entries][fingerprint 3 bytes] BTLD 001.002.003, SWFL 007.051.002
+        let mut svk = vec![1, 1, 0, 2, 0xAA, 0xBB, 0xCC];
+        svk.extend([6, 0, 0, 0x1F, 0xFD, 1, 2, 3]);
+        svk.extend([8, 0, 0, 0x12, 0x34, 7, 51, 2]);
+        let swfl = svk_swfl(&svk).unwrap();
+        assert_eq!(swfl, vec![(7, 51, 2)]);
+        assert!(evo_family_ok(&swfl).is_ok());
+        assert!(evo_family_ok(&[(7, 51, 2), (1, 5, 3)]).unwrap_err().contains("001.005.003"));
+        assert!(evo_family_ok(&[]).is_err());
+        assert!(svk_swfl(&[1, 1, 0, 9, 0]).is_err());
     }
 
     #[test]
