@@ -7,7 +7,7 @@
 //! together, no full read-back), batched chmod/mv/mkdir, one preflight call, unchanged files never re-sent.
 //!
 //! Double-click: asks the root password, installs into the free slot (resumes by itself if the link drops), offers a
-//! reboot. CLI: NBT-CarPlay [install|check|logs|reboot|uninstall|ssh-stick|ssh-open|cic-stick|cic-result|knob-fix|knob-unfix|radxa-sd|radxa-setup|radxa-check] [--host IP] [--port 22] [--user root] [--password PW]
+//! reboot. CLI: NBT-CarPlay [install|check|logs|reboot|uninstall|ssh-stick|ssh-open|cic-stick|cic-remove|cic-result|knob-fix|knob-unfix|radxa-sd|radxa-setup|radxa-check] [--host IP] [--port 22] [--user root] [--password PW]
 //!      [--slot a|b] [--force] [--payload DIR] [--gateway IP] [--carplay (EntryNav2: Apple CarPlay, not Android Auto)]
 #![windows_subsystem = "windows"]
 mod cic;
@@ -1177,6 +1177,7 @@ pub(crate) struct Opts {
     pub(crate) format: bool, // ssh-stick / cic-stick: format the stick FAT32 first (erases it)
     pub(crate) cert: Option<PathBuf>, // cic-stick: the user's own Android Auto head-unit certificate (PEM)
     pub(crate) cert_key: Option<PathBuf>, // cic-stick: its private key (PEM)
+    pub(crate) rhd: bool, // cic-stick --carplay: a right-hand-drive car (CPLSET/drive.txt = 1)
     pub(crate) for_unit: Option<String>, // install / uninstall from the Apps list: nbt, evo or entrynav2 only
 }
 
@@ -1185,18 +1186,19 @@ fn parse(args: Vec<String>, exe_dir: PathBuf) -> R<Opts> {
         host_key: std::env::var("NBT_HOST_KEY").unwrap_or_default(),
         port_given: false, host_given: false, exe_dir: exe_dir.clone(), action: "install".into(), host: DEFAULT_HOST.into(),
         port: 22, user: "root".into(), password: std::env::var("NBT_PASSWORD").ok(), slot: None, force: false,
-        payload: exe_dir.join("payload"), gateway: None, yes: false, wifi: None, carplay: false, android_auto: false, file: None, drive: None, format: false, cert: None, cert_key: None, for_unit: None,
+        payload: exe_dir.join("payload"), gateway: None, yes: false, wifi: None, carplay: false, android_auto: false, file: None, drive: None, format: false, cert: None, cert_key: None, rhd: false, for_unit: None,
     };
     let mut it = args.into_iter();
     while let Some(a) = it.next() {
         let mut val = |name: &str| it.next().ok_or(format!("{name} needs a value"));
         match a.as_str() {
-            "install" | "uninstall" | "reboot" | "check" | "logs" | "radxa-sd" | "radxa-setup" | "radxa-check" | "ssh-stick" | "ssh-open" | "prefetch" | "cic-stick" | "cic-result" | "knob-fix" | "knob-unfix" => o.action = a,
+            "install" | "uninstall" | "reboot" | "check" | "logs" | "radxa-sd" | "radxa-setup" | "radxa-check" | "ssh-stick" | "ssh-open" | "prefetch" | "cic-stick" | "cic-remove" | "cic-result" | "knob-fix" | "knob-unfix" => o.action = a,
             "--file" => o.file = Some(PathBuf::from(val("--file")?)),
             "--drive" => o.drive = Some(val("--drive")?),
             "--format" => o.format = true,
             "--cert" => o.cert = Some(PathBuf::from(val("--cert")?)),
             "--key" => o.cert_key = Some(PathBuf::from(val("--key")?)),
+            "--rhd" => o.rhd = true,
             "--for" => o.for_unit = Some(match val("--for")?.to_lowercase().as_str() {
                 u @ ("nbt" | "evo" | "entrynav2") => u.to_string(),
                 _ => return Err("--for must be nbt, evo or entrynav2".into()),
@@ -1771,7 +1773,7 @@ fn run(o: &Opts) -> R<()> {
     if o.action == "ssh-stick" {
         return sshopen::stick(o); // the laptop's USB stick only: no head unit needed
     }
-    if o.action == "cic-stick" {
+    if o.action == "cic-stick" || o.action == "cic-remove" {
         return cic::stick(o); // a CIC installs from the stick by itself: no cable, no SSH
     }
     if o.action == "cic-result" {
@@ -2028,6 +2030,9 @@ fn explain(e: &str) -> Option<&'static str> {
     let has = |k: &str| e.contains(k);
     Some(if has("car link") {
         return None; // those already say what to do
+    } else if has("CIC") || has("MFi") || has("certificate") || has("identity.pk8") {
+        // the CIC tab: the line above says what to do; no "send logs" (the user fixes it himself)
+        "Do what the line above says. More answers: CIC tab > Common problems and answers."
     } else if has("has no CarPlay part") {
         "This car's head unit has no working CarPlay, and this package only adds to CarPlay that works. Nothing on this \
          head unit changed. Once CarPlay works in the car (iPhone by cable or wireless), come back and click Install."
@@ -2102,7 +2107,7 @@ fn main() {
     }
     let code = match parse(args, exe_dir) {
         Err(e) => {
-            eprintln!("{e}\nusage: NBT-CarPlay [install|check|logs|reboot|uninstall|ssh-stick|ssh-open|prefetch|cic-stick|cic-result|knob-fix|knob-unfix|radxa-sd|radxa-setup|radxa-check] [--host IP] [--port N] [--user U] [--host-key SHA256:...] [--password PW] [--slot a|b] [--force] [--payload DIR] [--gateway IP] [--carplay] [--android-auto] [--wifi SSID] [--file UNLOCK.bin] [--drive E:] [--format] [--cert CERT.pem --key PRIVATE.pem] [--for nbt|evo|entrynav2] [--code CARLINK-CODE] [--yes]");
+            eprintln!("{e}\nusage: NBT-CarPlay [install|check|logs|reboot|uninstall|ssh-stick|ssh-open|prefetch|cic-stick|cic-remove|cic-result|knob-fix|knob-unfix|radxa-sd|radxa-setup|radxa-check] [--host IP] [--port N] [--user U] [--host-key SHA256:...] [--password PW] [--slot a|b] [--force] [--payload DIR] [--gateway IP] [--carplay] [--android-auto] [--wifi SSID] [--file UNLOCK.bin] [--drive E:] [--format] [--cert CERT.pem --key PRIVATE.pem] [--rhd] [--for nbt|evo|entrynav2] [--code CARLINK-CODE] [--yes]");
             2
         }
         Ok(o) => {
@@ -2293,6 +2298,7 @@ mod tests {
         }
         assert!(explain("No connection to the customer's car link at 10.0.0.2").is_none()); // says it itself
         assert!(explain("something new").is_none());
+        assert!(explain("x.bin is not an NBT software-update file. Nothing was copied.").is_none()); // Open SSH: not the CIC hint
     }
 
     #[test]

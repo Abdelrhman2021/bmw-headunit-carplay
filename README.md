@@ -3,6 +3,9 @@
 A free one-click Windows installer that puts CarPlay / Android Auto on BMW NBT (iDrive 4) head units, CarPlay
 Advanced Settings on NBT EVO (iDrive 5 / 6: it improves CarPlay that already works, it does not activate it) and Android Auto or Apple CarPlay on EntryNav2 head units, from the ENET cable or remotely. **[Download the latest version](../../releases/latest)**
 
+**New: Apple CarPlay on CIC (iDrive 3, BMW 2009-2013)**, from a USB stick, no cable and no SSH:
+[CIC steps and the 3 checks](#carplay-on-cic).
+
 Free for everyone: no licence, no account.
 
 ### Quick start
@@ -245,38 +248,49 @@ Android Auto), with directions in the cluster and the HUD.
 
 ## CIC head units (iDrive 3): CarPlay and Android Auto
 
-The **CIC** tab makes the USB stick the CIC installs from by itself: no cable to the car and no SSH. Pick
-**Apple CarPlay** or **Android Auto** at the top of the tab. Only **CIC HIGH / Professional** (2009-2013, the big
-8.8" screen); CIC Business / MID is not supported.
+BMW 2009-2013 with **CIC**. No cable to the car and no SSH: the app makes one USB stick and the CIC installs from it
+by itself. Open the **CIC** tab (or, in the Apps list, **Make USB stick** under CIC) and pick **Apple CarPlay** or
+**Android Auto** at the top.
 
 ### CarPlay on CIC
 
-[CarPlay](https://github.com/wdijahah/bmw-cic-mmi) from bmw-cic-mmi (release 2026.12.15): wired CarPlay on the CIC
-screen with the car's speakers, the iDrive controller and the steering-wheel buttons; wireless too with an
-RTL8821CU USB Wi-Fi + Bluetooth stick (tested: TP-Link Archer T2UB Nano).
+[CarPlay](https://github.com/wdijahah/bmw-cic-mmi) from bmw-cic-mmi (release 2026.12.15): CarPlay on the CIC screen
+with the car's speakers, the iDrive controller and the steering-wheel buttons. Wireless too, with an RTL8821CU USB
+Wi-Fi + Bluetooth stick (TP-Link Archer T2UB Nano); get wired working first.
 
-1. **Coding first** (E-Sys on F-series, NCS Expert on E-series, module CIC / HU_CIC). Save the old coding, then set
-   `REMOTE_HMI = aktiv` (without it the CarPlay menu never shows) and `SVS = aktiv` (calls and Siri). Leave
-   `MIC_OVER_MOST` as your car has it.
-2. **Your own MFi identity**: `certificate.p7b` and `identity.pk8` (an unencrypted DER PKCS#8 key; a PEM key is
-   refused with the one `openssl pkcs8 -topk8 -nocrypt -outform DER` line that converts it). CarPlay does not connect
-   without it. This app has none and never gives one.
-3. Drop the two files on the CIC tab, put one USB stick in, click **Prepare CIC stick** (it formats the stick FAT32).
-   The official release is downloaded (sha256 checked), every file copied unchanged and read back; your files go to
-   `MFI/`.
-4. In the car: ignition on, wait 1-2 minutes until the CIC has fully started, then put the stick into the
-   **glovebox** USB port. It installs and restarts by itself (a red screen on the way is reported as normal). Do not
-   pull the stick or switch off before that.
-5. Stick out. **CD/Multimedia > CarPlay > Connect**, iPhone into the glovebox port with a good data cable, accept
-   CarPlay on the iPhone. The first connection takes 1-2 minutes.
-6. Not working? Stick back in the laptop, **Read CIC result**: it shows the CIC's own report (`CPLINSTALL.TXT`) and
-   its logs (`CPLOGS`). Settings live in the stick's `CPLSET` folder (`drive.txt` 1 = right-hand drive,
-   `buttons.txt` button mapping); change them and plug the stick in again. A stick that removes CarPlay again is
-   on [the release page](https://github.com/wdijahah/bmw-cic-mmi/releases) (`cic_cpl-recovery.zip`).
+**Before you start: 3 checks**
 
-Supported CIC software (HmiMain) is listed in [its README](https://github.com/wdijahah/bmw-cic-mmi/blob/main/cpl/README.md);
-on another one it does not start. CPPlugin is GPL-3.0; its `cicaalive` and `dspload` come from AAPlugin (PolyForm
-Noncommercial 1.0.0). Help and issues: [its project page](https://github.com/wdijahah/bmw-cic-mmi/issues).
+| | Check | Without it |
+|---|---|---|
+| 1 | **CIC HIGH**: the wide 8.8" screen with navigation. The small 6.5" screen (CIC Business) does not work. | Nothing can be installed |
+| 2 | **Coding, once** (E-Sys on F-series, NCS Expert on E-series, module CIC / HU_CIC): `REMOTE_HMI = aktiv`, `SVS = aktiv`. Save the old coding first. | No CarPlay in the menu; no call or Siri sound |
+| 3 | **Your own MFi files**: `certificate.p7b` and `identity.pk8`. Not included in this app, and we can't get them for you. | CarPlay installs, but the iPhone never connects |
+
+**The job**
+
+1. Drop your `certificate.p7b` and `identity.pk8` on the CIC tab. Right-hand drive car? Tick **Right-hand drive car**.
+2. One USB stick in the laptop (32 GB or less), click **Prepare CIC stick** (it erases the stick, then copies the
+   official release, sha256 checked, every file unchanged, plus your files).
+3. In the car: ignition on, wait 2 minutes until the CIC has fully started. Stick into the **glovebox** USB port.
+   It installs and restarts by itself (a red screen on the way is normal). Don't pull the stick or switch off before.
+4. Stick out. **CD/Multimedia > CarPlay > Connect**, iPhone into the glovebox port with a good data cable, unlocked,
+   allow CarPlay. The first time takes 1-2 minutes.
+5. Not working? Stick back in the laptop, **Read CIC result**: the app reads the CIC's own report and says in one line
+   what happened and what to do.
+
+**Common problems**
+
+| Problem | Answer |
+|---|---|
+| Nothing happens with the stick in | Wait until the CIC has fully started, then plug in. Glovebox port. Make the stick again; try another stick (USB 2, 32 GB or less). |
+| No CarPlay in CD/Multimedia | Coding missing: `REMOTE_HMI = aktiv`. Read CIC result says if the install itself worked. |
+| CarPlay in the menu, the iPhone does not connect | MFi files missing (Read CIC result says so), iPhone not in the glovebox port, or a charge-only cable. iPhone: Settings > General > CarPlay must be allowed. |
+| No sound in calls or Siri | Code `SVS = aktiv`. |
+| "This CIC's software is not supported" | CarPlay knows most 2009-2012 CIC software, not all ([list](https://github.com/wdijahah/bmw-cic-mmi/blob/main/cpl/README.md)). Nothing is broken; ask for yours on the project page. |
+| Take CarPlay off again | **Remove CarPlay** on the CIC tab makes the project's remove stick; same steps in the car. Your coding stays. |
+
+Still stuck? Ask on [the project page](https://github.com/wdijahah/bmw-cic-mmi/issues) with the stick's
+`CPLINSTALL.TXT`. CPPlugin is GPL-3.0; its `cicaalive` and `dspload` come from AAPlugin (PolyForm Noncommercial 1.0.0).
 
 ### Android Auto on CIC
 

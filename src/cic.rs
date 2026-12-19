@@ -30,6 +30,14 @@ pub(crate) const CPL_PACKAGE: Package = Package {
     sha_hook: "NBT_TEST_CPL_SHA256", url_hook: "NBT_CPL_URL", what: "CIC CarPlay package",
 };
 
+/// the project's own stick that takes CarPlay off the CIC again (cic-remove)
+pub(crate) const CPL_RECOVERY: Package = Package {
+    prefix: "cic_cpl-recovery", ext: ".zip", file: "cic_cpl-recovery.zip",
+    url: "https://github.com/wdijahah/bmw-cic-mmi/releases/download/2026.12.15/cic_cpl-recovery.zip",
+    sha256: "c6a4d290e61107c18681a9841e371773d49c28a1c8f2bf2184162ee658a45be0",
+    sha_hook: "NBT_TEST_CPLREC_SHA256", url_hook: "NBT_CPLREC_URL", what: "CIC CarPlay remove stick",
+};
+
 /// one plugin: its release, the names of the user's own files on the stick, and what the CIC writes back
 struct Plugin {
     name: String,
@@ -42,17 +50,26 @@ struct Plugin {
     logs: &'static str,
     dump: &'static str,
     carplay: bool,
+    remove: bool,
 }
 
 fn plugin(o: &Opts) -> Plugin {
-    if o.carplay {
+    plugin_for(&o.action, o.carplay)
+}
+
+fn plugin_for(action: &str, carplay: bool) -> Plugin {
+    if action == "cic-remove" {
+        Plugin { name: format!("The CarPlay remove stick {CPL_VERSION} (bmw-cic-mmi)"), package: &CPL_RECOVERY, project: CPL_PROJECT,
+            crt: "MFI/certificate.p7b", key: "MFI/identity.pk8", needs: ["copie_scr.sh", "LICENSE"],
+            report: "CPLRECOVERY.TXT", logs: "CPLRECOVERY", dump: "-", carplay: true, remove: true }
+    } else if carplay {
         Plugin { name: format!("CarPlay {CPL_VERSION} (bmw-cic-mmi)"), package: &CPL_PACKAGE, project: CPL_PROJECT,
             crt: "MFI/certificate.p7b", key: "MFI/identity.pk8", needs: ["copie_scr.sh", "CPL/CPPlugin.so"],
-            report: "CPLINSTALL.TXT", logs: "CPLOGS", dump: "CICVER", carplay: true }
+            report: "CPLINSTALL.TXT", logs: "CPLOGS", dump: "CICVER", carplay: true, remove: false }
     } else {
         Plugin { name: format!("AAPlugin {VERSION} by josemalm32"), package: &PACKAGE, project: PROJECT,
             crt: "AAHU.CRT", key: "AAHU.KEY", needs: ["copie_scr.sh", "AAP/AAPlugin.so"],
-            report: "AAINSTALL.TXT", logs: "AALOGS", dump: "AADUMP", carplay: false }
+            report: "AAINSTALL.TXT", logs: "AALOGS", dump: "AADUMP", carplay: false, remove: false }
     }
 }
 
@@ -185,7 +202,7 @@ pub(crate) fn stick(o: &Opts) -> R<()> {
     let pl = plugin(o);
     let (crt, key) = (pl.crt, pl.key);
     let rel = read_release(&release(&o.exe_dir, pl.package)?, &pl)?;
-    let cert = own_cert(o, &rel.bundled)?;
+    let cert = if pl.remove { None } else { own_cert(o, &rel.bundled)? };
     let (root, fs) = pick_stick(o)?;
     // with --format the app makes the stick ready itself (erases it, FAT32); the GUI gets a second click first.
     // the drive is one pick_stick() returned (DRIVE_REMOVABLE), never a laptop disk.
@@ -200,6 +217,17 @@ pub(crate) fn stick(o: &Opts) -> R<()> {
         put(&root, name, data)?;
     }
     println!("{} copied, unchanged: {} files, read back, same bytes.", pl.name, rel.files.len());
+    if pl.remove {
+        println!("Stick ready: {root}. Take it out the safe way (Eject).");
+        println!("In the car: ignition on, wait until the CIC has fully started, then put the stick into the GLOVEBOX USB port.");
+        println!("It takes CarPlay off the CIC and restarts it by itself: do not pull the stick before that restart.");
+        println!("Your coding stays as it is. Then put the stick back in this laptop and click Read CIC result.");
+        return Ok(());
+    }
+    if pl.carplay && o.rhd {
+        put(&root, "CPLSET/drive.txt", b"1\n")?;
+        println!("Right-hand drive car: set (CPLSET/drive.txt = 1).");
+    }
     // a certificate already on the stick that is the release's own (the stick was made by hand from the zip): removed
     for name in [crt, key] {
         let p = Path::new(&root).join(name);
@@ -244,16 +272,59 @@ pub(crate) fn stick(o: &Opts) -> R<()> {
     Ok(())
 }
 
+/// what the CIC's report means, in one line: Ok = done, Err = what to do
+fn verdict(report: &str, pl: &Plugin) -> Result<String, String> {
+    let has = |w: &str| report.lines().any(|l| l.trim_start().starts_with(w));
+    let again = "Make the stick again with this app and plug it in once more. Same again? Try another USB stick (USB 2, 32 GB or less).";
+    if pl.remove {
+        return if has("REMOVE_FAILED") || has("CPL_PLUGIN_REMOVE_FAILED") || has("REMOUNT_RW_FAIL") || has("HDD_DIR_REMOVE_FAILED") {
+            Err(format!("CarPlay was not fully removed. Plug the same stick in once more. Still like this? Ask at {}/issues with the stick's CPLRECOVERY.TXT.", pl.project))
+        } else if has("NOTHING_TO_REMOVE") || has("ALREADY_CLEAN") {
+            Ok("CarPlay was not on this CIC: nothing to remove.".into())
+        } else {
+            Ok("CarPlay removed. The CIC restarted and is as before (your coding stays).".into())
+        };
+    }
+    if !pl.carplay {
+        return Ok("The CIC ran the installer: its report is below. On CIC software C1A or C16A: Multimedia > Android Auto.".into());
+    }
+    if has("DSP_PATCH_FAILED_UNKNOWN_DSP_IMAGE") {
+        return Err(format!("This CIC's software is not supported by CarPlay {CPL_VERSION} yet: it cannot work on this car for now. \
+            Nothing is broken. You can ask for it at {}/issues.", pl.project));
+    }
+    if ["NO_HELPER", "CPL_NO_PAYLOAD", "CP_FAIL", "VERIFY_FAIL", "MV_FAIL", "FINAL_FAIL", "CPL_INSTALL_STOPPED", "CPL_PLUGIN_WRITE_FAILED", "CPL_NO_HDD_DIR"]
+        .iter().any(|w| has(w)) {
+        return Err(format!("The install stopped half way. {again}"));
+    }
+    if has("WARNING no MFI") {
+        return Err("Installed, but without MFi files: the iPhone cannot connect. Choose your certificate.p7b and identity.pk8 \
+            (step 1), click Prepare CIC stick, plug it in again.".into());
+    }
+    if has("INSTALLED_REBOOTING") || has("UP_TO_DATE_NO_REBOOT") {
+        return Ok("CarPlay is installed. Stick out, CD/Multimedia > CarPlay > Connect, iPhone into the glovebox USB. \
+            No CarPlay in that menu? The coding is missing: REMOTE_HMI = aktiv.".into());
+    }
+    Err(format!("The installer did not finish (the CIC was switched off or the stick pulled too early?). {again}"))
+}
+
 /// what the CIC wrote back on the stick
 pub(crate) fn result(o: &Opts) -> R<()> {
-    let pl = plugin(o);
     let (root, _) = pick_stick(o)?;
     let dir = Path::new(&root);
+    // which stick this is, from what is on it (the tab's choice only when the stick says nothing)
+    let is = |p: &str| dir.join(p).exists();
+    let removing = is("CPLRECOVERY.TXT") || (is("copie_scr.sh") && !is("CPL") && !is("AAP") && !is("CPLINSTALL.TXT"));
+    let carplay = removing || is("CPL") || is("CPLINSTALL.TXT") || (o.carplay && !is("AAP"));
+    let pl = plugin_for(if removing { "cic-remove" } else { "cic-result" }, carplay);
     let report = std::fs::read(dir.join(pl.report)).map(|d| String::from_utf8_lossy(&d).into_owned()).map_err(|_| {
-        format!("No {} on the stick {root}: the CIC has not run the installer yet. Plug the stick in after the CIC \
-            has fully started and wait for it to restart by itself.", pl.report)
+        format!("No {} on the stick {root}: the CIC has not run the installer yet. In the car: wait until the CIC has fully started, \
+            stick into the {}, and wait until it restarts by itself.", pl.report, if pl.carplay { "GLOVEBOX USB port" } else { "car's USB port" })
     })?;
-    println!("The CIC's installer report ({}):", pl.report);
+    match verdict(&report, &pl) {
+        Ok(v) => println!("RESULT: {v}"),
+        Err(v) => println!("TO DO: {v}"),
+    }
+    println!("The CIC's own report ({}):", pl.report);
     for l in report.lines().map(str::trim_end).filter(|l| !l.trim().is_empty()) {
         println!("  {l}");
     }
@@ -261,9 +332,6 @@ pub(crate) fn result(o: &Opts) -> R<()> {
     let (project, logs) = (pl.project, count(pl.logs));
     if logs > 0 {
         println!("{}: {logs} log files from the CIC (send them with an issue at {project}/issues if it does not work).", pl.logs);
-    }
-    if pl.carplay && report.contains("will not connect") {
-        println!("The CIC found no MFi identity: CarPlay cannot connect until your own is on the stick (step 1), then plug it in again.");
     }
     if count(pl.dump) > 0 {
         println!("{}: this CIC's software is not known to {} yet. Its installer copied what is needed to the", pl.dump, pl.name);
@@ -285,5 +353,19 @@ mod tests {
         assert!(mfi_check(&der, &der, "c", "k").is_ok());
         assert!(mfi_check(b"-----BEGIN PKCS7-----", &der, "c", "k").is_err());
         assert!(mfi_check(&der, b"-----BEGIN PRIVATE KEY-----\nAAAA", "c", "k").unwrap_err().contains("openssl pkcs8"));
+    }
+
+    #[test]
+    fn verdicts() {
+        let cp = plugin_for("cic-stick", true);
+        assert!(verdict("CarPlay installer 2026.12.15\nINSTALLED CPL/x\nINSTALLED_REBOOTING\n", &cp).unwrap().contains("CarPlay is installed"));
+        assert!(verdict("x\nWARNING no MFI/ on the stick and none installed: CarPlay will not connect\nINSTALLED_REBOOTING", &cp).unwrap_err().contains("MFi"));
+        assert!(verdict("x\nDSP_PATCH_FAILED_UNKNOWN_DSP_IMAGE rc=3\n", &cp).unwrap_err().contains("not supported"));
+        assert!(verdict("x\nCP_FAIL CPL/libcicplay.so\nINSTALLED_REBOOTING", &cp).unwrap_err().contains("half way"));
+        assert!(verdict("CarPlay installer 2026.12.15\n", &cp).unwrap_err().contains("did not finish"));
+        let rm = plugin_for("cic-remove", true);
+        assert!(verdict("=== CarPlay recovery / uninstall ===\nNOTHING_TO_REMOVE\n", &rm).unwrap().contains("nothing to remove"));
+        assert!(verdict("=== x ===\nCPL_PLUGIN_REMOVED\nREMOVED a\n", &rm).unwrap().contains("CarPlay removed"));
+        assert!(verdict("=== x ===\nREMOVE_FAILED a\n", &rm).unwrap_err().contains("not fully removed"));
     }
 }

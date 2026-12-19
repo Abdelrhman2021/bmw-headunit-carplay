@@ -222,6 +222,7 @@ struct App {
     unlock_file: String, // Open SSH: the user's own unlock file (empty = the built-in one)
     cic_cert: String, // CIC: the user's own Android Auto head-unit certificate (PEM)
     cic_pkey: String, // CIC: its private key (PEM)
+    cic_rhd: bool, // CIC CarPlay: a right-hand-drive car
     cic_carplay: bool, // CIC: Apple CarPlay (bmw-cic-mmi, the user's MFi identity) instead of Android Auto
     app_for: Option<Unit>, // the Apps list: the next install / uninstall is for this kind of head unit only
     unlock_then: Option<&'static AppEntry>, // Install on an NBT with SSH closed: open it with the stick, then this app
@@ -346,6 +347,12 @@ impl App {
         }
         if matches!(action, "cic-stick" | "cic-result") && self.cic_carplay {
             cmd.arg("--carplay");
+            if action == "cic-stick" && self.cic_rhd {
+                cmd.arg("--rhd");
+            }
+        }
+        if action == "cic-remove" {
+            cmd.arg("--format"); // the button asked twice first
         }
         if action == "cic-stick" {
             cmd.arg("--format"); // the button asked twice first
@@ -535,78 +542,143 @@ impl App {
         });
     }
 
-    /// CIC (iDrive 3): Android Auto (josemalm32's AAPlugin) or Apple CarPlay (bmw-cic-mmi), installed by the CIC itself from a USB stick
+    /// CIC (iDrive 3): Apple CarPlay (bmw-cic-mmi) or Android Auto (josemalm32's AAPlugin), installed by the CIC itself
+    /// from a USB stick. Laid out so a user gets through it alone: the three checks first, then the stick, the car,
+    /// and the answers to the usual problems (Read CIC result turns the CIC's own report into one line).
     fn cic_ui(&mut self, ui: &mut egui::Ui, running: bool, ctx: &egui::Context) {
         ui.add_enabled_ui(!running, |ui| {
             ui.horizontal(|ui| {
                 ui.selectable_value(&mut self.cic_carplay, true, RichText::new("Apple CarPlay").size(15.0));
                 ui.selectable_value(&mut self.cic_carplay, false, RichText::new("Android Auto").size(15.0));
+                ui.label(RichText::new("BMW 2009-2013 with CIC (iDrive 3). Free, at your own risk, car parked.").weak().size(12.0));
             });
         });
         let cp = self.cic_carplay;
-        ui.add(egui::Label::new(if cp {
-            format!("Apple CarPlay on a BMW with CIC HIGH / Professional (iDrive 3, 2009-2013): CarPlay {} from bmw-cic-mmi, installed \
-                exactly as released. Wired, or wireless with an RTL8821CU USB Wi-Fi + Bluetooth stick (TP-Link Archer T2UB Nano). \
-                No cable and no SSH: the CIC installs it from a USB stick. Free, at your own risk, car parked.", crate::cic::CPL_VERSION)
-        } else {
-            format!("Android Auto on a BMW with CIC HIGH (iDrive 3, 2009-2013, CIC software C1A or C16A): AAPlugin {} \
-                by josemalm32, installed exactly as released. No cable and no SSH: the CIC installs it from a USB stick. \
-                Free, at your own risk, car parked.", crate::cic::VERSION)
-        }).wrap());
         let step = |ui: &mut egui::Ui, n: &str, text: &str| {
             ui.horizontal_wrapped(|ui| {
                 ui.label(RichText::new(n).strong().color(BLUE).size(16.0));
                 ui.label(text);
             });
         };
-        ui.add_enabled_ui(!running, |ui| {
-            egui::Frame::group(ui.style()).inner_margin(10.0).show(ui, |ui| {
-                ui.set_width(ui.available_width());
-                if cp {
-                    step(ui, "0", "Coding first (E-Sys or NCS Expert, CIC / HU_CIC): REMOTE_HMI = aktiv (without it the CarPlay menu never \
-                        shows), SVS = aktiv for calls and Siri. Save your old coding before you change it.");
-                    step(ui, "1", "Your own MFi identity: certificate.p7b and identity.pk8. CarPlay does not connect without it. This app \
-                        has none and never gives one. Drop the two files on this window:");
-                    ui.add(egui::TextEdit::singleline(&mut self.cic_cert).hint_text("certificate.p7b").desired_width(ui.available_width()));
-                    ui.add(egui::TextEdit::singleline(&mut self.cic_pkey).hint_text("identity.pk8").desired_width(ui.available_width()));
-                } else {
-                    step(ui, "1", "Your own Android Auto head-unit certificate (two PEM files: certificate and private key). Android Auto \
-                        does not connect without it. This app has none and never gives one. Drop the two files on this window:");
-                    ui.add(egui::TextEdit::singleline(&mut self.cic_cert).hint_text("certificate (PEM)").desired_width(ui.available_width()));
-                    ui.add(egui::TextEdit::singleline(&mut self.cic_pkey).hint_text("private key (PEM)").desired_width(ui.available_width()));
-                }
-                step(ui, "2", if cp { "Put one USB stick in this laptop. Prepare CIC stick erases it, formats it FAT32 and copies CarPlay and \
-                    your MFi identity on. Leave only that one stick in." } else { "Put one USB stick in this laptop. Prepare CIC stick erases it, \
-                    formats it FAT32 and copies AAPlugin and your certificate on. Leave only that one stick in." });
-                let armed = self.confirm == Some("cic-stick");
-                let mut b = egui::Button::new(if armed { "Erases the stick - click again" } else { "Prepare CIC stick" }).min_size(egui::vec2(220.0, 34.0));
-                if armed {
-                    b = b.fill(RED.gamma_multiply(0.35));
-                }
-                if ui.add(b).clicked() {
-                    if armed {
-                        self.start("cic-stick", ctx);
-                    } else {
-                        self.confirm = Some("cic-stick");
-                    }
-                }
-                step(ui, "3", if cp { "In the car: ignition on, wait 1-2 minutes until the CIC has fully started, then put the stick into the \
-                    GLOVEBOX USB port. The CIC installs it and restarts by itself (a red screen on the way is normal): do not pull the stick \
-                    before that." } else { "In the car: ignition on, wait until the CIC has fully started, then put the stick into the car's \
-                    USB port. The CIC installs it and restarts by itself: do not pull the stick before that." });
-                step(ui, "4", if cp { "Stick out. CD/Multimedia > CarPlay > Connect, iPhone into the glovebox USB port with a data cable, \
-                    accept CarPlay on the iPhone. The first connection takes 1-2 minutes." } else { "Stick out, phone in with a data cable: \
-                    Multimedia > Android Auto > Conectar Android Auto." });
-                step(ui, "5", "Not working? Put the stick back in this laptop:");
-                if ui.add(egui::Button::new("Read CIC result").min_size(egui::vec2(220.0, 34.0))).clicked() {
-                    self.start("cic-result", ctx);
-                }
+        // a check the user does before anything: bold what, then why
+        let need = |ui: &mut egui::Ui, what: &str, why: &str| {
+            ui.horizontal_wrapped(|ui| {
+                // a drawn tick: the window's font has no check-mark sign
+                let (r, _) = ui.allocate_exact_size(egui::vec2(16.0, 16.0), egui::Sense::hover());
+                let c = r.center();
+                ui.painter().circle_filled(c, 7.5, GREEN);
+                ui.painter().line(vec![c + egui::vec2(-3.5, 0.2), c + egui::vec2(-1.0, 2.8), c + egui::vec2(3.8, -2.6)],
+                    egui::Stroke::new(1.8, Color32::WHITE));
+                ui.label(RichText::new(what).strong().color(Color32::WHITE));
+                ui.label(why);
             });
-        });
-        let project = if cp { crate::cic::CPL_PROJECT } else { crate::cic::PROJECT };
-        ui.horizontal_wrapped(|ui| {
-            ui.label(RichText::new("Project, help and issues:").small());
-            link(ui, project, project);
+        };
+        let max = (ui.available_height() - 120.0).max(220.0); // the Details box below keeps a few lines
+        egui::ScrollArea::vertical().max_height(max).auto_shrink([false, true]).show(ui, |ui| {
+            ui.add_enabled_ui(!running, |ui| {
+                egui::Frame::group(ui.style()).inner_margin(10.0).show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.label(RichText::new("Before you start: 3 checks").strong().size(14.5));
+                    need(ui, "CIC HIGH:", "the wide 8.8\" screen with navigation (not the small 6.5\" CIC Business).");
+                    if cp {
+                        need(ui, "Coding, once:", "CIC / HU_CIC: REMOTE_HMI = aktiv and SVS = aktiv (E-Sys or NCS Expert). Without it: no CarPlay menu.");
+                        need(ui, "Your own MFi files:", "certificate.p7b + identity.pk8. Not included, and we can't get them for you. \
+                            Without them the iPhone never connects.");
+                    } else {
+                        need(ui, "Coding, once:", "CIC / HU_CIC: REMOTE_HMI = aktiv. CIC software C1A or C16A only.");
+                        need(ui, "Your own certificate:", "Android Auto head-unit certificate, two PEM files. Not included, and we \
+                            can't get it for you. Without it the phone never connects.");
+                    }
+                });
+                egui::Frame::group(ui.style()).inner_margin(10.0).show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    step(ui, "1", if cp { "Drop your certificate.p7b and identity.pk8 on this window:" } else { "Drop your two certificate files (PEM) on this window:" });
+                    ui.horizontal(|ui| {
+                        let w = (ui.available_width() - 8.0) / 2.0;
+                        ui.add(egui::TextEdit::singleline(&mut self.cic_cert).hint_text(if cp { "certificate.p7b" } else { "certificate (PEM)" }).desired_width(w));
+                        ui.add(egui::TextEdit::singleline(&mut self.cic_pkey).hint_text(if cp { "identity.pk8" } else { "private key (PEM)" }).desired_width(w));
+                    });
+                    if cp {
+                        ui.checkbox(&mut self.cic_rhd, "Right-hand drive car");
+                    }
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label(RichText::new("2").strong().color(BLUE).size(16.0));
+                        let armed = self.confirm == Some("cic-stick");
+                        let b = egui::Button::new(RichText::new(if armed { "Erases the stick - click again" } else { "Prepare CIC stick" }).strong().color(Color32::WHITE))
+                            .fill(if armed { RED.gamma_multiply(0.6) } else { BLUE }).min_size(egui::vec2(220.0, 32.0));
+                        if ui.add(b).clicked() {
+                            if armed {
+                                self.start("cic-stick", ctx);
+                            } else {
+                                self.confirm = Some("cic-stick");
+                            }
+                        }
+                        ui.label("one USB stick in this laptop, 32 GB or less: it is erased.");
+                    });
+                    step(ui, "3", if cp { "Car: ignition on, wait 2 min. Stick into the GLOVEBOX USB. It installs and restarts by itself \
+                        (a red screen is normal). Don't pull it before." } else { "Car: ignition on, wait until the CIC has started. Stick into \
+                        the car's USB. It installs and restarts by itself. Don't pull it before." });
+                    step(ui, "4", if cp { "Stick out. CD/Multimedia > CarPlay > Connect, iPhone into the glovebox USB, allow CarPlay. \
+                        First time: 1-2 min." } else { "Stick out, phone in with a data cable: Multimedia > Android Auto > Conectar Android Auto." });
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label(RichText::new("5").strong().color(BLUE).size(16.0));
+                        if ui.add(egui::Button::new("Read CIC result").min_size(egui::vec2(160.0, 28.0))).clicked() {
+                            self.start("cic-result", ctx);
+                        }
+                        ui.label("not working? Stick back in this laptop: it tells you what to do.");
+                    });
+                });
+                egui::Frame::group(ui.style()).inner_margin(10.0).show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    egui::CollapsingHeader::new("Common problems and answers").default_open(false).show(ui, |ui| {
+                        let qa = |ui: &mut egui::Ui, q: &str, a: &str| {
+                            ui.label(RichText::new(q).strong());
+                            ui.add(egui::Label::new(RichText::new(a).weak()).wrap());
+                            ui.add_space(4.0);
+                        };
+                        if cp {
+                            qa(ui, "Nothing happens when the stick is in", "Wait until the CIC has fully started (2 min), then plug in. Use the \
+                                glovebox port. Make the stick again with this app; try another stick (USB 2, 32 GB or less).");
+                            qa(ui, "No CarPlay in the CD/Multimedia menu", "The coding is missing: REMOTE_HMI = aktiv in CIC / HU_CIC. \
+                                Then plug the stick in once more. Read CIC result says if the install itself worked.");
+                            qa(ui, "CarPlay is in the menu, the iPhone does not connect", "No MFi files on the stick (Read CIC result says so), \
+                                the iPhone not in the glovebox port, or a charge-only cable. iPhone: Settings > General > CarPlay must be allowed. \
+                                Wait 2 minutes the first time.");
+                            qa(ui, "No sound in calls or Siri", "Code SVS = aktiv in CIC / HU_CIC.");
+                            qa(ui, "Wireless CarPlay", "Needs a USB Wi-Fi + Bluetooth stick with the RTL8821CU chip (TP-Link Archer T2UB Nano). \
+                                Get wired CarPlay working first.");
+                            qa(ui, "\"This CIC's software is not supported\"", "CarPlay knows most 2009-2012 CIC software, not all. Nothing \
+                                is broken; ask for yours on the project page below.");
+                            qa(ui, "Take CarPlay off again", "Remove CarPlay, below: it makes the project's remove stick. Same steps in the car.");
+                        } else {
+                            qa(ui, "Nothing happens when the stick is in", "Wait until the CIC has fully started, then plug in. Make the stick \
+                                again with this app; try another stick.");
+                            qa(ui, "No Android Auto in the Multimedia menu", "The coding is missing (REMOTE_HMI = aktiv), or the CIC software \
+                                is not C1A or C16A: Read CIC result shows the CIC's own report.");
+                            qa(ui, "The phone does not connect", "Your own head-unit certificate must be on the stick, and a data cable.");
+                        }
+                    });
+                    ui.horizontal_wrapped(|ui| {
+                        if cp {
+                            let armed = self.confirm == Some("cic-remove");
+                            let mut b = egui::Button::new(if armed { "Erases the stick - click again" } else { "Remove CarPlay" }).min_size(egui::vec2(160.0, 28.0));
+                            if armed {
+                                b = b.fill(RED.gamma_multiply(0.35));
+                            }
+                            if ui.add(b).clicked() {
+                                if armed {
+                                    self.start("cic-remove", ctx);
+                                } else {
+                                    self.confirm = Some("cic-remove");
+                                }
+                            }
+                        }
+                        let project = if cp { crate::cic::CPL_PROJECT } else { crate::cic::PROJECT };
+                        ui.label("Still stuck? Ask the project, with the stick's report file:");
+                        link(ui, "project page", &format!("{project}/issues"));
+                    });
+                });
+            });
         });
     }
 
@@ -1025,6 +1097,7 @@ impl eframe::App for App {
                         "radxa-check" => "Radxa checked - see the details below.",
                         "ssh-stick" => "USB stick ready. Now steps 3 and 4 in the car.",
                         "cic-stick" => "CIC stick ready. Now step 3 in the car.",
+                        "cic-remove" => "Remove stick ready. In the car: CIC fully started, stick into the glovebox USB, wait for the restart.",
                         "cic-result" => "The CIC's report is in the details below.",
                         "knob-fix" if log.contains("fix added") => "Controller fix added. The head unit is restarting: then try the iDrive controller in CarPlay.",
                         "knob-unfix" if log.contains("fix removed") => "Controller fix removed. The head unit is restarting.",
@@ -1043,6 +1116,10 @@ impl eframe::App for App {
                         ("install" | "uninstall", _) if by_hand.is_some() => {
                             (AMBER, format!("{} But the automatic restart did not work. {}", if action == "install" { "Installed." } else { "Removed." }, by_hand.unwrap_or("")))
                         }
+                        ("cic-result", _) if log.lines().any(|l| l.starts_with("TO DO: ")) => (AMBER,
+                            log.lines().find_map(|l| l.strip_prefix("TO DO: ")).unwrap_or_default().to_string()),
+                        ("cic-result", _) if log.lines().any(|l| l.starts_with("RESULT: ")) => (GREEN,
+                            log.lines().find_map(|l| l.strip_prefix("RESULT: ")).unwrap_or_default().to_string()),
                         ("cic-stick", _) if log.contains("CarPlay will NOT connect") => (AMBER,
                             "Stick ready, but without your MFi identity: CarPlay will not connect until your own is on it (step 1).".to_string()),
                         ("cic-stick", _) if log.contains("will NOT connect") => (AMBER,
@@ -1104,7 +1181,7 @@ pub fn run(exe_dir: PathBuf) {
     let dir = exe_dir.clone();
     let app = App { password: Some(saved_password(&exe_dir)).filter(|p| !p.is_empty()).unwrap_or_else(|| crate::DEFAULT_PASSWORD.to_string()), remember: true, host_key: std::env::var("NBT_HOST_KEY").unwrap_or_default(), radxa_key: std::env::var("NBT_RADXA_HOST_KEY").unwrap_or_default(), exe_dir, confirm: None, close_warned: false, s: s.clone(), auto: None, tab: 0, wifi: String::new(), wifi_pw: String::new(), remote_addr: String::new(), remote_code: String::new(),
         shot: crate::test_hook("NBT_GUI_SHOT").map(|p| (PathBuf::from(p), crate::test_hook("NBT_GUI_SHOT_REMOTE").is_some(), std::time::Instant::now())), shot_sent: false,
-        en_carplay: crate::test_hook("NBT_GUI_CARPLAY").is_some(), evo_aa: crate::test_hook("NBT_GUI_EVOAA").is_some(), unlock_file: String::new(), cic_cert: String::new(), cic_pkey: String::new(), cic_carplay: true, app_for: None,
+        en_carplay: crate::test_hook("NBT_GUI_CARPLAY").is_some(), evo_aa: crate::test_hook("NBT_GUI_EVOAA").is_some(), unlock_file: String::new(), cic_cert: String::new(), cic_pkey: String::new(), cic_rhd: false, cic_carplay: true, app_for: None,
         unlock_then: crate::test_hook("NBT_GUI_UNLOCK").map(|_| &APPS[0]) };
     let mut app = app;
     app.auto = match crate::test_hook("NBT_GUI_TEST").as_deref() {
