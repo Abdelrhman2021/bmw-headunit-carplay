@@ -95,6 +95,7 @@ what runs in the car goes to them:
   and HUD directions on NBT EVO
 - **nanaisu**: [NBT-AAD](https://github.com/Sq00ky/Supra-iDrive6-Android-Auto), Android Auto on NBT EVO
 - **josemalm32**: [AAPlugin](https://github.com/josemalm32/bmw-cic-androidauto), Android Auto on CIC HIGH
+- **bmw-cic-mmi contributors**: [CPPlugin](https://github.com/wdijahah/bmw-cic-mmi), Apple CarPlay on CIC HIGH
 - **HU Tool's author**: the NBT-SSH unlock file built into the Open SSH tab, shared with permission
 
 If it helps you, give their projects a star on GitHub.
@@ -242,12 +243,45 @@ Android Auto), with directions in the cluster and the HUD.
 - **Uninstall** puts the firewall back as it was and removes it. NBT-AAD is free of charge and under the PolyForm
   Noncommercial License 1.0.0: never sold or bundled with anything sold.
 
-## CIC head units (iDrive 3): Android Auto
+## CIC head units (iDrive 3): CarPlay and Android Auto
 
-The **CIC** tab makes the USB stick for [AAPlugin](https://github.com/josemalm32/bmw-cic-androidauto)
-by josemalm32: wired Android Auto on the screen of a BMW with **CIC HIGH** (2009-2013, CIC software **C1A or C16A**),
-with the car's speakers and the iDrive controller. No cable and no SSH: the CIC installs it by itself from the stick.
-Android Auto only: there is no CarPlay for CIC yet.
+The **CIC** tab makes the USB stick the CIC installs from by itself: no cable to the car and no SSH. Pick
+**Apple CarPlay** or **Android Auto** at the top of the tab. Only **CIC HIGH / Professional** (2009-2013, the big
+8.8" screen); CIC Business / MID is not supported.
+
+### CarPlay on CIC
+
+[CarPlay](https://github.com/wdijahah/bmw-cic-mmi) from bmw-cic-mmi (release 2026.12.15): wired CarPlay on the CIC
+screen with the car's speakers, the iDrive controller and the steering-wheel buttons; wireless too with an
+RTL8821CU USB Wi-Fi + Bluetooth stick (tested: TP-Link Archer T2UB Nano).
+
+1. **Coding first** (E-Sys on F-series, NCS Expert on E-series, module CIC / HU_CIC). Save the old coding, then set
+   `REMOTE_HMI = aktiv` (without it the CarPlay menu never shows) and `SVS = aktiv` (calls and Siri). Leave
+   `MIC_OVER_MOST` as your car has it.
+2. **Your own MFi identity**: `certificate.p7b` and `identity.pk8` (an unencrypted DER PKCS#8 key; a PEM key is
+   refused with the one `openssl pkcs8 -topk8 -nocrypt -outform DER` line that converts it). CarPlay does not connect
+   without it. This app has none and never gives one.
+3. Drop the two files on the CIC tab, put one USB stick in, click **Prepare CIC stick** (it formats the stick FAT32).
+   The official release is downloaded (sha256 checked), every file copied unchanged and read back; your files go to
+   `MFI/`.
+4. In the car: ignition on, wait 1-2 minutes until the CIC has fully started, then put the stick into the
+   **glovebox** USB port. It installs and restarts by itself (a red screen on the way is reported as normal). Do not
+   pull the stick or switch off before that.
+5. Stick out. **CD/Multimedia > CarPlay > Connect**, iPhone into the glovebox port with a good data cable, accept
+   CarPlay on the iPhone. The first connection takes 1-2 minutes.
+6. Not working? Stick back in the laptop, **Read CIC result**: it shows the CIC's own report (`CPLINSTALL.TXT`) and
+   its logs (`CPLOGS`). Settings live in the stick's `CPLSET` folder (`drive.txt` 1 = right-hand drive,
+   `buttons.txt` button mapping); change them and plug the stick in again. A stick that removes CarPlay again is
+   on [the release page](https://github.com/wdijahah/bmw-cic-mmi/releases) (`cic_cpl-recovery.zip`).
+
+Supported CIC software (HmiMain) is listed in [its README](https://github.com/wdijahah/bmw-cic-mmi/blob/main/cpl/README.md);
+on another one it does not start. CPPlugin is GPL-3.0; its `cicaalive` and `dspload` come from AAPlugin (PolyForm
+Noncommercial 1.0.0). Help and issues: [its project page](https://github.com/wdijahah/bmw-cic-mmi/issues).
+
+### Android Auto on CIC
+
+[AAPlugin](https://github.com/josemalm32/bmw-cic-androidauto) by josemalm32: wired Android Auto on CIC HIGH with
+CIC software **C1A or C16A**, with the car's speakers and the iDrive controller. Code `REMOTE_HMI = aktiv` first.
 
 - **You need your own Android Auto head-unit certificate** (two PEM files: the certificate and its private key).
   Without it the phone refuses the connection. This app has none and never gives one. The project's release zip
