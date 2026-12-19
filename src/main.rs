@@ -39,6 +39,8 @@ const PLUGIN_DIR: &str = "/var/opt/hmi/data/rw/Plugins/NbtAndroidAuto";
 const SLOT_INFO: &str = "/fs/ram3/nbt-aa-slot-info";
 const SLOT_LINK: &str = "/fs/ram3/nbt-aa-slot";
 const NATIVE_DIR: &str = "/fs/ram3/nbt-aa-native";
+/// the package's restart guard for this start of the head unit: "blocked" = started without the service
+const GUARD_RAM: &str = "/fs/ram3/nbt-aa-guard";
 pub const DEFAULT_PASSWORD: &str = "ts&SK412";
 const SLOT_MARK: &str = "unproven";
 const SLOT_PROVEN: &str = "proven";
@@ -69,7 +71,7 @@ fn safe_path(p: &str) -> bool {
 fn safe_read_path(p: &str) -> bool {
     safe_path(p)
         || [NATIVE_DIR, SLOT_INFO, "/fs/ram3/nbt-aa-plugin.log", "/fs/ram3/nbt-aa-boot.log", "/fs/ram3/nbt-aa-state",
-            "/fs/ram3/nbt-cluster.log", "/fs/ram3/nbt-reboot.log"]
+            "/fs/ram3/nbt-cluster.log", "/fs/ram3/nbt-reboot.log", GUARD_RAM]
             .iter()
             .any(|d| p == *d || p.starts_with(&format!("{d}/")) && p[1..].split('/').all(safe_name))
 }
@@ -821,6 +823,26 @@ fn knob_state(log: &str) -> Option<(String, String)> {
     Some((opened, link))
 }
 
+/// Check's one fix line for a controller that does not reach CarPlay (None: works, or no log yet). A dead controller link
+/// also leaves the phone's sound without its source in MEDIA, so the line says that too.
+fn knob_hint(log: &str) -> Option<&'static str> {
+    if log.contains("DSI open FAILED") {
+        return Some("the iDrive controller part could not open the head unit's controller link (so no controller and no sound source in MEDIA): reboot the head unit once; still the same: click Save logs and send the file to support at esysmax.com");
+    }
+    if log.contains("REGISTRATION REFUSED") {
+        return Some("another add-on already holds the iDrive controller (an older Android Auto / NbtAad install): uninstall it, then reboot the head unit");
+    }
+    let (opened, link) = knob_state(log)?;
+    if link == "up" || link.is_empty() {
+        return None;
+    }
+    Some(if opened.ends_with(" 4.4") {
+        "the iDrive controller does not reach CarPlay (older NBT software; this also hides CarPlay's sound in MEDIA): click Fix iDrive controller"
+    } else {
+        "the iDrive controller still does not reach CarPlay with the older-software setting: reboot the head unit once; still the same: click Save logs and send the file to support at esysmax.com"
+    })
+}
+
 /// true = a start file changed (restart needed)
 fn knob_fix(nbt: &Nbt, undo: bool) -> R<bool> {
     let mut slots = Vec::new();
@@ -898,9 +920,10 @@ fn check(nbt: &Nbt) -> R<()> {
          L=`ls -t {}/carplay-*.log {}/logs/carplay-*.log 2>/dev/null | sed -n 1p`; test -n \"$L\" && tail -4 \"$L\" | sed 's/^/CPLOG /' && tail -300 \"$L\" | sed 's/^/CPFULL /'; \
          echo EHCI `sloginfo 2>/dev/null | grep -c 'Error on Control Transfer'`; \
          echo DIAGKB `du -sk {}/logs {}/logs.prev {}/snapshots {}/freeze-* 2>/dev/null | awk '{{s+=$1}} END {{print s+0}}'`; \
-         grep -q 'CarPlay: nbt_carplay' {} 2>/dev/null && echo CPSTART",
+         grep -q 'CarPlay: nbt_carplay' {} 2>/dev/null && echo CPSTART; \
+         cat {} 2>/dev/null | sed 's/^/GUARDRAM /'",
         q(RT_DIR)?, q(PLUGIN_DIR)?, q(RT_DIR)?, q(RT_DIR)?, q(RT_DIR)?, rt("disabled")?, rt("boot.guard")?, qr("/fs/ram3/nbt-aa-boot.log")?,
-        rt("carplay.off")?, qr(NATIVE_DIR)?, q(RT_DIR)?, q(RT_DIR)?, q(RT_DIR)?, q(RT_DIR)?, q(RT_DIR)?, qr("/fs/ram3/nbt-aa-boot.log")?
+        rt("carplay.off")?, qr(NATIVE_DIR)?, q(RT_DIR)?, q(RT_DIR)?, q(RT_DIR)?, q(RT_DIR)?, q(RT_DIR)?, qr("/fs/ram3/nbt-aa-boot.log")?, qr(GUARD_RAM)?
     ))?;
     let line = |p: &str| out.lines().find_map(|l| l.strip_prefix(p).map(str::trim));
     println!();
@@ -926,11 +949,14 @@ fn check(nbt: &Nbt) -> R<()> {
     println!("Service running: {}", if procs.is_empty() { "no" } else { "yes" });
     // the iDrive controller part of this boot (knob.log in RAM): dead on older NBT software, which the fix button mends
     let klog = nbt.read(&format!("tail -400 {} 2>/dev/null", qr(&format!("{NATIVE_DIR}/knob.log"))?))?;
-    if let Some((opened, link)) = knob_state(&klog) {
+    if let Some((_, link)) = knob_state(&klog) {
         println!("iDrive controller in CarPlay: {}", if link == "up" { "works" } else { "not connected" });
-        if link == "detached" && opened.ends_with(" 4.4") {
-            todo.push("the iDrive controller does not reach CarPlay (older NBT software): click Fix iDrive controller".into());
-        }
+    }
+    if let Some(h) = knob_hint(&klog) {
+        todo.push(h.into());
+    }
+    if line("GUARDRAM ") == Some("blocked") {
+        todo.push("the restart guard started the head unit WITHOUT CarPlay this time (3 quick restarts with the phone in): unplug the phone, click Reboot head unit, plug the phone in once iDrive has started".into());
     }
     if out.contains("DISABLED") {
         todo.push("the project is switched off (file 'disabled'): run install to switch it on".into());
@@ -942,7 +968,7 @@ fn check(nbt: &Nbt) -> R<()> {
         println!("Restart guard: {g}");
     }
     match (running, line("BOOTED ")) {
-        (None, _) => todo.push("no slot started this boot: reboot the head unit (if it stays like this: REMOTE_HMI / TERMINAL_UI coding, or 6NR in the FA)".into()),
+        (None, _) => todo.push("no slot started this boot: reboot the head unit once. Still this after a reboot? iDrive does not load CarPlay: code HU_NBT REMOTE_HMI = aktiv and TERMINAL_UI = aktiv (E-Sys MAX or any coding tool), reboot; still nothing: add 6NR to the FA and code HU_NBT again".into()),
         (Some(r), Some(b)) => {
             let installed = line(&format!("SLOT_{r}")).unwrap_or("").split_whitespace().next().unwrap_or("");
             if r != selected || (!installed.is_empty() && !b.contains(installed)) {
@@ -958,9 +984,9 @@ fn check(nbt: &Nbt) -> R<()> {
     } else if !procs.is_empty() && !out.contains("CPSTART") {
         todo.push("CarPlay did not start this boot: reboot the head unit once (after an install it starts from the next boot)".into());
     } else if cplog.is_empty() {
-        println!("iPhone: never seen on USB since the last start");
+        println!("iPhone: never seen on USB since the last start (CarPlay here works by USB cable only, not through iDrive's Bluetooth / Mobile devices)");
         if !procs.is_empty() {
-            todo.push("iPhone not seen: HU Tool USB stick still in? It takes the NBT's only USB port: stick out (CarPlay runs without it), iPhone in. NBT's own USB port (armrest, not the 12 V socket adapter), a data cable, no hub; iPhone unlocked; Settings > Screen Time > Content & Privacy > Allowed Apps: CarPlay on".into());
+            todo.push("iPhone not seen: CarPlay here works by USB cable only (do not pair it in iDrive's Bluetooth / Mobile devices menu). HU Tool USB stick still in? It takes the NBT's only USB port: stick out (CarPlay runs without it), iPhone in. NBT's own USB port (armrest, not the 12 V socket adapter), a data cable, no hub; iPhone unlocked; Settings > Screen Time > Content & Privacy > Allowed Apps: CarPlay on".into());
         }
     } else {
         println!("iPhone, last CarPlay try:");
@@ -977,6 +1003,7 @@ fn check(nbt: &Nbt) -> R<()> {
     }
     if todo.is_empty() {
         println!("\nAll good. Plug the phone into the NBT's own USB port; hold BACK to open CarPlay / Android Auto.");
+        println!("There is no CarPlay row in iDrive's menus on purpose: hold BACK on any screen. In MEDIA most cars show no row of its own: the sound switches to the phone by itself when it plays.");
     } else {
         println!("\nTo do:");
         todo.iter().for_each(|t| println!("  - {t}"));
@@ -991,7 +1018,7 @@ fn save_logs(nbt: &Nbt, target: &PathBuf) -> R<()> {
         sources.extend(nbt.listing(&dir)?.into_iter().map(|n| format!("{dir}/{n}")));
     }
     for p in ["/fs/ram3/nbt-aa-plugin.log", "/fs/ram3/nbt-aa-boot.log", "/fs/ram3/nbt-aa-state", "/fs/ram3/nbt-cluster.log",
-              "/fs/ram3/nbt-aa-native/native.log", SLOT_INFO, "/fs/ram3/nbt-reboot.log"] {
+              "/fs/ram3/nbt-aa-native/native.log", SLOT_INFO, "/fs/ram3/nbt-reboot.log", GUARD_RAM] {
         sources.push(p.to_string());
     }
     for n in ["slot", "slot-a/version", "slot-b/version", "vid.dpi", "boot.guard", "boot.guard.log"] {
@@ -1072,6 +1099,11 @@ fn discover_gateway(source: Option<IpAddr>) -> Option<IpAddr> {
     s.recv_from(&mut buf).ok().map(|(_, a)| a.ip())
 }
 
+/// 6801 on a car; test builds may move it (NBT_TEST_GATEWAY_PORT) so the fake never meets a Fake Car on 6801
+fn gateway_port() -> u16 {
+    test_hook("NBT_TEST_GATEWAY_PORT").and_then(|p| p.parse().ok()).unwrap_or(6801)
+}
+
 fn hsfz_frame(ctrl: u16, payload: &[u8]) -> Vec<u8> {
     let mut f = (payload.len() as u32).to_be_bytes().to_vec();
     f.extend(ctrl.to_be_bytes());
@@ -1140,7 +1172,7 @@ pub(crate) fn gateway_reboot(host: &str, gateway: Option<&str>) -> R<()> {
     }
     let gw = find_gateway(Some(host), gateway)?;
     println!("Reboot through the gateway {gw}");
-    let addr = SocketAddr::new(gw, 6801);
+    let addr = SocketAddr::new(gw, gateway_port());
     let mut sock = tcp_connect(&addr, Duration::from_secs(5)).map_err(|e| format!("cannot reach the gateway {gw}: {e}"))?;
     let request = hsfz_frame(0x0001, &[0xF4, 0x63, 0x11, 0x01]);
     sock.write_all(&request).map_err(|e| e.to_string())?;
@@ -1337,7 +1369,8 @@ pub(crate) fn car_hosts() -> Vec<String> {
 /// What one address does on a port: the SSH greeting, a refusal (a device is there, that port closed) or nothing.
 fn port_state(host: &str, port: u16) -> &'static str {
     let Some(addr) = (host, port).to_socket_addrs().ok().and_then(|mut a| a.next()) else { return "bad address" };
-    match tcp_connect(&addr, Duration::from_millis(1500)) {
+    // Windows tries a refused connect again twice: "refused" comes after ~2.1 s, so 1.5 s called a closed SSH port "no answer"
+    match tcp_connect(&addr, Duration::from_millis(3000)) {
         Err(e) if e.kind() == std::io::ErrorKind::ConnectionRefused => "refused (a device is there, this port is closed)",
         Err(_) => "no answer",
         Ok(mut s) => {
@@ -1502,7 +1535,10 @@ fn connection_report(o: &Opts, error: &str) -> R<()> {
     let verdict = if let Some((h, p, _)) = ssh {
         format!("A head unit opens SSH at {h}:{p}, but the login failed: check the root password (the one from the SSH unlock).")
     } else if let Some((h, _, _)) = refused.filter(|s| !gateways.contains(&s.0)) {
-        format!("The head unit is at {h}, but SSH is closed: open it first (NBT: FeatureInstaller with a feature code, or an HU Tool USB stick in the NBT's USB port; NBT EVO / EntryNav2: their own SSH unlock).")
+        format!("The head unit is at {h}, but SSH is closed (port 22 and 31). NBT: the Open SSH tab: 1. Prepare USB stick, 2. stick in the NBT's own USB port \
+                 (not a hub, phone out), ignition on, iDrive fully started, 3. Software update: 'Operation currently not available' is normal, \
+                 wait 30 s, restart iDrive (hold the volume knob), stick stays in, then Check. Still closed? Some NBT software does not take the \
+                 stick: then FeatureInstaller with a feature code. NBT EVO / EntryNav2: their own SSH unlock.")
     } else if cable.is_empty() && cars.is_empty() {
         "No ENET connection: ENET cable from the laptop to the OBD port, ignition on, wait until iDrive has started.".to_string()
     } else if let Some((l, _)) = cars.iter().find(|c| c.0.octets()[..2] != [169, 254]) {
@@ -2273,6 +2309,18 @@ mod tests {
         assert!(iphone_hint("usb: no CarPlay configuration (multiplexor + NCM) after the request", 0).unwrap().contains("Screen Time"));
         assert!(iphone_hint("Tap Trust on the iPhone", 0).unwrap().contains("Trust"));
         assert!(iphone_hint("Tap Trust on the iPhone\niap2: authentication succeeded", 0).is_none());
+    }
+
+    #[test]
+    fn knob_hint_one_fix_line_per_controller_problem() {
+        let k = |l: &str| knob_hint(l).unwrap_or("");
+        assert!(knob_hint("[MOST] opening X.DSYSMOSTServer 4.3\n[Knob] t=30s link=up forwarded=1").is_none());
+        assert!(knob_hint("").is_none());
+        assert!(k("[MOST] opening X.DSYSMOSTServer 4.4\n[Knob] t=30s link=detached").contains("click Fix iDrive controller"));
+        assert!(k("[MOST] opening X.DSYSMOSTServer 4.4\n[Knob] t=30s link=detached").contains("MEDIA"));
+        assert!(k("[MOST] opening X.DSYSMOSTServer 4.3\n[Knob] t=30s link=detached").contains("reboot the head unit once"));
+        assert!(k("[MOST] opening X.DSYSMOSTServer 4.4\n[MOST] DSI open FAILED: no MOST messages").contains("could not open"));
+        assert!(k("[MOST] registered: clientId=0 deviceId=0x0000  (REGISTRATION REFUSED)\n[Knob] t=30s link=detached").contains("another add-on"));
     }
     use super::*;
 
