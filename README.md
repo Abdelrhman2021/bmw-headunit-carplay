@@ -172,7 +172,7 @@ do it: **Install** on **Android Auto** in the EntryNav2 group of the Apps list. 
 own app there; both can be on the same car.
 
 - Its SSH must already be open: type the root password that came with that unlock (none is built in).
-- Install follows the project's own guide, step by step: the official release archive (version 1.0.0, sha256
+- Install follows the project's own guide, step by step: the official release archive (version 1.1.0, sha256
   checked) is copied to the head unit's memory, every file is checked with its MD5SUMS, the car's loader checks every
   library, and the package's own compatibility check runs. One blocking point and nothing is installed. Only then are
   its two folders copied (the system is writable only for that copy), read back, and the head unit restarts.
@@ -180,7 +180,7 @@ own app there; both can be on the same car.
 - After the restart: iDrive > Media > Android Auto > Start Android Auto. A car without the Wi-Fi it needs: tick
   "USB cable instead of wireless" in that menu (the app says so when the check finds it).
 - **Check**, **Save logs**, **Reboot** and **Uninstall** work there too.
-- [Compatibility list](https://github.com/Jiraiya43/EntryNav2-Android-Auto/blob/v1.0.0/docs/COMPATIBILITY.md)
+- [Compatibility list](https://github.com/Jiraiya43/EntryNav2-Android-Auto/blob/v1.1.0/docs/COMPATIBILITY.md)
   (cars where it was tried).
 
 ## EntryNav2 head units: Apple CarPlay

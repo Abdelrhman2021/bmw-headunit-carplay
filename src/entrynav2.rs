@@ -1,23 +1,23 @@
 //! EntryNav2 (EntryEvo, Linux ARM) head units: Android Auto from EntryNav2-Android-Auto by Jiraiya43
 //! (https://github.com/Jiraiya43/EntryNav2-Android-Auto, PolyForm Noncommercial 1.0.0). Its official release archive is
 //! downloaded and checked against its sha256, never changed, and installed with the project's own steps
-//! (docs/INSTALLATION.md of v1.0.0): copy to /tmp, md5sum -c, the loader check, `aa-supervisor --compat`, then the two
+//! (docs/INSTALLATION.md of v1.1.0): copy to /tmp, md5sum -c, the loader check, `aa-supervisor --compat`, then the two
 //! folders copied while / is writable, read back with md5sum -c. Every command is a fixed text: nothing typed or read
 //! from the car goes into one.
 use crate::{ask, official_package, parse_df_avail, safe_name, Nbt, Opts, Package, LINK, R};
 use std::io::Write;
 use std::path::PathBuf;
 
-pub const VERSION: &str = "1.0.0";
+pub const VERSION: &str = "1.1.0";
 /// the folder the archive unpacks to
-const DIR: &str = "entrynav2-android-auto-1.0.0";
+const DIR: &str = "entrynav2-android-auto-1.1.0";
 pub const PACKAGE: Package = Package {
     prefix: "entrynav2-android-auto",
     ext: ".tar",
-    file: "entrynav2-android-auto-1.0.0-armhf.tar",
-    url: "https://github.com/Jiraiya43/EntryNav2-Android-Auto/releases/download/v1.0.0/entrynav2-android-auto-1.0.0-armhf.tar",
-    // as published next to it (entrynav2-android-auto-1.0.0-armhf.tar.sha256)
-    sha256: "789ff7b1cfdafc2ad8d1a0705bb5d33717774b706aba948ec1bb147a948559fa",
+    file: "entrynav2-android-auto-1.1.0-armhf.tar",
+    url: "https://github.com/Jiraiya43/EntryNav2-Android-Auto/releases/download/v1.1.0/entrynav2-android-auto-1.1.0-armhf.tar",
+    // as published next to it (entrynav2-android-auto-1.1.0-armhf.tar.sha256)
+    sha256: "9711337d4fc6f60d81ceabf694b79ee559fe421959bcdba47de6998c62ce0145",
     sha_hook: "NBT_TEST_EN_SHA256",
     url_hook: "NBT_EN_URL",
     what: "Android Auto package (EntryNav2)",
@@ -143,7 +143,7 @@ fn compat_verdict(out: &str) -> R<(Vec<String>, bool)> {
         return Err("The car's compatibility check gave no answer. Nothing was installed. Click Save logs and send the zip to support at esysmax.com.".into());
     }
     if !blocks.is_empty() {
-        return Err(format!("This car cannot run it ({}). Nothing was installed. See the compatibility page: https://github.com/Jiraiya43/EntryNav2-Android-Auto/blob/v1.0.0/docs/COMPATIBILITY.md", blocks.join("; ")));
+        return Err(format!("This car cannot run it ({}). Nothing was installed. See the compatibility page: https://github.com/Jiraiya43/EntryNav2-Android-Auto/blob/v1.1.0/docs/COMPATIBILITY.md", blocks.join("; ")));
     }
     Ok((notes, usb_only))
 }

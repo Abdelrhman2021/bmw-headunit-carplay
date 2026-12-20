@@ -44,9 +44,9 @@ On an EntryNav2 head unit the installer puts EntryNav2-Android-Auto by Jiraiya43
 (<https://github.com/Jiraiya43/EntryNav2-Android-Auto>). It is not part of this program: the installer downloads the
 project's official release archive when it is not on the PC yet and refuses any other file.
 
-- release: <https://github.com/Jiraiya43/EntryNav2-Android-Auto/releases/tag/v1.0.0>
-- file: `entrynav2-android-auto-1.0.0-armhf.tar`
-- sha256: `789ff7b1cfdafc2ad8d1a0705bb5d33717774b706aba948ec1bb147a948559fa` (as published next to it)
+- release: <https://github.com/Jiraiya43/EntryNav2-Android-Auto/releases/tag/v1.1.0>
+- file: `entrynav2-android-auto-1.1.0-armhf.tar`
+- sha256: `9711337d4fc6f60d81ceabf694b79ee559fe421959bcdba47de6998c62ce0145` (as published next to it)
 
 It is installed exactly as released, with the project's own install steps. It is licensed under the PolyForm
 Noncommercial License 1.0.0, © 2026 Jiraiya43: any noncommercial use, commercial use not allowed. See the
@@ -139,8 +139,8 @@ its `cicaalive` and `dspload` come from AAPlugin and stay under the PolyForm Non
 
 Each is its project's official release, checked against its sha256 and never changed:
 
-- HUD Plus by LeongKY (<https://github.com/LeongKY/HUD-Plus>), release v1.0.8, `HUD-Plus-v1.0.8-Windows.zip`,
-  sha256 `6ae02e0549851b4ee2669831f146c4ce7eddd01c7cea760dd1d41d375cf82b89`. Installed by the release's own head-unit
+- HUD Plus by LeongKY (<https://github.com/LeongKY/HUD-Plus>), release v1.0.9, `HUD-Plus-v1.0.9-Windows.zip`,
+  sha256 `5ece1e36d96655446b741fc7f219297c07b601b48f5c482a5954f19a7f5f2cbb`. Installed by the release's own head-unit
   script (the part `scripts/Install-F15HudPlus.ps1` sends to the car), filled in as that script fills it. MIT License;
   its menu plugin (`src/hudplus_plugin.cpp`, `libHUDPlus.so`) is under the PolyForm Noncommercial License 1.0.0.
   Required Notice: Copyright 2026 nbtevo-carplay-advanced contributors.

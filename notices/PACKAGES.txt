@@ -36,9 +36,9 @@ PolyForm Noncommercial License 1.0.0: https://polyformproject.org/licenses/nonco
    Required Notice: Copyright (c) 2026 nanaisu - NBT-AAD (https://github.com/Sq00ky/Supra-iDrive6-Android-Auto)
 
 4. EntryNav2 Android Auto
-   project: https://github.com/Jiraiya43/EntryNav2-Android-Auto  (release v1.0.0)
-   file:    entrynav2-android-auto-1.0.0-armhf.tar
-   sha256:  789ff7b1cfdafc2ad8d1a0705bb5d33717774b706aba948ec1bb147a948559fa
+   project: https://github.com/Jiraiya43/EntryNav2-Android-Auto  (release v1.1.0)
+   file:    entrynav2-android-auto-1.1.0-armhf.tar
+   sha256:  9711337d4fc6f60d81ceabf694b79ee559fe421959bcdba47de6998c62ce0145
    licence: PolyForm Noncommercial 1.0.0. See LICENSE.md in the archive.
    Required Notice: Copyright (c) 2026 Jiraiya43 - EntryNav2 (EntryEvo) Android Auto
 
@@ -52,9 +52,9 @@ PolyForm Noncommercial License 1.0.0: https://polyformproject.org/licenses/nonco
    Required Notice: Copyright (c) 2026 Jiraiya43 - EntryNav2 (EntryEvo) Android Auto
 
 6. HUD Plus (NBT EVO)
-   project: https://github.com/LeongKY/HUD-Plus  (release v1.0.8)
-   file:    HUD-Plus-v1.0.8-Windows.zip
-   sha256:  6ae02e0549851b4ee2669831f146c4ce7eddd01c7cea760dd1d41d375cf82b89
+   project: https://github.com/LeongKY/HUD-Plus  (release v1.0.9)
+   file:    HUD-Plus-v1.0.9-Windows.zip
+   sha256:  5ece1e36d96655446b741fc7f219297c07b601b48f5c482a5954f19a7f5f2cbb
    licence: MIT; the menu plugin (src/hudplus_plugin.cpp, libHUDPlus.so) PolyForm Noncommercial 1.0.0.
             See LICENSE, NOTICE and LICENSES/ in the zip.
    Required Notice: Copyright 2026 nbtevo-carplay-advanced contributors

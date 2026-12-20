@@ -12,11 +12,11 @@ use crate::{official_package, Nbt, Opts, Package, LINK, R};
 use std::io::{Cursor, Read, Write};
 use std::path::PathBuf;
 
-pub const HUD_VERSION: &str = "1.0.8";
+pub const HUD_VERSION: &str = "1.0.9";
 pub const HUD_PACKAGE: Package = Package {
-    prefix: "hud-plus-v", ext: ".zip", file: "HUD-Plus-v1.0.8-Windows.zip",
-    url: "https://github.com/LeongKY/HUD-Plus/releases/download/v1.0.8/HUD-Plus-v1.0.8-Windows.zip",
-    sha256: "6ae02e0549851b4ee2669831f146c4ce7eddd01c7cea760dd1d41d375cf82b89",
+    prefix: "hud-plus-v", ext: ".zip", file: "HUD-Plus-v1.0.9-Windows.zip",
+    url: "https://github.com/LeongKY/HUD-Plus/releases/download/v1.0.9/HUD-Plus-v1.0.9-Windows.zip",
+    sha256: "5ece1e36d96655446b741fc7f219297c07b601b48f5c482a5954f19a7f5f2cbb",
     sha_hook: "NBT_TEST_HUD_SHA256", url_hook: "NBT_HUD_URL", what: "HUD Plus package (NBT EVO)",
 };
 const HUD_DIR: &str = "/var/opt/hmi/data/ID5/Plugins/HUDPlus";
@@ -530,14 +530,14 @@ mod tests {
         let opt = zip::write::SimpleFileOptions::default();
         let files: [(&str, &[u8]); 9] = [
             ("scripts/Install-F15HudPlus.ps1", ps1.as_bytes()),
-            ("plugin/HUDPlus.xml", b"<menu><label id=\"158\" text=\"V1.0.8\"/></menu>\r\n"),
+            ("plugin/HUDPlus.xml", b"<menu><label id=\"158\" text=\"V1.0.9\"/></menu>\r\n"),
             ("plugin/HUDPlus.manifest", b"<plugin><id>230</id></plugin>\n"),
             ("plugin/images/55001.png", b"png1"), ("plugin/images/55002.png", b"png2"),
             ("out/f15-hud-plus/libHUDPlus.so", b"P15"), ("out/f15-hud-plus/hudplus-worker.so", b"WORKER15"),
             ("out/f30-hud-plus/libHUDPlus.so", b"P30"), ("out/f30-hud-plus/hudplus-worker.so", b"WORKER30"),
         ];
         for (n, d) in files {
-            z.start_file(format!("HUD-Plus-v1.0.8-Windows/{n}"), opt).unwrap();
+            z.start_file(format!("HUD-Plus-v1.0.9-Windows/{n}"), opt).unwrap();
             z.write_all(d).unwrap();
         }
         z.finish().unwrap().into_inner()
@@ -564,7 +564,7 @@ mod tests {
         assert!(s.starts_with("op=Install p=Auto r=1 n="), "{s}");
         assert!(s.contains("        F15) plugin_offset=0; plugin_size=3; worker_offset=3; worker_size=8 ;;"), "{s}");
         assert!(s.contains("        F30) plugin_offset=11; plugin_size=3; worker_offset=14; worker_size=8 ;;"), "{s}");
-        assert!(s.contains("v=V1.0.8") && s.contains("<plugin><id>230</id></plugin>") && !s.contains('\r'));
+        assert!(s.contains("v=V1.0.9") && s.contains("<plugin><id>230</id></plugin>") && !s.contains('\r'));
         assert!(s.contains(&format!("n={} i=22/{}", payload.len(), payload.len() - 22)));
         assert_eq!(&payload[..22], b"P15WORKER15P30WORKER30");
         let (s, payload) = hud_script(&hud_zip(ps1), "Uninstall").unwrap();
