@@ -1449,7 +1449,7 @@ static APPS: [AppEntry; 22] = [
         Unlock SSH, type UNLOCK. A battery charger on the car. The head unit restarts in about 50 s; then leave Root \
         password empty and click Check. To close SSH again: the tool's Restore factory (revert). It never touches FSC codes.",
         new: true, btn: Btn::Open("evo-ssh", "Open SSH tool")),
-    app!("app-evo-bavssh", Evo, "Turn SSH on (until restart)", "Bavarian SSH Client (free, its own author)", BAVSSH,
+    app!("app-evo-bavssh", Evo, "Turn SSH on (until restart)", "ssh.bavarian-aa.uk (Bavarian SSH Client, free)", BAVSSH,
         "Another free way: its author's client finds the car over the ENET cable and opens SSH until the next restart.",
         "Opens its author's own program on this laptop (the official download, checked, unchanged; no Python needed). If \
         Windows warns: More info, Run anyway. In it: leave Car IP blank, Enable SSH. Nothing is kept on the head unit: after a \
