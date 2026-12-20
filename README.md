@@ -85,6 +85,17 @@ controller**: it adds one setting line (`NBT_MOST_MINOR=3`) to the package's sta
 controller log shows exactly this problem, and restarts the head unit. **Undo controller fix** takes the line out again.
 After a CarPlay update, click it again. This fixes the controller; media audio on those head units is not solved yet.
 
+### Side view or top view camera restarts the NBT
+
+Known problem in the NBT CarPlay / Android Auto package, not yet fixed in a release (nbt-android-auto issues
+[#168](https://github.com/JayJay3071/nbt-android-auto/issues/168) and
+[#204](https://github.com/JayJay3071/nbt-android-auto/issues/204)). With the package installed, pressing the side view
+camera button (front bumper cameras, next to the PDC button) shows "Camera system" in the cluster and the head unit
+restarts. The reverse camera usually works. A fix is tested in a car
+([valinet/nbt-aacp discussion #120](https://github.com/valinet/nbt-aacp/discussions/120)); NBT CarPlay will install it
+once it is in a release. Until then, leave the side view button alone while CarPlay is installed, or **Uninstall** if
+you need those cameras. Nothing is damaged: the head unit comes back by itself after the restart.
+
 ▶ **[Watch the video on YouTube](https://youtu.be/piITFvpaNPk)** · Follow on [Instagram @esysmax](https://www.instagram.com/esysmax/)
 
 **Thanks to the people who made this possible.** NBT CarPlay only installs their work, unchanged; all the credit for
