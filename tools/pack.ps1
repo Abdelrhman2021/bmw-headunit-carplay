@@ -48,7 +48,7 @@ Copy-Item (Join-Path $root "target\release\$exeName") $pk
 $home0 = $env:USERPROFILE; $env:USERPROFILE = $pk
 try { $p = Start-Process -FilePath (Join-Path $pk $exeName) -ArgumentList 'prefetch' -Wait -PassThru -WindowStyle Hidden } finally { $env:USERPROFILE = $home0 }
 Remove-Item (Join-Path $pk $exeName)
-if ($p.ExitCode -ne 0 -or (Get-ChildItem $pk -File).Count -ne 9) { throw 'the 9 app packages could not be fetched and checked (internet on?)' }
+if ($p.ExitCode -ne 0 -or (Get-ChildItem $pk -File).Count -ne 8) { throw 'the 8 app packages could not be fetched and checked (internet on?)' }
 Copy-Item (Join-Path $root 'notices\PACKAGES.txt') (Join-Path $pk 'README.txt')
 foreach ($f in 'README.md', 'LICENSE', 'NOTICE.md') { Copy-Item (Join-Path $root $f) $out }
 foreach ($f in 'PERMISSION-valinet-binary-releases.txt', 'PERMISSION-hutool-nbt-ssh.txt') { Copy-Item (Join-Path $root "notices\$f") (Join-Path $out 'notices') }

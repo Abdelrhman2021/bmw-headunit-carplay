@@ -53,7 +53,7 @@ PolyForm Noncommercial License 1.0.0: https://polyformproject.org/licenses/nonco
 
 6. HUD Plus (NBT EVO)
    project: https://github.com/LeongKY/HUD-Plus  (release v1.0.9)
-   file:    HUD-Plus-v1.0.9-Windows.zip
+   file:    HUD-Plus-v1.0.9-Windows.zip (not in this folder: the app downloads it, checked, when you click Install)
    sha256:  5ece1e36d96655446b741fc7f219297c07b601b48f5c482a5954f19a7f5f2cbb
    licence: MIT; the menu plugin (src/hudplus_plugin.cpp, libHUDPlus.so) PolyForm Noncommercial 1.0.0.
             See LICENSE, NOTICE and LICENSES/ in the zip.
