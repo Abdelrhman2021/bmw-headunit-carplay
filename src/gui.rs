@@ -894,6 +894,9 @@ impl App {
                 }
             });
         });
+        if a.early() {
+            ui.label(RichText::new(EARLY).size(12.0).color(ORANGE));
+        }
         ui.add(egui::Label::new(RichText::new(a.what).weak().size(12.0)).wrap());
         if let Some(url) = a.feedback {
             ui.hyperlink_to(RichText::new("Feedback / report a problem").size(12.0), url);
@@ -1421,12 +1424,19 @@ impl AppEntry {
     const BASE: AppEntry = AppEntry { id: "", unit: Unit::Nbt, name: "", by: "", url: "", what: "", car: "", new: false,
         carplay: false, android_auto: false, app: None, btn: Btn::App, feedback: None };
 
+    /// never proven on a real iDrive 6 / 7 head unit by us: every row but the original NBT's (owner, 2026-12-20)
+    fn early(&self) -> bool {
+        self.unit != Unit::Nbt
+    }
+
     /// the people in `by`, without the project names in brackets: "Oğuz Karcan (EntryNav2-CarPlay)" -> "Oğuz Karcan"
     fn author(&self) -> String {
         self.by.split('(').map(|p| p.split_once(')').map_or(p, |(_, rest)| rest)).map(str::trim_end).collect()
     }
 }
 
+/// shown on every early row, and the same words in the README (a test keeps the two alike)
+const EARLY: &str = "Early access: not yet tested on iDrive 6/7";
 const IDRIVE7_APPS: &str = "https://github.com/cauliflowermossgrape/idrive7-apps";
 const MGU_STORE: &str = "https://github.com/robertnisipeanu/mgu-store";
 
@@ -1611,6 +1621,16 @@ mod tests {
         assert_eq!(u(Some(31), false, "ssh-open", true), Some("install")); // stored or not: Install works on port 31
         assert_eq!(u(None, false, "ssh-open", true), Some("install")); // the unit restarted: Install looks for it
         assert_eq!(u(Some(22), false, "check", true), Some("install")); // SSH open already
+    }
+
+    #[test]
+    fn early_access_rows() {
+        use super::{Unit, APPS, EARLY};
+        // every NBT EVO, EntryNav2 and iDrive 7/8 row says it; the original NBT's rows do not
+        assert!(APPS.iter().all(|a| a.early() == (a.unit != Unit::Nbt)));
+        assert_eq!(APPS.iter().filter(|a| a.early()).count(), 20);
+        let readme = include_str!("../README.md");
+        assert!(readme.matches(EARLY).count() >= 6, "the README names the early-access line at the top and in each iDrive 6/7 section");
     }
 
     #[test]

@@ -9,6 +9,10 @@ Fault Codes, and the mgu Store with every iDrive 7 / 8 app): [see the list](#mor
 
 Free for everyone: no licence, no account.
 
+> **Early access: not yet tested on iDrive 6/7** (NBT EVO, EntryNav2, iDrive 7 / 8). Every app for those head units is its author's
+> official release, but this app's steps for them were never proven on a real car of that kind. Only the original NBT
+> (iDrive 4) rows are not early access.
+
 ### Quick start
 
 1. Open SSH on the head unit once (see the box below), plug the ENET cable into the car, ignition on, wait until iDrive
@@ -153,7 +157,7 @@ If it helps you, give their projects a star on GitHub.
   - Otherwise it downloads the zip from the project's GitHub release and checks the sha256.
   - It installs it exactly as released into the free A/B slot. Nothing else is written to the car.
 - **Apps**: each add-on has its own row with **Install** and **Remove**, grouped by head unit (NBT, NBT EVO,
-  EntryNav2). An app only installs on the head unit it is listed under: on another kind the job stops before
+  EntryNav2, iDrive 7 / 8). An app only installs on the head unit it is listed under: on another kind the job stops before
   anything is sent (command line: `--for nbt|evo|entrynav2`). Every app is its author's official release,
   downloaded on click and checked by sha256; nothing is copied into this app.
 - **Check** says what to fix. **Save logs** collects the head unit's logs into a zip. **Reboot** and **Remove**
@@ -182,6 +186,8 @@ NBT-CarPlay install|check|logs|reboot|uninstall|radxa-sd|radxa-setup|radxa-check
 
 ## EntryNav2 head units: Android Auto
 
+> **Early access: not yet tested on iDrive 6/7**.
+
 Cars with the **EntryNav2** head unit (iDrive 6 "Entry", called EntryEvo inside; many F and G series BMW and MINI)
 get Android Auto, wireless or over USB, from the open-source
 [EntryNav2-Android-Auto](https://github.com/Jiraiya43/EntryNav2-Android-Auto) project by Jiraiya43. The same buttons
@@ -201,6 +207,8 @@ own app there; both can be on the same car.
   (cars where it was tried).
 
 ## EntryNav2 head units: Apple CarPlay
+
+> **Early access: not yet tested on iDrive 6/7**.
 
 Click **Install** on **Apple CarPlay** in the EntryNav2 group of the Apps list (command line: `--carplay`) and an EntryNav2 gets Apple CarPlay, over
 USB (wireless is still being tested), from the open-source
@@ -226,6 +234,8 @@ Uninstall.
 
 ## NBT EVO head units (iDrive 5 / 6): CarPlay Advanced Settings
 
+> **Early access: not yet tested on iDrive 6/7**.
+
 **This does not activate CarPlay.** It is only for NBT EVO cars where CarPlay already works (activated by BMW or a
 dealer); it adds to it. The open-source
 [CarPlay Advanced Settings](https://github.com/st1ng/nbtevo-carplay-advanced) project by st1ng adds to it: full-screen
@@ -248,6 +258,8 @@ The same buttons do it; the app sees which head unit is on the cable.
 
 ## NBT EVO head units (iDrive 5 / 6): Android Auto
 
+> **Early access: not yet tested on iDrive 6/7**.
+
 New in 1.0.6. Click **Install** on **Android Auto** in the NBT EVO group of the Apps list. It installs
 [NBT-AAD](https://github.com/Sq00ky/Supra-iDrive6-Android-Auto) by nanaisu: Android Auto in iDrive (Media/Radio >
 Android Auto), with directions in the cluster and the HUD.
@@ -268,6 +280,8 @@ Android Auto), with directions in the cluster and the HUD.
   Noncommercial License 1.0.0: never sold or bundled with anything sold.
 
 ## More apps: HUD Plus, ID6 Apps, BoostDeck, ShiftDeck, Engine Fault Codes, iDrive 7/8
+
+> **Early access: not yet tested on iDrive 6/7**.
 
 Apps by other authors, in the Apps list: pick your head unit at the top of the list (after a **Check** the app picks
 it for you). Every row says in one line what the app does; **In the car** under it says where it shows up, what it
@@ -293,6 +307,8 @@ release, checked and never changed; **Install** puts it on, **Remove** takes it 
 - Not working? Ask on the app's own project page (linked above): they made it.
 
 ### iDrive 7 / 8 (MGU head unit, most G series from 2019): the mgu Store
+
+> **Early access: not yet tested on iDrive 6/7**.
 
 | App | What it does |
 |---|---|
