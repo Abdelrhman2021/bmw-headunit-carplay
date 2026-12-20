@@ -419,7 +419,8 @@ fn reboot(nbt: &Nbt, on: &str, rel: &Release) -> R<()> {
             unstage(nbt, on);
             Err("restart failed (3)".into())
         }
-        Ok((_, _)) => Ok(println!("The head unit is restarting (if the screen did not restart within 2 minutes: turn the ignition off and on).")),
+        Ok((_, _)) if !on.is_empty() => Ok(println!("The head unit is restarting (if the screen did not restart within 2 minutes: turn the ignition off and on).")),
+        Ok((c, _)) => Err(format!("restart failed ({c})")), // already on hu-omap: no board was lost, the script itself failed
         Err(e) => Err(e),
     }
 }

@@ -372,9 +372,11 @@ impl App {
         self.confirm = None;
         let app_for = self.app_for.take(); // one job only: a later Check or Reboot is for any head unit
         let app_id = self.app_id.take();
+        let (en_carplay, evo_aa) = (std::mem::take(&mut self.en_carplay), std::mem::take(&mut self.evo_aa)); // one job only too
         let radxa = action.starts_with("radxa");
         let remote = remote_target(&self.remote_addr, &self.remote_code);
-        if !radxa && remote.is_none() && self.link_requested() { return; }
+        let stick = action.starts_with("cic") || action == "ssh-stick";
+        if !radxa && !stick && remote.is_none() && self.link_requested() { return; }
         let car = {
             let mut g = self.s.lock().unwrap();
             if g.running {
@@ -393,10 +395,11 @@ impl App {
         self.s.lock().unwrap().job_car = car.clone();
         let mut cmd = Command::new(std::env::current_exe().unwrap_or_else(|_| self.exe_dir.join("NBT-CarPlay.exe")));
         cmd.arg(action).arg("--yes");
-        if self.en_carplay {
+        let app_job = matches!(action, "install" | "uninstall");
+        if en_carplay && app_job {
             cmd.arg("--carplay"); // only an EntryNav2 reads it
         }
-        if self.evo_aa {
+        if evo_aa && app_job {
             cmd.arg("--android-auto"); // only an NBT EVO reads it
         }
         if let (Some((h, p)), false) = (car, radxa) {
@@ -417,7 +420,7 @@ impl App {
         if action == "ssh-stick" {
             cmd.arg("--format"); // the app makes the stick ready (erases it, FAT32); the button asked twice first
             if !self.unlock_file.trim().is_empty() {
-                cmd.args(["--file", self.unlock_file.trim()]);
+                cmd.args(["--file", self.unlock_file.trim().trim_matches('"')]);
             }
         }
         if matches!(action, "cic-stick" | "cic-result") && self.cic_carplay {
@@ -433,10 +436,10 @@ impl App {
             cmd.arg("--format"); // the button asked twice first
             // only the boxes filled in: one of the two alone gets the job's own "give both files" answer
             if !self.cic_cert.trim().is_empty() {
-                cmd.args(["--cert", self.cic_cert.trim()]);
+                cmd.args(["--cert", self.cic_cert.trim().trim_matches('"')]);
             }
             if !self.cic_pkey.trim().is_empty() {
-                cmd.args(["--key", self.cic_pkey.trim()]);
+                cmd.args(["--key", self.cic_pkey.trim().trim_matches('"')]);
             }
         }
         if action == "radxa-sd" {
@@ -520,7 +523,7 @@ impl App {
     fn radxa_ui(&mut self, ui: &mut egui::Ui, running: bool, ctx: &egui::Context) {
         ui.label("Wireless CarPlay: a Radxa ZERO 3W on the NBT USB port (cable into its OTG port). Once set up, the iPhone pairs by Bluetooth and CarPlay comes over Wi-Fi.");
         let step = |ui: &mut egui::Ui, n: &str, text: &str| {
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 ui.label(RichText::new(n).strong().color(BLUE).size(16.0));
                 ui.label(text);
             });
@@ -599,8 +602,8 @@ impl App {
                 step(ui, "3", "In the car: ignition on, ENET cable in, stick into the NBT's USB port (armrest), iDrive > Settings > \
                     Software update > Update software. iDrive then says \"Operation currently not available\" (or another error): normal. \
                     Leave the stick in 30 seconds, then restart the head unit: hold the volume knob until iDrive goes off and starts again \
-                    (about 30 seconds), stick still in. Wait about 2 minutes. No green light after 5 minutes: do step 3 again.");
-                step(ui, "4", "The light on the Head unit tab turns green (port 31). Then make it permanent, so the stick is not needed again:");
+                    (about 30 seconds), stick still in. Wait about 2 minutes. Not \"ready\" under step 4 after 5 minutes: do step 3 again.");
+                step(ui, "4", "The line under the button says ready (port 31). Then make it permanent, so the stick is not needed again:");
                 let on31 = car.as_ref().is_some_and(|(_, p)| *p == 31);
                 let b = egui::Button::new(RichText::new("Make SSH permanent").size(17.0).strong().color(Color32::WHITE)).fill(BLUE).min_size(egui::vec2(ui.available_width(), 42.0));
                 if ui.add_enabled(on31 || crate::test_hook("NBT_TEST_STICK_SSH").is_some(), b).clicked() {
@@ -638,13 +641,10 @@ impl App {
         // a check the user does before anything: bold what, then why
         let need = |ui: &mut egui::Ui, what: &str, why: &str| {
             ui.horizontal_wrapped(|ui| {
-                // a drawn tick: the window's font has no check-mark sign
+                // an empty circle: still to check (a green tick read as already done)
                 let (r, _) = ui.allocate_exact_size(egui::vec2(16.0, 16.0), egui::Sense::hover());
-                let c = r.center();
-                ui.painter().circle_filled(c, 7.5, GREEN);
-                ui.painter().line(vec![c + egui::vec2(-3.5, 0.2), c + egui::vec2(-1.0, 2.8), c + egui::vec2(3.8, -2.6)],
-                    egui::Stroke::new(1.8, Color32::WHITE));
-                ui.label(RichText::new(what).strong().color(Color32::WHITE));
+                ui.painter().circle_stroke(r.center(), 6.5, egui::Stroke::new(1.6, BLUE));
+                ui.label(RichText::new(what).strong());
                 ui.label(why);
             });
         };
@@ -845,7 +845,7 @@ impl App {
                         self.start("uninstall", ctx);
                     }
                     if ui.add(Self::blue("Install", 96.0)).clicked() {
-                        let no_ssh = self.s.lock().unwrap().car.is_none() && remote_target(&self.remote_addr, &self.remote_code).is_none();
+                        let no_ssh = { let g = self.s.lock().unwrap(); g.car.is_none() && g.searched && g.cable } && remote_target(&self.remote_addr, &self.remote_code).is_none();
                         if a.unit == Unit::Nbt && no_ssh {
                             // SSH closed (a stock NBT): the stick steps first, then the app goes on by itself
                             self.unlock_then = Some(a);
@@ -1012,9 +1012,8 @@ impl eframe::App for App {
                 let pk8 = p.extension().is_some_and(|e| e.eq_ignore_ascii_case("pk8"));
                 if pk8 || head.contains("PRIVATE KEY") { self.cic_pkey = p.display().to_string() } else { self.cic_cert = p.display().to_string() }
             }
-        } else if let Some(p) = dropped.first() {
+        } else if let Some(p) = dropped.first().filter(|_| self.tab == 3) {
             self.unlock_file = p.display().to_string();
-            self.tab = 3;
         }
         // the only mark of who made it: a small link at the bottom
         egui::Panel::bottom("footer").show(ui, |ui| {
@@ -1088,9 +1087,6 @@ impl eframe::App for App {
                         ui.add(egui::Label::new("The car answers on the ENET cable, but no head unit opens SSH (port 22 or 31). SSH is closed: \
                             NBT - just click Install (it opens SSH with a USB stick: the Open SSH tab) or FeatureInstaller (FC); NBT EVO / EntryNav2 - their own SSH unlock. Just restarted? \
                             The head unit can take another address for a few minutes: it keeps looking.").wrap());
-                        if ui.button("Open SSH").clicked() {
-                            self.tab = 3;
-                        }
                     }
                     (None, true, _) => {
                         dot(ui, Color32::GRAY);

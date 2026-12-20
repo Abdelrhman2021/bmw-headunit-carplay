@@ -547,7 +547,7 @@ fn free_kb(nbt: &Nbt) -> Option<u64> {
     }
     // a df without -k counts 512-byte blocks
     let out = nbt.read("df /var/opt/hmi/data/rw 2>/dev/null").ok()?;
-    parse_df_avail(&out).map(|b| if out.contains("512") { b / 2 } else { b })
+    parse_df_avail(&out).map(|b| if out.lines().next().is_some_and(|h| h.contains("512")) { b / 2 } else { b }) // header only: 1512340 is no block size
 }
 
 pub(crate) fn parse_df_avail(out: &str) -> Option<u64> {
@@ -698,8 +698,10 @@ fn install_steps(nbt: &Nbt, version: &str, files: &[(String, String, Vec<u8>)], 
     println!("  {} of {} files unchanged, not written again", unchanged.len(), rest.len());
 
     // files of an older version this package does not have (boot.sh would still start a program it finds)
-    let mut keep: BTreeSet<String> = rest.iter().filter(|e| e.path.starts_with(&format!("{slot_dir}/"))).map(|e| name_of(&e.path).to_string()).collect();
-    let moved = keep.clone();
+    let in_slot: Vec<&Entry> = rest.iter().filter(|e| e.path.starts_with(&format!("{slot_dir}/"))).collect();
+    let moved: BTreeSet<String> = in_slot.iter().map(|e| name_of(&e.path).to_string()).collect();
+    // top level of the slot: a lib/x.so keeps lib, not only x.so
+    let mut keep: BTreeSet<String> = in_slot.iter().filter_map(|e| e.path[slot_dir.len() + 1..].split('/').next().map(str::to_string)).collect();
     keep.extend([SLOT_MARK.to_string(), "version".to_string()]);
     for name in nbt.listing(&slot_dir)? {
         if !keep.contains(&name) {
@@ -2097,6 +2099,9 @@ fn run(o: &Opts) -> R<()> {
         return if aa && o.action != "reboot" { evoaa::run(o, &first, &on, &host) } else { nbtevo::run(o, &first, &on) };
     }
     for_unit("nbt")?;
+    if o.app.is_some() {
+        return Err("This app is not for an NBT. Nothing was sent.".into()); // never the NBT CarPlay package instead
+    }
     // the NBT package: a missing or damaged download is found before anything is written to the car
     let payload = if o.action == "install" {
         if !o.payload.join("manifest.json").exists() {
