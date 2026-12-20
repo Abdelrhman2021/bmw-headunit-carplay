@@ -828,6 +828,17 @@ impl App {
     fn app_row(&mut self, ui: &mut egui::Ui, a: &'static AppEntry, ctx: &egui::Context) {
         ui.horizontal(|ui| {
             ui.label(RichText::new(a.name).strong().size(14.5));
+            // who made it, next to the name (a click opens the project); cut short, or left out, so the buttons always fit
+            let width = ui.available_width() - if a.btn == Btn::InStore { 130.0 } else { 255.0 };
+            if !a.url.is_empty() && width > 50.0 {
+                ui.scope(|ui| {
+                    ui.set_max_width(width);
+                    let by = egui::Label::new(RichText::new(format!("by {}", a.author())).size(12.0).weak()).truncate().sense(egui::Sense::click());
+                    if ui.add(by).on_hover_text(a.url).clicked() {
+                        ui.ctx().open_url(egui::OpenUrl::new_tab(a.url));
+                    }
+                });
+            }
             if a.new {
                 ui.label(RichText::new("new").small().color(AMBER));
             }
@@ -884,6 +895,9 @@ impl App {
             });
         });
         ui.add(egui::Label::new(RichText::new(a.what).weak().size(12.0)).wrap());
+        if let Some(url) = a.feedback {
+            ui.hyperlink_to(RichText::new("Feedback / report a problem").size(12.0), url);
+        }
         egui::CollapsingHeader::new(RichText::new("In the car").size(12.0)).id_salt(a.id).default_open(crate::test_hook("NBT_GUI_INCAR").as_deref() == Some(a.id)).show(ui, |ui| {
             ui.add(egui::Label::new(RichText::new(a.car).size(12.5)).wrap());
             ui.horizontal_wrapped(|ui| {
@@ -1393,6 +1407,7 @@ struct AppEntry {
     android_auto: bool, // NBT EVO: Android Auto
     app: Option<&'static str>, // one of the more apps (extras.rs)
     btn: Btn,
+    feedback: Option<&'static str>, // where its author wants feedback and bug reports
 }
 
 macro_rules! app {
@@ -1404,7 +1419,12 @@ macro_rules! app {
 
 impl AppEntry {
     const BASE: AppEntry = AppEntry { id: "", unit: Unit::Nbt, name: "", by: "", url: "", what: "", car: "", new: false,
-        carplay: false, android_auto: false, app: None, btn: Btn::App };
+        carplay: false, android_auto: false, app: None, btn: Btn::App, feedback: None };
+
+    /// the people in `by`, without the project names in brackets: "Oğuz Karcan (EntryNav2-CarPlay)" -> "Oğuz Karcan"
+    fn author(&self) -> String {
+        self.by.split('(').map(|p| p.split_once(')').map_or(p, |(_, rest)| rest)).map(str::trim_end).collect()
+    }
 }
 
 const IDRIVE7_APPS: &str = "https://github.com/cauliflowermossgrape/idrive7-apps";
@@ -1466,7 +1486,7 @@ static APPS: [AppEntry; 22] = [
         "Apple CarPlay on the EntryNav2 screen. Still being tested by its author.",
         "Plug the iPhone into the car's USB port (unlocked, tap Trust). Can sit next to Android Auto. Remove takes its files \
         off and restarts the unit.",
-        new: true, carplay: true),
+        new: true, carplay: true, feedback: Some(crate::encarplay::ISSUES)),
     app!("app-en-boost", EntryNav2, "BoostDeck", "CallMeLewis (EntryNav-Apps)", ENAPPS,
         "Eight live engine readings: boost, air-fuel ratio, temperatures. Made on a B58 engine.",
         "Its own check runs first: if it says no (for example: restart the unit first), nothing is installed and you see why. \

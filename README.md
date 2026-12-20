@@ -220,6 +220,9 @@ Uninstall.
 - **Uninstall** runs the package's own uninstaller: every file it changed is put back, then the head unit restarts.
   Another version already on the car: Uninstall first, then Install.
 - **Check**, **Save logs** (its logs only, not its settings) and **Reboot** work there too.
+- Feedback and bug reports go to the project itself:
+  [report a problem](https://github.com/oguzkarcan/EntryNav2-CarPlay/issues/new/choose) or
+  [ask a question](https://github.com/oguzkarcan/EntryNav2-CarPlay/discussions).
 
 ## NBT EVO head units (iDrive 5 / 6): CarPlay Advanced Settings
 
