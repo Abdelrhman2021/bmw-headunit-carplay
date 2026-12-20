@@ -1574,7 +1574,7 @@ impl Unit {
     fn note(self) -> &'static str {
         match self {
             Unit::Nbt => "NBT: BMW and MINI 2013-2016, iDrive 4. ENET cable. SSH closed? Install opens it with a USB stick.",
-            Unit::Evo => "NBT EVO: iDrive 5 and 6, 2016-2019. ENET cable. SSH closed? The first row turns it on (software 007.xxx); \
+            Unit::Evo => "NBT EVO: iDrive 5 and 6, 2016-2019. ENET cable. SSH closed? One of the first two rows turns it on; \
                 SSH already open: its root password above.",
             Unit::EntryNav2 => "EntryNav2: the iDrive 6 'Entry' unit, F and G series. ENET cable. SSH must already be open (that root password above).",
             Unit::Mgu => "iDrive 7 / 8 (MGU head unit), most G series from 2019. Two steps: turn SSH on once (first row), \

@@ -2261,7 +2261,7 @@ fn explain(e: &str) -> Option<&'static str> {
          Keep the ignition on, wait until iDrive has started, then click the same button again: what was written already is kept."
     } else if e.starts_with("Payload missing") || e.starts_with("Payload damaged") || has("is not the official") || has("before the slots") {
         "The package on this laptop is missing, cut short or not the official one. Put the laptop on the internet (Wi-Fi), then click \
-         Install again: it downloads the official package by itself and checks it. Nothing was sent to the car."
+         the same button again: it downloads the official package by itself and checks it. Nothing was sent to the car."
     } else if e.starts_with("Unsupported head unit") || e.starts_with("This is not a QNX") {
         "This is not an original NBT (iDrive 4) the CarPlay package runs on (it needs the NBT's own video and media parts). \
          NBT EVO and EntryNav2 are found by themselves. Not sure which head unit it is? Click Save logs and send the file."
