@@ -816,13 +816,6 @@ impl App {
                 Btn::InStore => {
                     ui.label(RichText::new("in the Store").weak().size(12.0));
                 }
-                Btn::Stick(carplay) => {
-                    // CIC installs from a USB stick, not over the cable: the CIC tab, the choice already made
-                    if ui.add(Self::blue("Make USB stick", 186.0)).clicked() {
-                        self.cic_carplay = carplay;
-                        self.tab = 4;
-                    }
-                }
                 Btn::Open(action, label) => {
                     // its author's installer, on this laptop: it connects, installs and removes by itself
                     if ui.add(Self::blue(label, 186.0)).clicked() {
@@ -1359,7 +1352,7 @@ fn save_bmp(path: &std::path::Path, img: &egui::ColorImage) -> std::io::Result<(
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
-enum Unit { Nbt, Evo, EntryNav2, Mgu, Cic }
+enum Unit { Nbt, Evo, EntryNav2, Mgu }
 
 /// what an app's row offers
 #[derive(Clone, Copy, PartialEq)]
@@ -1367,7 +1360,6 @@ enum Btn {
     App,                                                         // Install / Remove over SSH (the job, with its checks)
     Pair((&'static str, &'static str), (&'static str, &'static str)), // two jobs: (action, label), the second asked twice
     Open(&'static str, &'static str),                            // its author's installer on this laptop: (action, label)
-    Stick(bool),                                                 // CIC: the CIC tab (true: Apple CarPlay)
     InStore,                                                     // iDrive 7 / 8: picked in the mgu Store on the car
 }
 
@@ -1402,7 +1394,7 @@ impl AppEntry {
 const IDRIVE7_APPS: &str = "https://github.com/cauliflowermossgrape/idrive7-apps";
 const MGU_STORE: &str = "https://github.com/robertnisipeanu/mgu-store";
 
-static APPS: [AppEntry; 23] = [
+static APPS: [AppEntry; 21] = [
     app!("app-nbt", Nbt, "CarPlay + Android Auto", "JayJay3071, valinet, nanaisu (nbt-android-auto)", UPSTREAM,
         "Wired Apple CarPlay and Android Auto on the NBT screen, with the iDrive knob and the steering-wheel buttons.",
         "Needs REMOTE_HMI and TERMINAL_UI on in HU_NBT coding (E-Sys). After Install the NBT restarts: keep the ignition on \
@@ -1519,20 +1511,12 @@ static APPS: [AppEntry; 23] = [
         "More apps and tools: car-apps mostly for iDrive 8, System Monitor (the head unit's own load) for iDrive 7.",
         "In the Store: both are sources it comes with. Any other GitHub app source can be added in the Store (Sources > Add source).",
         new: true, btn: Btn::InStore),
-    app!("app-cic-cp", Cic, "Apple CarPlay", "wdijahah (bmw-cic-mmi)", "https://github.com/wdijahah/bmw-cic-mmi",
-        "Apple CarPlay on CIC HIGH, from a USB stick: no cable, no SSH. Needs your own MFi identity.",
-        "Make USB stick opens the CIC tab with CarPlay picked: its 3 checks, the steps in the car and the common problems are there.",
-        new: true, btn: Btn::Stick(true)),
-    app!("app-cic-aa", Cic, "Android Auto", "josemalm32 (bmw-cic-androidauto)", "https://github.com/josemalm32/bmw-cic-androidauto",
-        "Android Auto on CIC HIGH, from a USB stick. Needs your own Android Auto head-unit certificate.",
-        "Make USB stick opens the CIC tab with Android Auto picked: the steps in the car and the common problems are there.",
-        btn: Btn::Stick(false)),
 ];
 
 impl Unit {
-    const ALL: [Unit; 5] = [Unit::Nbt, Unit::Evo, Unit::EntryNav2, Unit::Mgu, Unit::Cic];
+    const ALL: [Unit; 4] = [Unit::Nbt, Unit::Evo, Unit::EntryNav2, Unit::Mgu];
     fn arg(self) -> &'static str {
-        match self { Unit::Nbt => "nbt", Unit::Evo => "evo", Unit::EntryNav2 => "entrynav2", Unit::Mgu => "mgu", Unit::Cic => "cic" }
+        match self { Unit::Nbt => "nbt", Unit::Evo => "evo", Unit::EntryNav2 => "entrynav2", Unit::Mgu => "mgu" }
     }
     fn note(self) -> &'static str {
         match self {
@@ -1542,11 +1526,10 @@ impl Unit {
             Unit::EntryNav2 => "EntryNav2: the iDrive 6 'Entry' unit, F and G series. ENET cable. SSH must already be open (that root password above).",
             Unit::Mgu => "iDrive 7 / 8 (MGU head unit), most G series from 2019. Two steps: turn SSH on once (first row), \
                 then the mgu Store: every app is picked on the car's screen.",
-            Unit::Cic => "CIC: iDrive 3, BMW 2009-2013 (CIC HIGH). From a USB stick on the CIC tab: no cable, no SSH.",
         }
     }
     fn short(self) -> &'static str {
-        match self { Unit::Nbt => "NBT", Unit::Evo => "NBT EVO", Unit::EntryNav2 => "EntryNav2", Unit::Mgu => "iDrive 7/8", Unit::Cic => "CIC" }
+        match self { Unit::Nbt => "NBT", Unit::Evo => "NBT EVO", Unit::EntryNav2 => "EntryNav2", Unit::Mgu => "iDrive 7/8" }
     }
 }
 
@@ -1554,7 +1537,7 @@ impl Unit {
     fn name(self) -> &'static str {
         match self {
             Unit::Nbt => "NBT (iDrive 4)", Unit::Evo => "NBT EVO (iDrive 5/6)", Unit::EntryNav2 => "EntryNav2",
-            Unit::Mgu => "iDrive 7/8 (MGU)", Unit::Cic => "CIC (iDrive 3)",
+            Unit::Mgu => "iDrive 7/8 (MGU)",
         }
     }
 }
