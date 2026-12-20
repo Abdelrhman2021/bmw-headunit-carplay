@@ -10,6 +10,8 @@ use std::io::{Read, Write};
 use std::path::PathBuf;
 
 pub const VERSION: &str = "0.4.1";
+/// where its author wants feedback and bug reports
+pub const ISSUES: &str = "https://github.com/oguzkarcan/EntryNav2-CarPlay/issues/new/choose";
 pub const PACKAGE: Package = Package {
     prefix: "entrynav2-carplay-v",
     ext: ".tar.gz",
@@ -102,7 +104,7 @@ fn compat_verdict(out: &str) -> R<Vec<String>> {
         }
     }
     if !any {
-        return Err("The car's compatibility check gave no answer. Nothing was installed. Click Save logs and send the zip to support at esysmax.com.".into());
+        return Err(format!("The car's compatibility check gave no answer. Nothing was installed. Click Save logs and report it at {ISSUES}, or send the zip to support at esysmax.com."));
     }
     if !blocks.is_empty() {
         return Err(format!("This car cannot run it ({}). Nothing was installed.", blocks.join("; ")));
