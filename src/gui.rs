@@ -32,13 +32,17 @@ const HUDPLUS: &str = "https://github.com/LeongKY/HUD-Plus";
 const ID6APPS: &str = "https://github.com/CalgonDD/Custom-ID6-Apps";
 const ENAPPS: &str = "https://github.com/CallMeLewis/EntryNav-Apps";
 /// where to find esysmax.com: shown first on About
-const SOCIAL: [(&str, &str); 5] = [
-    ("YouTube", "https://www.youtube.com/@Esysmax"),
-    ("How-to video", "https://youtu.be/piITFvpaNPk"),
+const SOCIAL: [(&str, &str); 4] = [
+    ("YouTube @Esysmax", "https://www.youtube.com/@Esysmax"),
     ("Instagram @esysmax", "https://www.instagram.com/esysmax/"),
     ("TikTok @esysmax", "https://www.tiktok.com/@esysmax"),
     ("Telegram", "https://t.me/esysmax"),
 ];
+
+/// the full step-by-step film (not a Short): the big button on About
+const HOWTO_VIDEO: &str = "https://youtu.be/7GiHl3l1mt8";
+/// someone does it for the user, remotely: KDR Coding (the owner's coding service)
+const DONE_FOR_YOU: &str = "https://links.kdrcoding.com/";
 
 /// The window icon (neutral, drawn for this app), 64 x 64 RGBA (made from the .ico by build.rs's helper, see icon/README).
 fn icon() -> egui::IconData {
@@ -63,6 +67,16 @@ fn about(ui: &mut egui::Ui) {
                 ui.label("free installer by");
                 if ui.link(RichText::new("esysmax.com").size(16.0)).on_hover_text(ESYSMAX).clicked() {
                     let _ = crate::system_cmd("explorer.exe").arg(ESYSMAX).spawn();
+                }
+            });
+            ui.horizontal_wrapped(|ui| {
+                let watch = egui::Button::new(RichText::new("Watch the full how-to video").strong().color(Color32::WHITE)).fill(BLUE).min_size(egui::vec2(220.0, 34.0));
+                if ui.add(watch).on_hover_text(HOWTO_VIDEO).clicked() {
+                    let _ = crate::system_cmd("explorer.exe").arg(HOWTO_VIDEO).spawn();
+                }
+                let done = egui::Button::new(RichText::new("Stuck? Have it done for you remotely").strong()).min_size(egui::vec2(220.0, 34.0));
+                if ui.add(done).on_hover_text(DONE_FOR_YOU).clicked() {
+                    let _ = crate::system_cmd("explorer.exe").arg(DONE_FOR_YOU).spawn();
                 }
             });
             ui.horizontal_wrapped(|ui| {
