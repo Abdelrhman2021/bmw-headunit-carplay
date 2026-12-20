@@ -1333,7 +1333,7 @@ fn parse(args: Vec<String>, exe_dir: PathBuf) -> R<Opts> {
     while let Some(a) = it.next() {
         let mut val = |name: &str| it.next().ok_or(format!("{name} needs a value"));
         match a.as_str() {
-            "install" | "uninstall" | "reboot" | "check" | "logs" | "radxa-sd" | "radxa-setup" | "radxa-check" | "ssh-stick" | "ssh-open" | "prefetch" | "cic-stick" | "cic-remove" | "cic-result" | "knob-fix" | "knob-unfix" | "id6-installer" | "mgu-first-install" | "mgu-uninstall" | "mgu-status" | "mgu-ssh" | "evo-ssh" => o.action = a,
+            "install" | "uninstall" | "reboot" | "check" | "logs" | "radxa-sd" | "radxa-setup" | "radxa-check" | "ssh-stick" | "ssh-open" | "prefetch" | "cic-stick" | "cic-remove" | "cic-result" | "knob-fix" | "knob-unfix" | "id6-installer" | "mgu-first-install" | "mgu-uninstall" | "mgu-status" | "mgu-ssh" | "evo-ssh" | "bav-ssh" => o.action = a,
             "--file" => o.file = Some(PathBuf::from(val("--file")?)),
             "--drive" => o.drive = Some(val("--drive")?),
             "--format" => o.format = true,
@@ -1933,6 +1933,9 @@ fn run(o: &Opts) -> R<()> {
     }
     if o.action == "id6-installer" {
         return extras::id6_open(o); // the author's own installer, on this laptop: it connects to the car itself
+    }
+    if o.action == "bav-ssh" {
+        return extras::bav_ssh_open(o); // NBT EVO: its author's free SSH client, on this laptop: it finds the car itself
     }
     if o.action == "evo-ssh" {
         return extras::evo_ssh_open(o); // NBT EVO: reads its version, then its author's SSH unlock tool

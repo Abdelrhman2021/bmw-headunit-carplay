@@ -55,6 +55,17 @@ pub const ID6_PACKAGE: Package = Package {
 };
 const ID6_EXE: &str = "ID6 App Installer.exe";
 
+/// Bavarian SSH Client (NBT EVO): free, by its own author at ssh.bavarian-aa.uk. Its page names the sha256 of each download;
+/// the download name has no version in it, so a new release there fails this check until the pin below is moved.
+pub const BAV_SSH_VERSION: &str = "0.2.3";
+pub const BAV_SSH_PACKAGE: Package = Package {
+    prefix: "bavarian-ssh-client-windows", ext: ".zip", file: "bavarian-ssh-client-windows.zip",
+    url: "https://ssh.bavarian-aa.uk/downloads/bavarian-ssh-client-windows.zip",
+    sha256: "737c5f0dbcf48831fd4230d90b894ee3df8a7d69e8a62553393a92e8a7880369",
+    sha_hook: "NBT_TEST_BAVSSH_SHA256", url_hook: "NBT_BAVSSH_URL", what: "Bavarian SSH Client (NBT EVO)",
+};
+const BAV_SSH_EXE: &str = "bavarian-ssh-client.exe";
+
 fn read_file(path: &PathBuf) -> R<Vec<u8>> {
     std::fs::read(path).map_err(|e| format!("cannot read {}: {e}", path.display()))
 }
@@ -269,6 +280,26 @@ pub fn id6_open(o: &Opts) -> R<()> {
     println!("Opened. In it: Find car, then the head unit's root password, your screen size (most cars 1280 x 480), \
         Connect, Check compatibility, tick the apps you want, Install selected apps, Restart iDrive.");
     println!("Leave MStrobe and MApps off: they flash the car's outside lights.");
+    Ok(())
+}
+
+/// Bavarian SSH Client: its official zip, checked, unpacked next to this app and opened unchanged. It finds the car over
+/// the ENET cable and opens SSH until the next restart (nothing kept on the head unit).
+pub fn bav_ssh_open(o: &Opts) -> R<()> {
+    let zip = official_package(&o.exe_dir, &BAV_SSH_PACKAGE)?;
+    let files = zip_files_flat(&read_file(&zip)?, BAV_SSH_PACKAGE.file)?;
+    let dir = o.exe_dir.join("packages").join(format!("Bavarian-SSH-Client-{BAV_SSH_VERSION}"));
+    unpack(&dir, &files)?;
+    let exe = dir.join(BAV_SSH_EXE);
+    if !exe.is_file() {
+        return Err(format!("Payload damaged: {BAV_SSH_EXE} is not in {}.", BAV_SSH_PACKAGE.file));
+    }
+    println!("Bavarian SSH Client {BAV_SSH_VERSION} by its author (ssh.bavarian-aa.uk): checked, unchanged, in {}", dir.display());
+    if crate::test_hook("NBT_TEST_NO_LAUNCH").is_none() {
+        std::process::Command::new(&exe).current_dir(&dir).spawn().map_err(|e| format!("could not open {BAV_SSH_EXE}: {e}"))?;
+    }
+    println!("Opened. If Windows warns: More info, Run anyway (the author does not sign it). In it: leave Car IP blank, \
+        Enable SSH. SSH stays on until the head unit restarts. Then leave Root password empty here and click Check.");
     Ok(())
 }
 

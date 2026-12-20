@@ -30,6 +30,7 @@ const NBTEVO: &str = "https://github.com/st1ng/nbtevo-carplay-advanced";
 const NBTAAD: &str = "https://github.com/Sq00ky/Supra-iDrive6-Android-Auto";
 const HUDPLUS: &str = "https://github.com/LeongKY/HUD-Plus";
 const ID6APPS: &str = "https://github.com/CalgonDD/Custom-ID6-Apps";
+const BAVSSH: &str = "https://ssh.bavarian-aa.uk/";
 const ENAPPS: &str = "https://github.com/CallMeLewis/EntryNav-Apps";
 /// where to find esysmax.com: shown first on About
 const SOCIAL: [(&str, &str); 4] = [
@@ -104,6 +105,7 @@ fn about(ui: &mut egui::Ui) {
                     ("st1ng", "CarPlay Advanced Settings", NBTEVO),
                     ("nanaisu", "NBT-AAD: Android Auto", NBTAAD),
                     ("Xayanix", "NBT-Evo SSH Unlocker, with permission", EVO_SSH),
+                    ("Bavarian SSH Client's author", "Bavarian SSH Client (free)", BAVSSH),
                     ("LeongKY", "HUD Plus", HUDPLUS),
                     ("CalgonDD", "ID6 Apps", ID6APPS),
                 ][..]),
@@ -213,11 +215,14 @@ fn about(ui: &mut egui::Ui) {
                 against its sha256 and opened unchanged in a window of its own; the Store then installs every app on the car itself, \
                 from its authors' own sources (idrive7-apps by cauliflowermossgrape, MIT; idrive-apps by Robert Nisipeanu, \
                 GPL-3.0-or-later; car-apps by IterioDev; idrive7-system-monitor by hexlay). mgu Store: GPL-3.0-or-later.\n\
+                Bavarian SSH Client {} by its author (ssh.bavarian-aa.uk, NBT EVO): the official download, checked against the \
+                sha256 on its page and opened unchanged. Free software: its author does not allow selling it or bundling it \
+                with anything sold.\n\
                 MGU-SSH {} by cauliflowermossgrape (idrive7-8-ssh-root, iDrive 7 / 8): its official release, checked against its \
                 sha256 and opened unchanged; it turns root SSH on itself. The Unlicense (public domain).",
                 crate::extras::HUD_VERSION, crate::extras::ID6_VERSION, crate::extras::EN_VERSION, crate::extras::MGU_VERSION,
-                crate::extras::MGU_SSH_VERSION));
-            for u in [HUDPLUS, ID6APPS, ENAPPS, MGU_STORE, IDRIVE7_APPS] {
+                crate::extras::BAV_SSH_VERSION, crate::extras::MGU_SSH_VERSION));
+            for u in [HUDPLUS, ID6APPS, ENAPPS, MGU_STORE, IDRIVE7_APPS, BAVSSH] {
                 link(ui, u, u);
             }
         });
@@ -1210,6 +1215,7 @@ impl eframe::App for App {
                         "ssh-stick" => "USB stick ready. Now steps 3 and 4 in the car.",
                         "cic-stick" => "CIC stick ready. Now step 3 in the car.",
                         "id6-installer" => "The ID6 App Installer is open: tick your apps there. Leave MStrobe and MApps off.",
+                        "bav-ssh" => "Bavarian SSH Client is open: leave Car IP blank, Enable SSH, then Check here.",
                         "evo-ssh" => "NBT EVO software 007.xxx: the SSH tool is open. A charger on the car, then its steps.",
                         "mgu-ssh" => "MGU-SSH is open (as administrator): back up the coding first, then its one-click flow.",
                         "mgu-first-install" => "The mgu Store installer is open in its own window: answer its questions there.",
@@ -1404,7 +1410,7 @@ impl AppEntry {
 const IDRIVE7_APPS: &str = "https://github.com/cauliflowermossgrape/idrive7-apps";
 const MGU_STORE: &str = "https://github.com/robertnisipeanu/mgu-store";
 
-static APPS: [AppEntry; 21] = [
+static APPS: [AppEntry; 22] = [
     app!("app-nbt", Nbt, "CarPlay + Android Auto", "JayJay3071, valinet, nanaisu (nbt-android-auto)", UPSTREAM,
         "Wired Apple CarPlay and Android Auto on the NBT screen, with the iDrive knob and the steering-wheel buttons.",
         "Needs REMOTE_HMI and TERMINAL_UI on in HU_NBT coding (E-Sys). After Install the NBT restarts: keep the ignition on \
@@ -1423,6 +1429,13 @@ static APPS: [AppEntry; 21] = [
         Unlock SSH, type UNLOCK. A battery charger on the car. The head unit restarts in about 50 s; then leave Root \
         password empty and click Check. To close SSH again: the tool's Restore factory (revert). It never touches FSC codes.",
         new: true, btn: Btn::Open("evo-ssh", "Open SSH tool")),
+    app!("app-evo-bavssh", Evo, "Turn SSH on (until restart)", "Bavarian SSH Client (free, its own author)", BAVSSH,
+        "Another free way: its author's client finds the car over the ENET cable and opens SSH until the next restart.",
+        "Opens its author's own program on this laptop (the official download, checked, unchanged; no Python needed). If \
+        Windows warns: More info, Run anyway. In it: leave Car IP blank, Enable SSH. Nothing is kept on the head unit: after a \
+        restart SSH is closed again, so open it again before the next install. Then leave Root password empty and click Check. \
+        It is free: if anyone sells it to you, it is a scam.",
+        new: true, btn: Btn::Open("bav-ssh", "Open SSH client")),
     app!("app-evo-cpa", Evo, "CarPlay Advanced Settings", "st1ng (nbtevo-carplay-advanced)", NBTEVO,
         "Full-screen CarPlay, the iDrive knob in it, directions in the cluster and HUD.",
         "It does not turn CarPlay on: CarPlay must already work on the car. After Install iDrive restarts with it. One of \

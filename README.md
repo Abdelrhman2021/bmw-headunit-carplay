@@ -30,6 +30,12 @@ Free for everyone: no licence, no account.
 > (NBT EVO / EntryNav2: their own SSH unlock, or FeatureInstaller with a feature code.) Not sure what is missing? Click
 > **Save logs**: it saves a report that says so.
 
+> **NBT EVO, another free way to open SSH:** [Bavarian SSH Client](https://ssh.bavarian-aa.uk/) (Windows, macOS,
+> Linux, Android) opens SSH over the ENET cable until the next restart, no Python needed. In NBT CarPlay: NBT EVO >
+> **Turn SSH on (until restart)** > **Open SSH client** downloads it from its author's page, checks it against the
+> SHA-256 shown there and opens it unchanged. It is a separate free tool by its own author, not in our zip. If anyone
+> sells it to you, it is a scam.
+
 ### Open SSH (original NBT)
 
 ![The Open SSH tab](docs/screenshot-openssh.png)
