@@ -1,0 +1,903 @@
+{
+ "models": [
+  {
+   "id": "g20",
+   "name": "3 Series (G20 / G21)",
+   "page": "esysmax.com/bmw-g20-coding-list",
+   "changes": [
+    {
+     "name": "Digital speed in the instrument cluster",
+     "module": "DKOMBI4",
+     "note": "Shows your speed as a number."
+    },
+    {
+     "name": "Start-stop remembers your last choice",
+     "module": "DME, BDC_BODY3",
+     "note": "On some petrol cars with software from 03/2023 the setting is ignored."
+    },
+    {
+     "name": "Fold mirrors when locking",
+     "module": "BDC_BODY3",
+     "note": "Also: unfold when unlocking."
+    },
+    {
+     "name": "Open and close windows and sunroof with the key",
+     "module": "BDC_BODY3",
+     "note": "Hold the key button."
+    },
+    {
+     "name": "Comfort turn signal: 3 or 5 flashes",
+     "module": "BDC_BODY3",
+     "note": ""
+    },
+    {
+     "name": "Mirror tilts down in reverse",
+     "module": "BDC_BODY3",
+     "note": "Needs memory mirrors."
+    },
+    {
+     "name": "Welcome and coming-home lights",
+     "module": "BDC_BODY3",
+     "note": ""
+    },
+    {
+     "name": "Ambient light colours and brightness",
+     "module": "BDC_BODY3",
+     "note": "Needs ambient lighting."
+    },
+    {
+     "name": "Default drive mode at start",
+     "module": "BDC_BODY3",
+     "note": ""
+    },
+    {
+     "name": "Lock and unlock beep",
+     "module": "BDC_BODY3",
+     "note": ""
+    },
+    {
+     "name": "Sport displays and G-meter in iDrive",
+     "module": "HU_MGU",
+     "note": ""
+    },
+    {
+     "name": "Legal disclaimer off at start",
+     "module": "HU_MGU",
+     "note": ""
+    },
+    {
+     "name": "Startup animation and logo",
+     "module": "HU_MGU, DKOMBI4",
+     "note": ""
+    },
+    {
+     "name": "Seatbelt chime shorter",
+     "module": "ACSM_5",
+     "note": "Safety: a shorter chime is safer than turning it off."
+    },
+    {
+     "name": "Independent rear turn signals (US cars)",
+     "module": "BDC_BODY3",
+     "note": "Changes the lights: check your local lighting rules."
+    },
+    {
+     "name": "Automatic lane change, speed limit assist",
+     "module": "SAS3, HU_MGU",
+     "note": "Needs the matching driving assistant hardware (option codes in the vehicle order)."
+    }
+   ]
+  },
+  {
+   "id": "g30",
+   "name": "5 Series (G30 / G31)",
+   "page": "esysmax.com/bmw-g30-coding-list",
+   "changes": [
+    {
+     "name": "Digital speed in the instrument cluster",
+     "module": "DKOMBI4",
+     "note": "Shows your speed as a number."
+    },
+    {
+     "name": "Start-stop remembers your last choice",
+     "module": "DME, BDC_BODY3",
+     "note": ""
+    },
+    {
+     "name": "Fold mirrors when locking",
+     "module": "BDC_BODY3",
+     "note": "Also: unfold when unlocking."
+    },
+    {
+     "name": "Open and close windows and sunroof with the key",
+     "module": "BDC_BODY3",
+     "note": "Hold the key button."
+    },
+    {
+     "name": "Comfort turn signal: 3 or 5 flashes",
+     "module": "BDC_BODY3",
+     "note": ""
+    },
+    {
+     "name": "Mirror tilts down in reverse",
+     "module": "BDC_BODY3",
+     "note": "Needs memory mirrors."
+    },
+    {
+     "name": "Welcome and coming-home lights",
+     "module": "BDC_BODY3",
+     "note": ""
+    },
+    {
+     "name": "Ambient light colours and brightness",
+     "module": "BDC_BODY3",
+     "note": "Needs ambient lighting."
+    },
+    {
+     "name": "Lock and unlock beep",
+     "module": "BDC_BODY3",
+     "note": ""
+    },
+    {
+     "name": "Sport displays and G-meter in iDrive",
+     "module": "HU_MGU or HU_NBT_EVO",
+     "note": ""
+    },
+    {
+     "name": "Legal disclaimer off at start",
+     "module": "HU_MGU or HU_NBT_EVO",
+     "note": ""
+    },
+    {
+     "name": "Tyre temperatures shown with the tyre pressures",
+     "module": "HU_MGU or HU_NBT_EVO",
+     "note": "Needs tyre pressure sensors with temperature."
+    },
+    {
+     "name": "Seatbelt chime shorter",
+     "module": "ACSM_5",
+     "note": "Safety: a shorter chime is safer than turning it off."
+    },
+    {
+     "name": "Automatic lane change, speed limit assist",
+     "module": "SAS2 or SAS3, HU_MGU",
+     "note": "Needs the matching driving assistant hardware (option codes in the vehicle order)."
+    }
+   ]
+  },
+  {
+   "id": "g01",
+   "name": "X3 (G01)",
+   "page": "esysmax.com/bmw-g01-coding-list",
+   "changes": [
+    {
+     "name": "Digital speed in the instrument cluster",
+     "module": "DKOMBI4",
+     "note": "Cars with the fully digital cluster."
+    },
+    {
+     "name": "Start-stop remembers your last choice",
+     "module": "DME, BDC_BODY3",
+     "note": ""
+    },
+    {
+     "name": "Fold mirrors when locking",
+     "module": "BDC_BODY3",
+     "note": "Also: unfold when unlocking."
+    },
+    {
+     "name": "Open and close windows and sunroof with the key",
+     "module": "BDC_BODY3",
+     "note": "Hold the key button."
+    },
+    {
+     "name": "Comfort turn signal: 3 or 5 flashes",
+     "module": "BDC_BODY3",
+     "note": ""
+    },
+    {
+     "name": "Mirror tilts down in reverse",
+     "module": "BDC_BODY3",
+     "note": "Needs memory mirrors."
+    },
+    {
+     "name": "Welcome and coming-home lights",
+     "module": "BDC_BODY3",
+     "note": ""
+    },
+    {
+     "name": "Ambient light colours and brightness",
+     "module": "BDC_BODY3",
+     "note": "Needs ambient lighting."
+    },
+    {
+     "name": "Lock and unlock beep",
+     "module": "BDC_BODY3",
+     "note": ""
+    },
+    {
+     "name": "Sport displays and G-meter in iDrive",
+     "module": "HU_MGU or HU_NBT_EVO",
+     "note": ""
+    },
+    {
+     "name": "Legal disclaimer off at start",
+     "module": "HU_MGU or HU_NBT_EVO",
+     "note": ""
+    },
+    {
+     "name": "Tyre temperatures shown with the tyre pressures",
+     "module": "HU_MGU or HU_NBT_EVO",
+     "note": "Needs tyre pressure sensors with temperature."
+    },
+    {
+     "name": "Seatbelt chime shorter",
+     "module": "ACSM_5",
+     "note": "Safety: a shorter chime is safer than turning it off."
+    }
+   ]
+  },
+  {
+   "id": "g05",
+   "name": "X5 (G05)",
+   "page": "esysmax.com/bmw-g05-coding-list",
+   "changes": [
+    {
+     "name": "Digital speed in the instrument cluster",
+     "module": "DKOMBI4",
+     "note": "Shows your speed as a number."
+    },
+    {
+     "name": "Start-stop remembers your last choice",
+     "module": "DME, BDC_BODY3",
+     "note": ""
+    },
+    {
+     "name": "Fold mirrors when locking",
+     "module": "BDC_BODY3",
+     "note": "Also: unfold when unlocking."
+    },
+    {
+     "name": "Open and close windows and sunroof with the key",
+     "module": "BDC_BODY3",
+     "note": "Hold the key button."
+    },
+    {
+     "name": "Comfort turn signal: 3 or 5 flashes",
+     "module": "BDC_BODY3",
+     "note": ""
+    },
+    {
+     "name": "Mirror tilts down in reverse",
+     "module": "BDC_BODY3",
+     "note": "Needs memory mirrors."
+    },
+    {
+     "name": "Welcome and coming-home lights",
+     "module": "BDC_BODY3",
+     "note": ""
+    },
+    {
+     "name": "Ambient light colours and brightness",
+     "module": "BDC_BODY3",
+     "note": "Needs ambient lighting."
+    },
+    {
+     "name": "Lock and unlock beep",
+     "module": "BDC_BODY3",
+     "note": ""
+    },
+    {
+     "name": "Sport displays and G-meter in iDrive",
+     "module": "HU_MGU or HU_NBT_EVO",
+     "note": ""
+    },
+    {
+     "name": "Legal disclaimer off at start",
+     "module": "HU_MGU or HU_NBT_EVO",
+     "note": ""
+    },
+    {
+     "name": "Tyre temperatures shown with the tyre pressures",
+     "module": "HU_MGU or HU_NBT_EVO",
+     "note": "Needs tyre pressure sensors with temperature."
+    },
+    {
+     "name": "Seatbelt chime shorter",
+     "module": "ACSM_5",
+     "note": "Safety: a shorter chime is safer than turning it off."
+    },
+    {
+     "name": "Automatic lane change, speed limit assist",
+     "module": "SAS3, HU_MGU",
+     "note": "Needs the matching driving assistant hardware (option codes in the vehicle order)."
+    },
+    {
+     "name": "xDrive status screen in iDrive",
+     "module": "HU_MGU or HU_NBT_EVO",
+     "note": ""
+    }
+   ]
+  },
+  {
+   "id": "f30",
+   "name": "3 Series (F30 / F31)",
+   "page": "esysmax.com/bmw-f30-coding-list",
+   "changes": [
+    {
+     "name": "Digital speed in the instrument cluster",
+     "module": "KOMBI",
+     "note": "Shows your speed as a number."
+    },
+    {
+     "name": "Start-stop remembers your last choice",
+     "module": "FEM_BODY",
+     "note": ""
+    },
+    {
+     "name": "Needle sweep at start",
+     "module": "KOMBI",
+     "note": ""
+    },
+    {
+     "name": "Angel eyes as daytime running lights, brightness",
+     "module": "FEM_BODY",
+     "note": "Changes the lights: check your local lighting rules."
+    },
+    {
+     "name": "Fold mirrors when locking",
+     "module": "FEM_BODY",
+     "note": ""
+    },
+    {
+     "name": "Open and close windows with the key",
+     "module": "FEM_BODY",
+     "note": "Hold the key button."
+    },
+    {
+     "name": "Comfort turn signal: 3 or 5 flashes",
+     "module": "FEM_BODY",
+     "note": ""
+    },
+    {
+     "name": "Mirror tilts down in reverse",
+     "module": "FEM_BODY",
+     "note": "Needs memory mirrors."
+    },
+    {
+     "name": "Welcome and coming-home lights",
+     "module": "FEM_BODY",
+     "note": ""
+    },
+    {
+     "name": "Fog lights stay on with high beam",
+     "module": "FEM_BODY",
+     "note": "Changes the lights: check your local lighting rules."
+    },
+    {
+     "name": "Amber side markers off (US cars)",
+     "module": "FEM_BODY",
+     "note": "Required lights in the US: check your local rules first."
+    },
+    {
+     "name": "CarPlay full screen",
+     "module": "HU_NBT2 (NBT EVO)",
+     "note": "Only on NBT EVO with CarPlay activated."
+    },
+    {
+     "name": "Sport displays in iDrive",
+     "module": "HU_NBT, NBT2",
+     "note": ""
+    },
+    {
+     "name": "Tyre temperatures next to the pressures",
+     "module": "HU_NBT, NBT2",
+     "note": "Needs tyre pressure monitoring with temperatures."
+    },
+    {
+     "name": "Legal disclaimer off at start",
+     "module": "HU_NBT, NBT2",
+     "note": ""
+    },
+    {
+     "name": "Rear camera zoom and more camera views",
+     "module": "HU_NBT, NBT2",
+     "note": "Needs the rear camera."
+    },
+    {
+     "name": "Seatbelt chime shorter",
+     "module": "ACSM",
+     "note": "Safety: a shorter chime is safer than turning it off."
+    }
+   ]
+  },
+  {
+   "id": "f10",
+   "name": "5 Series (F10 / F11)",
+   "page": "esysmax.com/bmw-f10-coding-list",
+   "changes": [
+    {
+     "name": "Digital speed in the instrument cluster",
+     "module": "KOMBI",
+     "note": "Shows your speed as a number."
+    },
+    {
+     "name": "Needle sweep at start",
+     "module": "KOMBI",
+     "note": ""
+    },
+    {
+     "name": "Start-stop remembers your last choice",
+     "module": "CAS",
+     "note": "Cars with auto start-stop."
+    },
+    {
+     "name": "Angel eyes as daytime running lights, brightness",
+     "module": "FRM",
+     "note": "Changes the lights: check your local lighting rules."
+    },
+    {
+     "name": "Fold mirrors when locking",
+     "module": "FRM",
+     "note": ""
+    },
+    {
+     "name": "Comfort turn signal: 3 or 5 flashes",
+     "module": "FRM",
+     "note": ""
+    },
+    {
+     "name": "Fog lights stay on with high beam",
+     "module": "FRM",
+     "note": "Changes the lights: check your local lighting rules."
+    },
+    {
+     "name": "Welcome and coming-home lights",
+     "module": "FRM",
+     "note": ""
+    },
+    {
+     "name": "Bulb-out warning off (LED conversions)",
+     "module": "FRM",
+     "note": "It also hides a real failed bulb."
+    },
+    {
+     "name": "Open and close windows with the key",
+     "module": "CAS, JBBF",
+     "note": "Hold the key button."
+    },
+    {
+     "name": "Sport displays in iDrive",
+     "module": "HU_NBT",
+     "note": "NBT head units."
+    },
+    {
+     "name": "Legal disclaimer off at start",
+     "module": "HU_CIC, NBT",
+     "note": ""
+    },
+    {
+     "name": "Seatbelt chime shorter",
+     "module": "ACSM, KOMBI",
+     "note": "Safety: a shorter chime is safer than turning it off."
+    }
+   ]
+  },
+  {
+   "id": "f20",
+   "name": "1 Series (F20 / F21)",
+   "page": "esysmax.com/bmw-f20-coding-list",
+   "changes": [
+    {
+     "name": "Digital speed in the instrument cluster",
+     "module": "KOMBI",
+     "note": "Shows your speed as a number in the on-board computer."
+    },
+    {
+     "name": "Start-stop remembers your last choice",
+     "module": "FEM_BODY",
+     "note": ""
+    },
+    {
+     "name": "Fold mirrors when locking",
+     "module": "FEM_BODY",
+     "note": "Needs folding mirrors."
+    },
+    {
+     "name": "Open and close windows with the key",
+     "module": "FEM_BODY",
+     "note": "Hold the key button."
+    },
+    {
+     "name": "Comfort turn signal: 3 or 5 flashes",
+     "module": "FEM_BODY",
+     "note": ""
+    },
+    {
+     "name": "Front fog lights off with the high beam",
+     "module": "FEM_BODY",
+     "note": ""
+    },
+    {
+     "name": "Ambient light when unlocking",
+     "module": "FEM_BODY",
+     "note": "Needs ambient lighting."
+    },
+    {
+     "name": "Welcome lights and lock beep settings in iDrive",
+     "module": "HU_NBT, NBT_EVO, CIC",
+     "note": ""
+    },
+    {
+     "name": "Legal disclaimer off at start",
+     "module": "HU_NBT, NBT_EVO, CIC",
+     "note": ""
+    },
+    {
+     "name": "Tyre temperatures shown with the tyre pressures",
+     "module": "HU_NBT, NBT_EVO",
+     "note": "Needs tyre pressure sensors with temperature."
+    },
+    {
+     "name": "Sport displays in iDrive",
+     "module": "HU_NBT, NBT_EVO",
+     "note": ""
+    },
+    {
+     "name": "Seatbelt chime shorter",
+     "module": "ACSM",
+     "note": "Safety: a shorter chime is safer than turning it off."
+    }
+   ]
+  },
+  {
+   "id": "f48",
+   "name": "X1 (F48)",
+   "page": "esysmax.com/bmw-f48-coding-list",
+   "changes": [
+    {
+     "name": "Digital speed in the instrument cluster",
+     "module": "KOMBI",
+     "note": "Shows your speed as a number."
+    },
+    {
+     "name": "Needle sweep when the car starts",
+     "module": "KOMBI",
+     "note": ""
+    },
+    {
+     "name": "Start-stop remembers your last choice",
+     "module": "BDC_BODY",
+     "note": "On some cars the setting is in the DME."
+    },
+    {
+     "name": "Fold mirrors when locking",
+     "module": "BDC_BODY",
+     "note": "Needs power-folding mirrors. Also: unfold when unlocking."
+    },
+    {
+     "name": "Open and close windows and sunroof with the key",
+     "module": "BDC_BODY",
+     "note": "Hold the key button."
+    },
+    {
+     "name": "Comfort turn signal: 3 or 5 flashes",
+     "module": "BDC_BODY",
+     "note": ""
+    },
+    {
+     "name": "Welcome and coming-home lights",
+     "module": "BDC_BODY",
+     "note": ""
+    },
+    {
+     "name": "Daytime running lights switch in the menu",
+     "module": "BDC_BODY",
+     "note": "Check your country's rules first."
+    },
+    {
+     "name": "Climate control remembers AUTO and A/C",
+     "module": "IHKA",
+     "note": "Needs automatic climate control."
+    },
+    {
+     "name": "Legal disclaimer off at start",
+     "module": "Head unit (HU_ module)",
+     "note": "Which head unit depends on the year and the screen."
+    },
+    {
+     "name": "Seatbelt chime shorter",
+     "module": "ACSM",
+     "note": "Safety: a shorter chime is safer than turning it off."
+    }
+   ]
+  },
+  {
+   "id": "f25",
+   "name": "X3 (F25)",
+   "page": "esysmax.com/bmw-f25-coding-list",
+   "changes": [
+    {
+     "name": "Digital speed in the instrument cluster",
+     "module": "KOMBI",
+     "note": "Shows your speed as a number."
+    },
+    {
+     "name": "Needle sweep at start",
+     "module": "KOMBI",
+     "note": ""
+    },
+    {
+     "name": "Start-stop remembers your last choice",
+     "module": "CAS",
+     "note": "Cars with auto start-stop."
+    },
+    {
+     "name": "Angel eyes as daytime running lights, brightness",
+     "module": "FRM",
+     "note": "Changes the lights: check your local lighting rules."
+    },
+    {
+     "name": "Fold mirrors when locking",
+     "module": "FRM",
+     "note": "Needs power-folding mirrors."
+    },
+    {
+     "name": "Comfort turn signal: 3 or 5 flashes",
+     "module": "FRM",
+     "note": ""
+    },
+    {
+     "name": "Fog lights stay on with high beam",
+     "module": "FRM",
+     "note": "Changes the lights: check your local lighting rules."
+    },
+    {
+     "name": "Welcome and coming-home lights",
+     "module": "FRM",
+     "note": ""
+    },
+    {
+     "name": "Bulb-out warning off (LED conversions)",
+     "module": "FRM",
+     "note": "It also hides a real failed bulb."
+    },
+    {
+     "name": "Open and close windows with the key",
+     "module": "CAS, JBBF",
+     "note": "Hold the key button."
+    },
+    {
+     "name": "Sport displays in iDrive",
+     "module": "HU_NBT",
+     "note": "NBT head units."
+    },
+    {
+     "name": "Legal disclaimer off at start",
+     "module": "HU_CIC, NBT",
+     "note": ""
+    },
+    {
+     "name": "Seatbelt chime shorter",
+     "module": "ACSM, KOMBI",
+     "note": "Safety: a shorter chime is safer than turning it off."
+    }
+   ]
+  },
+  {
+   "id": "f15",
+   "name": "X5 (F15)",
+   "page": "esysmax.com/bmw-f15-coding-list",
+   "changes": [
+    {
+     "name": "Digital speed in the instrument cluster",
+     "module": "KOMBI",
+     "note": "Shows your speed as a number."
+    },
+    {
+     "name": "Needle sweep at start",
+     "module": "KOMBI",
+     "note": ""
+    },
+    {
+     "name": "Start-stop remembers your last choice",
+     "module": "FEM_BODY",
+     "note": ""
+    },
+    {
+     "name": "Angel eyes as daytime running lights, brightness",
+     "module": "FEM_BODY",
+     "note": "Changes the lights: check your local lighting rules."
+    },
+    {
+     "name": "Fold mirrors when locking",
+     "module": "FEM_BODY",
+     "note": ""
+    },
+    {
+     "name": "Open and close windows and sunroof with the key",
+     "module": "FEM_BODY",
+     "note": "Hold the key button."
+    },
+    {
+     "name": "Comfort turn signal: 3 or 5 flashes",
+     "module": "FEM_BODY",
+     "note": ""
+    },
+    {
+     "name": "Mirror tilts down in reverse",
+     "module": "FEM_BODY",
+     "note": "Needs memory mirrors."
+    },
+    {
+     "name": "Welcome and coming-home lights",
+     "module": "FEM_BODY",
+     "note": ""
+    },
+    {
+     "name": "Fog lights stay on with high beam",
+     "module": "FEM_BODY",
+     "note": "Changes the lights: check your local lighting rules."
+    },
+    {
+     "name": "CarPlay full screen",
+     "module": "HU_NBT2 (NBT EVO)",
+     "note": "Only on NBT EVO with CarPlay activated."
+    },
+    {
+     "name": "Sport displays in iDrive",
+     "module": "HU_NBT, NBT2",
+     "note": ""
+    },
+    {
+     "name": "Legal disclaimer off at start",
+     "module": "HU_NBT, NBT2",
+     "note": ""
+    },
+    {
+     "name": "Rear camera zoom and more camera views",
+     "module": "HU_NBT, NBT2",
+     "note": "Needs the rear camera."
+    },
+    {
+     "name": "Seatbelt chime shorter",
+     "module": "ACSM",
+     "note": "Safety: a shorter chime is safer than turning it off."
+    }
+   ]
+  },
+  {
+   "id": "f01",
+   "name": "7 Series (F01 / F02)",
+   "page": "esysmax.com/bmw-f01-coding-list",
+   "changes": [
+    {
+     "name": "Digital speed in the instrument cluster",
+     "module": "KOMBI",
+     "note": "Shows your speed as a number."
+    },
+    {
+     "name": "Needle sweep at start",
+     "module": "KOMBI",
+     "note": ""
+    },
+    {
+     "name": "Start-stop remembers your last choice",
+     "module": "CAS",
+     "note": "Facelift cars with auto start-stop."
+    },
+    {
+     "name": "Angel eyes as daytime running lights, brightness",
+     "module": "FRM",
+     "note": "Changes the lights: check your local lighting rules."
+    },
+    {
+     "name": "Fold mirrors when locking",
+     "module": "FRM",
+     "note": "Needs power-folding mirrors."
+    },
+    {
+     "name": "Comfort turn signal: 3 or 5 flashes",
+     "module": "FRM",
+     "note": ""
+    },
+    {
+     "name": "Welcome and coming-home lights",
+     "module": "FRM",
+     "note": ""
+    },
+    {
+     "name": "Bulb-out warning off (LED conversions)",
+     "module": "FRM",
+     "note": "It also hides a real failed bulb."
+    },
+    {
+     "name": "Open and close windows with the key",
+     "module": "CAS, JBBF",
+     "note": "Hold the key button."
+    },
+    {
+     "name": "Sport displays in iDrive",
+     "module": "HU_NBT",
+     "note": "NBT head units."
+    },
+    {
+     "name": "Legal disclaimer off at start",
+     "module": "HU_CIC, NBT",
+     "note": ""
+    },
+    {
+     "name": "Seatbelt chime shorter",
+     "module": "ACSM, KOMBI",
+     "note": "Safety: a shorter chime is safer than turning it off."
+    }
+   ]
+  },
+  {
+   "id": "f56",
+   "name": "MINI (F56)",
+   "page": "esysmax.com/mini-f56-coding-list",
+   "changes": [
+    {
+     "name": "Digital speed in the instrument cluster",
+     "module": "KOMBI",
+     "note": "Shows your speed as a number."
+    },
+    {
+     "name": "Needle sweep when the car starts",
+     "module": "KOMBI",
+     "note": ""
+    },
+    {
+     "name": "Start-stop remembers your last choice",
+     "module": "BDC_BODY",
+     "note": "On some cars the setting is in the DME."
+    },
+    {
+     "name": "Fold mirrors when locking",
+     "module": "BDC_BODY",
+     "note": "Needs power-folding mirrors. Also: unfold when unlocking."
+    },
+    {
+     "name": "Open and close windows and sunroof with the key",
+     "module": "BDC_BODY",
+     "note": "Hold the key button."
+    },
+    {
+     "name": "Comfort turn signal: 3 or 5 flashes",
+     "module": "BDC_BODY",
+     "note": ""
+    },
+    {
+     "name": "Horn chirp or beep when locking",
+     "module": "BDC_BODY",
+     "note": "US cars often have it on; it can be turned on or off."
+    },
+    {
+     "name": "Daytime running lights switch in the menu",
+     "module": "BDC_BODY",
+     "note": "Check your country's rules first."
+    },
+    {
+     "name": "Welcome and coming-home lights",
+     "module": "BDC_BODY",
+     "note": ""
+    },
+    {
+     "name": "Climate control remembers AUTO and A/C",
+     "module": "IHKA",
+     "note": "Needs automatic climate control."
+    },
+    {
+     "name": "Legal disclaimer off at start",
+     "module": "Head unit (HU_ module)",
+     "note": "Which head unit depends on the year and the screen."
+    },
+    {
+     "name": "Seatbelt chime shorter",
+     "module": "ACSM",
+     "note": "Safety: a shorter chime is safer than turning it off."
+    }
+   ]
+  }
+ ]
+}

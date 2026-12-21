@@ -16,6 +16,26 @@
   everyone and has no licence check. Its icon (`icon/nbt-carplay.ico`, `icon/icon-64.rgba`) was drawn for it and is
   GPL-3.0-only like the rest.
 
+## Screen apps (`screen-apps/`, experimental)
+
+`screen-apps/` is MAX Cockpit, a screen app for the MGU head unit (iDrive 7 / 8), and the kit that builds and tests it.
+esysmax.com wrote every file in it for this project; it is GPL-3.0-only like the rest (see [LICENSE](LICENSE)). It has
+no licence check, talks to no server and sends nothing to the internet. Where each part comes from:
+
+| Path | Origin |
+|---|---|
+| `screen-apps/apps/max_cockpit/*.js`, `app.json`, `texts/*.json` | esysmax.com's own code and texts, GPL-3.0-only |
+| `screen-apps/apps/max_cockpit/data/codings.json` | built by `build-codings.mjs` from esysmax.com's own coding list pages, GPL-3.0-only |
+| `screen-apps/kit/` (builder, tar, PNG icon, runtime, fake head unit, fake car, previews) | esysmax.com's own code, GPL-3.0-only |
+| `screen-apps/test/` | esysmax.com's own tests, GPL-3.0-only |
+| `acorn` (npm, MIT, by Marijn Haverbeke and others) | dev dependency for the tests only (a Node 8 syntax check); not in the built app package |
+
+- No BMW code ships: the car's app platform supplies its own `oap-sdk` module when the app is installed.
+- Not included: BMW security keys, any MGU unlock or flash tool, fault code texts from BMW software, and code from
+  projects with no licence or a non-commercial licence.
+- To put the app on the car you need SSH on the head unit. MGU-SSH and the mgu Store (GPL-3.0) are other authors'
+  programs: this project only links to them (see "More apps from other authors" below) and never ships or changes them.
+
 ## The NBT-SSH unlock file (built in, not GPL)
 
 `unlock/NBT_SSH.BIN` is HU Tool's NBT-SSH unlock file, built into the program unchanged for the Open SSH tab. Its

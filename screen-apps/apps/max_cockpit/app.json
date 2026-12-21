@@ -1,0 +1,955 @@
+{
+  "id": "max_cockpit",
+  "version": "0.6.0",
+  "loggingId": "EMXC",
+  "obfuscate": false,
+  "title": "TITLE",
+  "store": "STORE",
+  "description": "MAX Cockpit on the car screen: this car, the car's faults read live, ambient light colours, coding list, battery check, checklist, converter. Free and open source (GPL-3.0-only).",
+  "mguHmi": [
+    "ID7",
+    "ID8"
+  ],
+  "accent": "#E07A2F",
+  "stripes": [
+    "#E07A2F",
+    "#F2B33D",
+    "#FAFAFA"
+  ],
+  "mark": [
+    [
+      0.5,
+      0.56,
+      0.7,
+      0.36
+    ]
+  ],
+  "screens": [
+    {
+      "name": "MAIN",
+      "title": "TITLE",
+      "items": [
+        {
+          "name": "mainIntro",
+          "kind": "label",
+          "text": "INTRO"
+        },
+        {
+          "name": "goCar",
+          "kind": "button",
+          "text": "MENU_CAR"
+        },
+        {
+          "name": "goScan",
+          "kind": "button",
+          "text": "S_TITLE"
+        },
+        {
+          "name": "goAmbient",
+          "kind": "button",
+          "text": "A_TITLE"
+        },
+        {
+          "name": "goCodings",
+          "kind": "button",
+          "text": "L_TITLE"
+        },
+        {
+          "name": "goBattery",
+          "kind": "button",
+          "text": "B_TITLE"
+        },
+        {
+          "name": "goChecklist",
+          "kind": "button",
+          "text": "K_TITLE"
+        },
+        {
+          "name": "goConvert",
+          "kind": "button",
+          "text": "U_TITLE"
+        },
+        {
+          "name": "goAbout",
+          "kind": "button",
+          "text": "MENU_ABOUT"
+        }
+      ]
+    },
+    {
+      "name": "CAR",
+      "title": "MENU_CAR",
+      "items": [
+        {
+          "name": "carVin",
+          "kind": "info",
+          "text": "ROW_VIN"
+        },
+        {
+          "name": "carShort",
+          "kind": "info",
+          "text": "ROW_SHORT_VIN"
+        },
+        {
+          "name": "carYear",
+          "kind": "info",
+          "text": "ROW_YEAR"
+        },
+        {
+          "name": "carScreen",
+          "kind": "info",
+          "text": "ROW_SCREEN"
+        },
+        {
+          "name": "carNote",
+          "kind": "label",
+          "text": "CAR_NOTE"
+        }
+      ]
+    },
+    {
+      "name": "ABOUT",
+      "title": "MENU_ABOUT",
+      "items": [
+        {
+          "name": "aboutText",
+          "kind": "label",
+          "text": "ABOUT_TEXT"
+        },
+        {
+          "name": "aboutVersion",
+          "kind": "info",
+          "text": "ROW_VERSION"
+        },
+        {
+          "name": "aboutSite",
+          "kind": "info",
+          "text": "ROW_SITE"
+        },
+        {
+          "name": "aboutSupport",
+          "kind": "info",
+          "text": "ROW_SUPPORT"
+        }
+      ]
+    },
+    {
+      "name": "L_MAIN",
+      "title": "L_TITLE",
+      "items": [
+        {
+          "name": "L_mainIntro",
+          "kind": "label",
+          "text": "L_INTRO"
+        },
+        {
+          "name": "L_model1",
+          "kind": "button"
+        },
+        {
+          "name": "L_model2",
+          "kind": "button"
+        },
+        {
+          "name": "L_model3",
+          "kind": "button"
+        },
+        {
+          "name": "L_model4",
+          "kind": "button"
+        },
+        {
+          "name": "L_model5",
+          "kind": "button"
+        },
+        {
+          "name": "L_model6",
+          "kind": "button"
+        },
+        {
+          "name": "L_model7",
+          "kind": "button"
+        },
+        {
+          "name": "L_model8",
+          "kind": "button"
+        },
+        {
+          "name": "L_model9",
+          "kind": "button"
+        },
+        {
+          "name": "L_model10",
+          "kind": "button"
+        },
+        {
+          "name": "L_model11",
+          "kind": "button"
+        },
+        {
+          "name": "L_model12",
+          "kind": "button"
+        },
+        {
+          "name": "L_mainSource",
+          "kind": "label",
+          "text": "L_SOURCE"
+        }
+      ]
+    },
+    {
+      "name": "L_LIST",
+      "title": "L_LIST_TITLE",
+      "items": [
+        {
+          "name": "L_listModel",
+          "kind": "info",
+          "text": "L_ROW_MODEL"
+        },
+        {
+          "name": "L_change1",
+          "kind": "button"
+        },
+        {
+          "name": "L_change2",
+          "kind": "button"
+        },
+        {
+          "name": "L_change3",
+          "kind": "button"
+        },
+        {
+          "name": "L_change4",
+          "kind": "button"
+        },
+        {
+          "name": "L_change5",
+          "kind": "button"
+        },
+        {
+          "name": "L_change6",
+          "kind": "button"
+        },
+        {
+          "name": "L_change7",
+          "kind": "button"
+        },
+        {
+          "name": "L_change8",
+          "kind": "button"
+        },
+        {
+          "name": "L_change9",
+          "kind": "button"
+        },
+        {
+          "name": "L_change10",
+          "kind": "button"
+        },
+        {
+          "name": "L_change11",
+          "kind": "button"
+        },
+        {
+          "name": "L_change12",
+          "kind": "button"
+        },
+        {
+          "name": "L_change13",
+          "kind": "button"
+        },
+        {
+          "name": "L_change14",
+          "kind": "button"
+        },
+        {
+          "name": "L_change15",
+          "kind": "button"
+        },
+        {
+          "name": "L_change16",
+          "kind": "button"
+        },
+        {
+          "name": "L_change17",
+          "kind": "button"
+        },
+        {
+          "name": "L_listNote",
+          "kind": "label",
+          "text": "L_LIST_NOTE"
+        }
+      ]
+    },
+    {
+      "name": "L_CHANGE",
+      "title": "L_CHANGE_TITLE",
+      "items": [
+        {
+          "name": "L_chName",
+          "kind": "label",
+          "text": "L_EMPTY"
+        },
+        {
+          "name": "L_chModule",
+          "kind": "info",
+          "text": "L_ROW_MODULE"
+        },
+        {
+          "name": "L_chNote",
+          "kind": "label",
+          "text": "L_EMPTY",
+          "hidden": true
+        },
+        {
+          "name": "L_chTip",
+          "kind": "label",
+          "text": "L_CHANGE_TIP"
+        }
+      ]
+    },
+    {
+      "name": "B_MAIN",
+      "title": "B_TITLE",
+      "items": [
+        {
+          "name": "B_intro",
+          "kind": "label",
+          "text": "B_INTRO"
+        },
+        {
+          "name": "B_rowVolts",
+          "kind": "info",
+          "text": "B_ROW_VOLTS"
+        },
+        {
+          "name": "B_rowCharge",
+          "kind": "info",
+          "text": "B_ROW_CHARGE",
+          "hidden": true
+        },
+        {
+          "name": "B_say_type",
+          "kind": "label",
+          "text": "B_SAY_TYPE",
+          "hidden": false
+        },
+        {
+          "name": "B_say_odd",
+          "kind": "label",
+          "text": "B_SAY_ODD",
+          "hidden": true
+        },
+        {
+          "name": "B_say_good",
+          "kind": "label",
+          "text": "B_SAY_GOOD",
+          "hidden": true
+        },
+        {
+          "name": "B_say_low",
+          "kind": "label",
+          "text": "B_SAY_LOW",
+          "hidden": true
+        },
+        {
+          "name": "B_say_flat",
+          "kind": "label",
+          "text": "B_SAY_FLAT",
+          "hidden": true
+        },
+        {
+          "name": "B_say_chGood",
+          "kind": "label",
+          "text": "B_SAY_CHGOOD",
+          "hidden": true
+        },
+        {
+          "name": "B_say_chLow",
+          "kind": "label",
+          "text": "B_SAY_CHLOW",
+          "hidden": true
+        },
+        {
+          "name": "B_say_chHigh",
+          "kind": "label",
+          "text": "B_SAY_CHHIGH",
+          "hidden": true
+        },
+        {
+          "name": "B_chargerOn",
+          "kind": "check",
+          "text": "B_CHARGER_ON"
+        },
+        {
+          "name": "B_key0",
+          "kind": "button",
+          "text": "B_KEY_0"
+        },
+        {
+          "name": "B_key1",
+          "kind": "button",
+          "text": "B_KEY_1"
+        },
+        {
+          "name": "B_key2",
+          "kind": "button",
+          "text": "B_KEY_2"
+        },
+        {
+          "name": "B_key3",
+          "kind": "button",
+          "text": "B_KEY_3"
+        },
+        {
+          "name": "B_key4",
+          "kind": "button",
+          "text": "B_KEY_4"
+        },
+        {
+          "name": "B_key5",
+          "kind": "button",
+          "text": "B_KEY_5"
+        },
+        {
+          "name": "B_key6",
+          "kind": "button",
+          "text": "B_KEY_6"
+        },
+        {
+          "name": "B_key7",
+          "kind": "button",
+          "text": "B_KEY_7"
+        },
+        {
+          "name": "B_key8",
+          "kind": "button",
+          "text": "B_KEY_8"
+        },
+        {
+          "name": "B_key9",
+          "kind": "button",
+          "text": "B_KEY_9"
+        },
+        {
+          "name": "B_keyDot",
+          "kind": "button",
+          "text": "B_KEY_DOT"
+        },
+        {
+          "name": "B_keyDel",
+          "kind": "button",
+          "text": "B_KEY_DEL"
+        },
+        {
+          "name": "B_keyClear",
+          "kind": "button",
+          "text": "B_KEY_CLEAR"
+        },
+        {
+          "name": "B_note",
+          "kind": "label",
+          "text": "B_NOTE"
+        }
+      ]
+    },
+    {
+      "name": "K_MAIN",
+      "title": "K_TITLE",
+      "items": [
+        {
+          "name": "K_intro",
+          "kind": "label",
+          "text": "K_INTRO"
+        },
+        {
+          "name": "K_progress",
+          "kind": "info",
+          "text": "K_ROW_DONE"
+        },
+        {
+          "name": "K_step1",
+          "kind": "check",
+          "text": "K_STEP_1"
+        },
+        {
+          "name": "K_step2",
+          "kind": "check",
+          "text": "K_STEP_2"
+        },
+        {
+          "name": "K_step3",
+          "kind": "check",
+          "text": "K_STEP_3"
+        },
+        {
+          "name": "K_step4",
+          "kind": "check",
+          "text": "K_STEP_4"
+        },
+        {
+          "name": "K_step5",
+          "kind": "check",
+          "text": "K_STEP_5"
+        },
+        {
+          "name": "K_step6",
+          "kind": "check",
+          "text": "K_STEP_6"
+        },
+        {
+          "name": "K_step7",
+          "kind": "check",
+          "text": "K_STEP_7"
+        },
+        {
+          "name": "K_step8",
+          "kind": "check",
+          "text": "K_STEP_8"
+        },
+        {
+          "name": "K_ready",
+          "kind": "label",
+          "text": "K_READY",
+          "hidden": true
+        },
+        {
+          "name": "K_restart",
+          "kind": "button",
+          "text": "K_KEY_RESTART"
+        },
+        {
+          "name": "K_tip",
+          "kind": "label",
+          "text": "K_TIP"
+        }
+      ]
+    },
+    {
+      "name": "U_MAIN",
+      "title": "U_TITLE",
+      "items": [
+        {
+          "name": "U_mainIntro",
+          "kind": "label",
+          "text": "U_INTRO"
+        },
+        {
+          "name": "U_conv1",
+          "kind": "button",
+          "text": "U_CONV_1"
+        },
+        {
+          "name": "U_conv2",
+          "kind": "button",
+          "text": "U_CONV_2"
+        },
+        {
+          "name": "U_conv3",
+          "kind": "button",
+          "text": "U_CONV_3"
+        },
+        {
+          "name": "U_conv4",
+          "kind": "button",
+          "text": "U_CONV_4"
+        },
+        {
+          "name": "U_conv5",
+          "kind": "button",
+          "text": "U_CONV_5"
+        },
+        {
+          "name": "U_conv6",
+          "kind": "button",
+          "text": "U_CONV_6"
+        },
+        {
+          "name": "U_conv7",
+          "kind": "button",
+          "text": "U_CONV_7"
+        },
+        {
+          "name": "U_conv8",
+          "kind": "button",
+          "text": "U_CONV_8"
+        }
+      ]
+    },
+    {
+      "name": "U_CONVERT",
+      "title": "U_CONVERT_TITLE",
+      "items": [
+        {
+          "name": "U_rowFrom",
+          "kind": "info",
+          "text": "U_ROW_FROM"
+        },
+        {
+          "name": "U_rowTo",
+          "kind": "info",
+          "text": "U_ROW_TO"
+        },
+        {
+          "name": "U_keySwap",
+          "kind": "button",
+          "text": "U_KEY_SWAP"
+        },
+        {
+          "name": "U_key0",
+          "kind": "button",
+          "text": "U_KEY_0"
+        },
+        {
+          "name": "U_key1",
+          "kind": "button",
+          "text": "U_KEY_1"
+        },
+        {
+          "name": "U_key2",
+          "kind": "button",
+          "text": "U_KEY_2"
+        },
+        {
+          "name": "U_key3",
+          "kind": "button",
+          "text": "U_KEY_3"
+        },
+        {
+          "name": "U_key4",
+          "kind": "button",
+          "text": "U_KEY_4"
+        },
+        {
+          "name": "U_key5",
+          "kind": "button",
+          "text": "U_KEY_5"
+        },
+        {
+          "name": "U_key6",
+          "kind": "button",
+          "text": "U_KEY_6"
+        },
+        {
+          "name": "U_key7",
+          "kind": "button",
+          "text": "U_KEY_7"
+        },
+        {
+          "name": "U_key8",
+          "kind": "button",
+          "text": "U_KEY_8"
+        },
+        {
+          "name": "U_key9",
+          "kind": "button",
+          "text": "U_KEY_9"
+        },
+        {
+          "name": "U_keyDot",
+          "kind": "button",
+          "text": "U_KEY_DOT"
+        },
+        {
+          "name": "U_keySign",
+          "kind": "button",
+          "text": "U_KEY_SIGN"
+        },
+        {
+          "name": "U_keyDel",
+          "kind": "button",
+          "text": "U_KEY_DEL"
+        },
+        {
+          "name": "U_keyClear",
+          "kind": "button",
+          "text": "U_KEY_CLEAR"
+        }
+      ]
+    },
+    {
+      "name": "S_MAIN",
+      "title": "S_TITLE",
+      "items": [
+        {
+          "name": "S_intro",
+          "kind": "label",
+          "text": "S_INTRO"
+        },
+        {
+          "name": "S_read",
+          "kind": "button",
+          "text": "S_READ"
+        },
+        {
+          "name": "S_count",
+          "kind": "info",
+          "text": "S_ROW_COUNT"
+        },
+        {
+          "name": "S_say_idle",
+          "kind": "label",
+          "text": "S_SAY_IDLE",
+          "hidden": false
+        },
+        {
+          "name": "S_say_reading",
+          "kind": "label",
+          "text": "S_SAY_READING",
+          "hidden": true
+        },
+        {
+          "name": "S_say_none",
+          "kind": "label",
+          "text": "S_SAY_NONE",
+          "hidden": true
+        },
+        {
+          "name": "S_say_found",
+          "kind": "label",
+          "text": "S_SAY_FOUND",
+          "hidden": true
+        },
+        {
+          "name": "S_say_noLink",
+          "kind": "label",
+          "text": "S_SAY_NOLINK",
+          "hidden": true
+        },
+        {
+          "name": "S_say_asleep",
+          "kind": "label",
+          "text": "S_SAY_ASLEEP",
+          "hidden": true
+        },
+        {
+          "name": "S_say_error",
+          "kind": "label",
+          "text": "S_SAY_ERROR",
+          "hidden": true
+        },
+        {
+          "name": "S_row1",
+          "kind": "info",
+          "text": "S_ROW_FAULT",
+          "hidden": true
+        },
+        {
+          "name": "S_row2",
+          "kind": "info",
+          "text": "S_ROW_FAULT",
+          "hidden": true
+        },
+        {
+          "name": "S_row3",
+          "kind": "info",
+          "text": "S_ROW_FAULT",
+          "hidden": true
+        },
+        {
+          "name": "S_row4",
+          "kind": "info",
+          "text": "S_ROW_FAULT",
+          "hidden": true
+        },
+        {
+          "name": "S_row5",
+          "kind": "info",
+          "text": "S_ROW_FAULT",
+          "hidden": true
+        },
+        {
+          "name": "S_row6",
+          "kind": "info",
+          "text": "S_ROW_FAULT",
+          "hidden": true
+        },
+        {
+          "name": "S_row7",
+          "kind": "info",
+          "text": "S_ROW_FAULT",
+          "hidden": true
+        },
+        {
+          "name": "S_row8",
+          "kind": "info",
+          "text": "S_ROW_FAULT",
+          "hidden": true
+        },
+        {
+          "name": "S_row9",
+          "kind": "info",
+          "text": "S_ROW_FAULT",
+          "hidden": true
+        },
+        {
+          "name": "S_row10",
+          "kind": "info",
+          "text": "S_ROW_FAULT",
+          "hidden": true
+        },
+        {
+          "name": "S_row11",
+          "kind": "info",
+          "text": "S_ROW_FAULT",
+          "hidden": true
+        },
+        {
+          "name": "S_row12",
+          "kind": "info",
+          "text": "S_ROW_FAULT",
+          "hidden": true
+        },
+        {
+          "name": "S_more",
+          "kind": "info",
+          "text": "S_MORE",
+          "hidden": true
+        },
+        {
+          "name": "S_note",
+          "kind": "label",
+          "text": "S_NOTE"
+        }
+      ]
+    },
+    {
+      "name": "A_MAIN",
+      "title": "A_TITLE",
+      "items": [
+        {
+          "name": "A_intro",
+          "kind": "label",
+          "text": "A_INTRO"
+        },
+        {
+          "name": "A_rowBright",
+          "kind": "info",
+          "text": "A_ROW_BRIGHT"
+        },
+        {
+          "name": "A_say_pick",
+          "kind": "label",
+          "text": "A_SAY_PICK",
+          "hidden": false
+        },
+        {
+          "name": "A_say_on",
+          "kind": "label",
+          "text": "A_SAY_ON",
+          "hidden": true
+        },
+        {
+          "name": "A_say_back",
+          "kind": "label",
+          "text": "A_SAY_BACK",
+          "hidden": true
+        },
+        {
+          "name": "A_say_noLink",
+          "kind": "label",
+          "text": "A_SAY_NOLINK",
+          "hidden": true
+        },
+        {
+          "name": "A_say_asleep",
+          "kind": "label",
+          "text": "A_SAY_ASLEEP",
+          "hidden": true
+        },
+        {
+          "name": "A_say_error",
+          "kind": "label",
+          "text": "A_SAY_ERROR",
+          "hidden": true
+        },
+        {
+          "name": "A_say_busy",
+          "kind": "label",
+          "text": "A_SAY_BUSY",
+          "hidden": true
+        },
+        {
+          "name": "A_c_white",
+          "kind": "button",
+          "text": "A_C_WHITE"
+        },
+        {
+          "name": "A_c_red",
+          "kind": "button",
+          "text": "A_C_RED"
+        },
+        {
+          "name": "A_c_orange",
+          "kind": "button",
+          "text": "A_C_ORANGE"
+        },
+        {
+          "name": "A_c_amber",
+          "kind": "button",
+          "text": "A_C_AMBER"
+        },
+        {
+          "name": "A_c_yellow",
+          "kind": "button",
+          "text": "A_C_YELLOW"
+        },
+        {
+          "name": "A_c_green",
+          "kind": "button",
+          "text": "A_C_GREEN"
+        },
+        {
+          "name": "A_c_cyan",
+          "kind": "button",
+          "text": "A_C_CYAN"
+        },
+        {
+          "name": "A_c_blue",
+          "kind": "button",
+          "text": "A_C_BLUE"
+        },
+        {
+          "name": "A_c_purple",
+          "kind": "button",
+          "text": "A_C_PURPLE"
+        },
+        {
+          "name": "A_c_pink",
+          "kind": "button",
+          "text": "A_C_PINK"
+        },
+        {
+          "name": "A_b25",
+          "kind": "button",
+          "text": "A_B25"
+        },
+        {
+          "name": "A_b50",
+          "kind": "button",
+          "text": "A_B50"
+        },
+        {
+          "name": "A_b75",
+          "kind": "button",
+          "text": "A_B75"
+        },
+        {
+          "name": "A_b100",
+          "kind": "button",
+          "text": "A_B100"
+        },
+        {
+          "name": "A_carColour",
+          "kind": "button",
+          "text": "A_CAR_COLOUR"
+        },
+        {
+          "name": "A_note",
+          "kind": "label",
+          "text": "A_NOTE"
+        }
+      ]
+    }
+  ]
+}

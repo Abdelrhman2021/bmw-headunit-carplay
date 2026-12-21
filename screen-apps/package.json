@@ -1,0 +1,13 @@
+{
+  "name": "max-cockpit",
+  "private": true,
+  "scripts": {
+    "build": "node kit/gen.mjs apps/max_cockpit",
+    "test": "node --test test/",
+    "preview": "node kit/fake/preview.mjs"
+  },
+  "devDependencies": {
+    "acorn": "^8.19.0"
+  },
+  "license": "GPL-3.0-only"
+}

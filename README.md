@@ -338,6 +338,24 @@ release, checked and never changed; **Install** puts it on, **Remove** takes it 
 
 The Store sends an anonymous usage count once a day; Store > Settings > **Share usage statistics** turns it off.
 
+## Screen apps (MGU / NBT EVO): experimental, not yet confirmed on a real car, backup first
+
+> **Experimental.** Not yet confirmed on a real car. **Back up the head unit's coding first** (E-Sys or your own
+> tool), with a battery charger on the car.
+
+[`screen-apps/`](screen-apps) holds **MAX Cockpit**, a free, open-source app for the car's own screen (iDrive 7 / 8,
+MGU head unit): this car (VIN, short VIN, model year), the car's fault memory read live (read only), ambient light
+colour (a timed colour the car drops by itself after 4 minutes), a coding list for 12 models, a battery check, a coding
+checklist and a unit converter. No account, no licence, no server: it never goes to the internet.
+
+- It needs root SSH on the head unit and the mgu Store's way of installing apps (see the iDrive 7 / 8 steps above).
+  This project does not ship either: it links to the authors' own releases.
+- Build the package: `cd screen-apps && npm ci && npm run build` (writes `dist/max_cockpit@<version>.tgz`).
+- Try it on the PC first, without a car: `node kit/fake/screen.mjs dist/max_cockpit@0.6.0.tgz --hmi ID8 --press goScan`.
+- Tests: `npm test` (the package, both screen layouts, every page on a fake head unit and a fake car, and that only
+  reads and the ambient colour can reach the car).
+- NBT EVO: not yet. The app is made for the MGU app platform.
+
 ## CIC head units (iDrive 3): CarPlay and Android Auto
 
 BMW 2009-2013 with **CIC**. No cable to the car and no SSH: the app makes one USB stick and the CIC installs from it
