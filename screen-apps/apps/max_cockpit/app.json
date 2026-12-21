@@ -2,7 +2,6 @@
   "id": "max_cockpit",
   "version": "0.6.0",
   "loggingId": "EMXC",
-  "obfuscate": false,
   "title": "TITLE",
   "store": "STORE",
   "description": "MAX Cockpit on the car screen: this car, the car's faults read live, ambient light colours, coding list, battery check, checklist, converter. Free and open source (GPL-3.0-only).",
