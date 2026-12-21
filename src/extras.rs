@@ -535,6 +535,74 @@ pub fn mgu_open(o: &Opts, cmd: &str) -> R<()> {
     Ok(())
 }
 
+// MAX Cockpit (screen-apps/, this project's own app, GPL-3.0): its package is built into this program (screen-apps/built,
+// kept equal to the sources by the screen-apps tests) and put on a USB stick as an mgu Store folder catalog. In the car the
+// Store reads the stick, checks the package's size and sha256 against the catalog, installs it and removes it again: this
+// program writes nothing to the head unit and needs no cable or SSH for it.
+macro_rules! cockpit_file {
+    ($ext:literal) => { concat!(env!("CARGO_MANIFEST_DIR"), "/screen-apps/built/max_cockpit@0.6.0", $ext) };
+}
+pub const COCKPIT_VERSION: &str = "0.6.0";
+const COCKPIT_TGZ: &[u8] = include_bytes!(cockpit_file!(".tgz"));
+const COCKPIT_PNG: &[u8] = include_bytes!(cockpit_file!(".png"));
+const COCKPIT_ENTRY: &str = include_str!(cockpit_file!(".json"));
+/// the stick folder the Store reads as a source (usb:<label>/mgu-repo/nbt-carplay)
+const COCKPIT_DIR: &str = "mgu-repo/nbt-carplay";
+
+/// the Store's catalog.json for the stick: the built entry, its package and icon beside it, checked against the bytes
+fn cockpit_catalog() -> R<Vec<u8>> {
+    let mut e: serde_json::Value = serde_json::from_str(COCKPIT_ENTRY).map_err(|e| format!("MAX Cockpit entry damaged: {e}"))?;
+    let art = &e["artifact"];
+    let name = art["name"].as_str().unwrap_or_default().to_string();
+    if e["id"] != "max_cockpit" || e["version"] != COCKPIT_VERSION || name != format!("max_cockpit@{COCKPIT_VERSION}.tgz")
+        || art["size"].as_u64() != Some(COCKPIT_TGZ.len() as u64) || art["sha256"] != crate::sha256_hex(COCKPIT_TGZ)
+        || e["iconSha256"] != crate::sha256_hex(COCKPIT_PNG) {
+        return Err("MAX Cockpit package damaged: it does not match its catalog entry.".into());
+    }
+    e["artifact"]["url"] = name.into(); // relative to the catalog, in the same folder
+    let doc = serde_json::json!({ "schema": 2, "components": [e] });
+    Ok((serde_json::to_string_pretty(&doc).map_err(|e| e.to_string())? + "\n").into_bytes())
+}
+
+pub fn cockpit_stick(o: &Opts) -> R<()> {
+    let catalog = cockpit_catalog()?;
+    let (root, fs) = crate::sshopen::pick_stick(o)?;
+    if !std::path::Path::new(&root).is_dir() {
+        return Err(format!("Cannot open the stick {root}: put it back in and try again. Nothing was copied."));
+    }
+    // the stick is only added to, never erased: FAT32, the file system every head unit reads
+    if !fs.eq_ignore_ascii_case("FAT32") {
+        return Err(format!("The stick {root} is {fs}: use a stick formatted FAT32 (Windows: right-click it, Format, FAT32). Nothing was copied."));
+    }
+    let dir = std::path::Path::new(&root).join(COCKPIT_DIR);
+    // only our own folder: an older MAX Cockpit there is replaced, nothing else on the stick is touched
+    if dir.is_dir() {
+        for f in std::fs::read_dir(&dir).map_err(|e| format!("Cannot open {}: {e}", dir.display()))?.flatten() {
+            let n = f.file_name().to_string_lossy().into_owned();
+            if n == "catalog.json" || n.starts_with("max_cockpit@") {
+                std::fs::remove_file(f.path()).map_err(|e| format!("Cannot replace {}: {e}", f.path().display()))?;
+            }
+        }
+    }
+    std::fs::create_dir_all(&dir).map_err(|e| format!("Cannot write {}: {e}", dir.display()))?;
+    for (name, data) in [
+        (format!("max_cockpit@{COCKPIT_VERSION}.tgz"), COCKPIT_TGZ),
+        (format!("max_cockpit@{COCKPIT_VERSION}.png"), COCKPIT_PNG),
+        ("catalog.json".to_string(), &catalog[..]),
+    ] {
+        let path = dir.join(&name);
+        std::fs::write(&path, data).map_err(|e| format!("Cannot write {}: {e}", path.display()))?;
+        if std::fs::read(&path).ok().as_deref() != Some(data) {
+            return Err(format!("The copy on the stick ({}) is not the same as the file: try another stick.", path.display()));
+        }
+    }
+    println!("MAX Cockpit {COCKPIT_VERSION} is on the stick {root} (folder {}), checked. Nothing else on it was changed.", COCKPIT_DIR.replace('/', "\\"));
+    println!("Take it out the safe way (Eject). It needs the mgu Store on the car (steps 1 and 2 above).");
+    println!("In the car: car parked, stick in the car's USB port. Apps > Store: MAX Cockpit shows up from the stick. Install.");
+    println!("Remove: in the Store, MAX Cockpit > Remove. It only reads the car; the one thing it sets is the ambient light colour for at most 4 minutes.");
+    Ok(())
+}
+
 /// a release zip's files by their own path; unsafe names refused
 fn zip_files_flat(data: &[u8], file: &str) -> R<Vec<(PathBuf, Vec<u8>)>> {
     let mut z = zip::ZipArchive::new(Cursor::new(data)).map_err(|e| format!("Payload damaged: {file} ({e})"))?;
@@ -572,6 +640,19 @@ mod tests {
             z.write_all(d).unwrap();
         }
         z.finish().unwrap().into_inner()
+    }
+
+    #[test]
+    fn cockpit_catalog_matches_its_package() {
+        let doc: serde_json::Value = serde_json::from_slice(&cockpit_catalog().unwrap()).unwrap();
+        let c = &doc["components"][0];
+        assert_eq!(doc["schema"], 2);
+        assert_eq!((c["id"].as_str(), c["kind"].as_str(), c["version"].as_str()), (Some("max_cockpit"), Some("app"), Some(COCKPIT_VERSION)));
+        assert_eq!(c["artifact"]["url"], c["artifact"]["name"]);
+        assert_eq!(c["artifact"]["sha256"], crate::sha256_hex(COCKPIT_TGZ));
+        assert_eq!(c["uninstallable"], true);
+        assert!(c.get("build").is_none(), "a built package, never built on the head unit");
+        assert_eq!(&COCKPIT_TGZ[..2], &[0x1f, 0x8b]);
     }
 
     #[test]

@@ -394,7 +394,7 @@ impl App {
         let (en_carplay, evo_aa) = (std::mem::take(&mut self.en_carplay), std::mem::take(&mut self.evo_aa)); // one job only too
         let radxa = action.starts_with("radxa");
         let remote = remote_target(&self.remote_addr, &self.remote_code);
-        let stick = action.starts_with("cic") || action == "ssh-stick";
+        let stick = action.starts_with("cic") || action == "ssh-stick" || action == "cockpit-stick";
         if !radxa && !stick && remote.is_none() && self.link_requested() { return; }
         let car = {
             let mut g = self.s.lock().unwrap();
@@ -1237,6 +1237,7 @@ impl eframe::App for App {
                         "mgu-ssh" => "MGU-SSH is open (as administrator): back up the coding first, then its one-click flow.",
                         "mgu-first-install" => "The mgu Store installer is open in its own window: answer its questions there.",
                         "mgu-uninstall" => "The mgu Store remover is open in its own window: it asks before it removes anything.",
+                        "cockpit-stick" => "MAX Cockpit is on the USB stick. In the car: stick in, Apps > Store, Install.",
                         "cic-remove" => "Remove stick ready. In the car: CIC fully started, stick into the glovebox USB, wait for the restart.",
                         "cic-result" => "The CIC's report is in the details below.",
                         "knob-fix" if log.contains("fix added") => "Controller fix added. The head unit is restarting: then try the iDrive controller in CarPlay.",
@@ -1439,8 +1440,9 @@ impl AppEntry {
 const EARLY: &str = "Early access: not yet tested on iDrive 6/7";
 const IDRIVE7_APPS: &str = "https://github.com/cauliflowermossgrape/idrive7-apps";
 const MGU_STORE: &str = "https://github.com/robertnisipeanu/mgu-store";
+const COCKPIT: &str = "https://github.com/kdrcoding/bmw-headunit-carplay/tree/main/screen-apps";
 
-static APPS: [AppEntry; 22] = [
+static APPS: [AppEntry; 23] = [
     app!("app-nbt", Nbt, "CarPlay + Android Auto", "JayJay3071, valinet, nanaisu (nbt-android-auto)", UPSTREAM,
         "Wired Apple CarPlay and Android Auto on the NBT screen, with the iDrive knob and the steering-wheel buttons.",
         "Needs REMOTE_HMI and TERMINAL_UI on in HU_NBT coding (E-Sys). After Install the NBT restarts: keep the ignition on \
@@ -1530,6 +1532,15 @@ static APPS: [AppEntry; 22] = [
         Store put on the head unit (it lists it and asks first). Once a day the Store sends an anonymous usage count: \
         Store > Settings > Share usage statistics turns it off.",
         new: true, btn: Btn::Pair(("mgu-first-install", "Open installer"), ("mgu-uninstall", "Remove"))),
+    app!("app-mgu-cockpit", Mgu, "MAX Cockpit (experimental)", "esysmax.com (this project, free)", COCKPIT,
+        "This car (VIN, model year), live fault memory of every unit (read only), ambient light colour, coding list, battery \
+        check, checklist, unit converter. iDrive 7 and 8.",
+        "Not yet confirmed on a real car. It needs the mgu Store (step 2). Put on USB stick copies it onto a FAT32 stick, \
+        in a folder of its own (nothing else on the stick changes); this laptop sends nothing to the car. In the car: \
+        parked, stick in, Apps > Store: MAX Cockpit shows up from the stick, Install. Remove it in the Store. It only reads \
+        the car; the one thing it sets is the ambient light colour, for at most 4 minutes, then the car takes its own back. \
+        No account, no internet.",
+        new: true, btn: Btn::Open("cockpit-stick", "Put on USB stick")),
     app!("app-mgu-redline", Mgu, "Redline, G-Force, timers, dyno", "cauliflowermossgrape (idrive7-apps)", IDRIVE7_APPS,
         "Rev bar and shift lights (also on the HUD), G-meter, 0-100 and drag timers, virtual dyno, brake test, oil warm-up guide.",
         "In the Store (source idrive7-apps), iDrive 7. They draw at 60 frames a second with their own renderer. Use them \
@@ -1628,7 +1639,7 @@ mod tests {
         use super::{Unit, APPS, EARLY};
         // every NBT EVO, EntryNav2 and iDrive 7/8 row says it; the original NBT's rows do not
         assert!(APPS.iter().all(|a| a.early() == (a.unit != Unit::Nbt)));
-        assert_eq!(APPS.iter().filter(|a| a.early()).count(), 20);
+        assert_eq!(APPS.iter().filter(|a| a.early()).count(), 21);
         let readme = include_str!("../README.md");
         assert!(readme.matches(EARLY).count() >= 6, "the README names the early-access line at the top and in each iDrive 6/7 section");
     }

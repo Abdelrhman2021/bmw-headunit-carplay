@@ -33,8 +33,10 @@ no licence check, talks to no server and sends nothing to the internet. Where ea
 - No BMW code ships: the car's app platform supplies its own `oap-sdk` module when the app is installed.
 - Not included: BMW security keys, any MGU unlock or flash tool, fault code texts from BMW software, and code from
   projects with no licence or a non-commercial licence.
-- To put the app on the car you need SSH on the head unit. MGU-SSH and the mgu Store (GPL-3.0) are other authors'
-  programs: this project only links to them (see "More apps from other authors" below) and never ships or changes them.
+- NBT CarPlay carries the built package (`screen-apps/built/`, made from these sources by `npm run payload`) and copies
+  it onto a USB stick; the mgu Store on the car installs it from there. MGU-SSH and the mgu Store (GPL-3.0) are other
+  authors' programs: this project only links to them (see "More apps from other authors" below) and never ships or
+  changes them.
 
 ## The NBT-SSH unlock file (built in, not GPL)
 

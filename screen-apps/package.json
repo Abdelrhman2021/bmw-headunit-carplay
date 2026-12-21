@@ -3,6 +3,7 @@
   "private": true,
   "scripts": {
     "build": "node kit/gen.mjs apps/max_cockpit",
+    "payload": "node kit/gen.mjs apps/max_cockpit --out built",
     "test": "node --test test/",
     "preview": "node kit/fake/preview.mjs"
   },

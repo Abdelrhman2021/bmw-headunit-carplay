@@ -688,3 +688,15 @@ test('car link: only reads and the light colour may go out', () => {
     [0x40, 0x2E, [0xDA, 0x5E, 0, 0, 50, 0, 0, 0, 0]],     // off is all 0
   ]) assert.equal(allowed(t, sid, d), false, sid.toString(16) + ' ' + d.join(','));
 });
+
+test('built/ (the copy NBT CarPlay puts on the USB stick) is exactly what the sources build: npm run payload after a change', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'emx-payload-'));
+  const here = path.dirname(fileURLToPath(import.meta.url));
+  const entry = buildApp(path.join(here, '..', 'apps', 'max_cockpit'), tmp);
+  const built = path.join(here, '..', 'built');
+  const names = fs.readdirSync(tmp).sort();
+  assert.deepEqual(fs.readdirSync(built).sort(), names, 'built/ holds only the current version');
+  for (const n of names) assert.ok(fs.readFileSync(path.join(built, n)).equals(fs.readFileSync(path.join(tmp, n))), n + ' is stale');
+  assert.equal(entry.artifact.size, fs.statSync(path.join(built, entry.artifact.name)).size);
+  fs.rmSync(tmp, { recursive: true, force: true });
+});

@@ -1,0 +1,58 @@
+{
+  "id": "max_cockpit",
+  "kind": "app",
+  "title": "MAX Cockpit",
+  "description": "Fault codes, coding list, battery check, checklist and more for your car, made for your car only.",
+  "author": "NBT CarPlay contributors",
+  "version": "0.6.0",
+  "artifact": {
+    "name": "max_cockpit@0.6.0.tgz",
+    "size": 64938,
+    "sha256": "aeea59ff56ad97aef85efb97a263406405ac1545100313830947e4fababb99b6"
+  },
+  "icon": "max_cockpit@0.6.0.png",
+  "iconSha256": "329c5abbd48171073d067c582297ca742dd55c21e4f39105bedf9bfeac076236",
+  "uninstallable": true,
+  "mguHmi": [
+    "ID7",
+    "ID8"
+  ],
+  "texts": {
+    "de": {
+      "title": "MAX Cockpit",
+      "description": "Fehlercodes, Codierliste, Batterie-Check, Checkliste und mehr, nur für Ihr Auto gemacht."
+    },
+    "es": {
+      "title": "MAX Cockpit",
+      "description": "Códigos de fallo, lista de codificación, batería, checklist y más, hecho solo para su coche."
+    },
+    "it": {
+      "title": "MAX Cockpit",
+      "description": "Codici errore, lista codifiche, batteria, checklist e altro, fatto solo per la tua auto."
+    },
+    "ja": {
+      "title": "MAX Cockpit",
+      "description": "故障コード、コーディング一覧、バッテリー確認、チェックリストなど。お使いの車専用です。"
+    },
+    "ko": {
+      "title": "MAX Cockpit",
+      "description": "고장 코드, 코딩 목록, 배터리 점검, 체크리스트 등. 내 차 전용입니다."
+    },
+    "ro": {
+      "title": "MAX Cockpit",
+      "description": "Coduri de eroare, listă de codări, baterie, checklist și altele, făcut doar pentru mașina ta."
+    },
+    "ru": {
+      "title": "MAX Cockpit",
+      "description": "Коды ошибок, список кодировок, проверка АКБ, чек-лист и другое, только для вашей машины."
+    },
+    "tr": {
+      "title": "MAX Cockpit",
+      "description": "Arıza kodları, kodlama listesi, akü kontrolü, kontrol listesi ve fazlası, sadece aracınız için."
+    },
+    "zh-CN": {
+      "title": "MAX Cockpit",
+      "description": "故障码、编码列表、电瓶检查、清单等,只为您的车制作。"
+    }
+  }
+}

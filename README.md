@@ -321,6 +321,7 @@ release, checked and never changed; **Install** puts it on, **Remove** takes it 
 | Doom | Freedoom, for when you are parked. |
 | Maps on cluster ([idrive-apps](https://github.com/robertnisipeanu/idrive-apps)) | Your phone's CarPlay or Android Auto map on the instrument cluster, and on the HUD (experimental). |
 | car-apps, System Monitor | More apps and tools (car-apps mostly iDrive 8). |
+| MAX Cockpit (this project, experimental) | This car's VIN and model year, fault memory read live, ambient light colour, coding list, battery check. Goes on the car from a USB stick (see "Screen apps" below). |
 
 1. **Turn SSH on (once per car):** Apps list > **iDrive 7/8** > **Open SSH tool**. Its author's MGU-SSH (checked,
    unchanged) opens as administrator: Windows asks, answer Yes.
@@ -348,9 +349,16 @@ MGU head unit): this car (VIN, short VIN, model year), the car's fault memory re
 colour (a timed colour the car drops by itself after 4 minutes), a coding list for 12 models, a battery check, a coding
 checklist and a unit converter. No account, no licence, no server: it never goes to the internet.
 
-- It needs root SSH on the head unit and the mgu Store's way of installing apps (see the iDrive 7 / 8 steps above).
-  This project does not ship either: it links to the authors' own releases.
-- Build the package: `cd screen-apps && npm ci && npm run build` (writes `dist/max_cockpit@<version>.tgz`).
+- **Put it on the car:** first the mgu Store (iDrive 7 / 8 steps 1 and 2 above). Then in this app: Apps list >
+  **iDrive 7/8** > **MAX Cockpit** > **Put on USB stick** (a FAT32 stick). It copies the app into a folder of its own
+  on the stick (`mgu-repo\nbt-carplay`) and changes nothing else there; this laptop sends nothing to the car. In the car:
+  parked, stick in, **Apps > Store**: MAX Cockpit shows up from the stick, **Install**. The Store checks the package
+  against its size and sha256 first. **Remove** it in the Store.
+- The app itself only reads the car; the one thing it sets is the ambient light colour, for at most 4 minutes, then the
+  car takes its own colour back. It cannot code, reset, flash or clear anything.
+- MGU-SSH and the mgu Store are other authors' programs: this project links to their own releases and never ships them.
+- Build the package: `cd screen-apps && npm ci && npm run build` (writes `dist/max_cockpit@<version>.tgz`). The copy
+  built into NBT CarPlay is `screen-apps/built/`: after a change, `npm run payload` (the tests fail while it differs).
 - Try it on the PC first, without a car: `node kit/fake/screen.mjs dist/max_cockpit@0.6.0.tgz --hmi ID8 --press goScan`.
 - Tests: `npm test` (the package, both screen layouts, every page on a fake head unit and a fake car, and that only
   reads and the ambient colour can reach the car).
