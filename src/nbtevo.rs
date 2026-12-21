@@ -47,11 +47,28 @@ const BACKUP_FILES: [&str; 8] = [
 const BACKUP_DIRS: [&str; 3] = ["/var/opt/hmi/data/rw/Plugins/CarPlayMenu", "/var/opt/hmi/data/rw/carplaymenu", "/var/opt/carplay-advanced-backups/originals"];
 const ISSUES: &str = "https://github.com/st1ng/nbtevo-carplay-advanced/issues";
 
-/// An NBT EVO: QNX with the ID5 HMI, on node hu-omap or hu-jacinto (an NBT has no ID5). Reads only.
-/// Some(prefix) runs a command on hu-omap: empty there, `on -f hu-omap ` from hu-jacinto (as the project's installer does).
 /// the start of the error when the head unit could not be told apart yet
 pub(crate) const NOT_YET: &str = "Could not tell yet whether this is an NBT or an NBT EVO";
+/// the start of the error on an NBT EVO without the iDrive 5 / 6 menu (owners' cars, 12-20: software 001.xxx, iDrive 4)
+pub(crate) const NO_ID5: &str = "This is an NBT EVO without iDrive 5 or 6 software";
+/// the start of the error on an EVO board this app does not know
+pub(crate) const ODD: &str = "This looks like an NBT EVO, but not one this app knows";
 
+/// Save logs on a head unit `detect` refuses: which boards, menu folders and versions it has. Reads only.
+pub(crate) fn save_unknown(nbt: &Nbt, error: &str) -> R<()> {
+    let seen = nbt.read("uname -a; echo; ls -l /opt/hmi /net/hu-omap/fs/sda0/opt/hmi 2>&1; echo; ls /net 2>&1; \
+        for d in /opt/hmi /net/hu-omap/fs/sda0/opt/hmi; do for f in $d/data/ro/version.txt $d/*/data/ro/version.txt; do \
+        test -f $f && echo && echo $f && cat $f; done; done; true")?;
+    let name = format!("nbt-evo-report-{}.txt", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0));
+    let path = std::env::current_dir().unwrap_or_default().join(name);
+    std::fs::write(&path, format!("NBT CarPlay {} head unit report\n{error}\n\n{seen}", env!("CARGO_PKG_VERSION")))
+        .map_err(|e| format!("cannot write {}: {e}", path.display()))?;
+    println!("{error}\n\nWhat the head unit says about itself:\n{seen}\nSaved: {}", path.display());
+    Ok(())
+}
+
+/// An NBT EVO: QNX with the ID5 HMI, on node hu-omap or hu-jacinto (an NBT has no ID5). Reads only.
+/// Some(prefix) runs a command on hu-omap: empty there, `on -f hu-omap ` from hu-jacinto (as the project's installer does).
 pub fn detect(nbt: &Nbt) -> R<Option<String>> {
     // one marker per line, each test on its own (no -o): a banner line or a picky test never shifts or hides an answer
     let out = nbt.read("echo S=$(uname -s); echo N=$(uname -n); test -d /opt/hmi/ID5 && echo EVO_ID5; \
@@ -65,7 +82,7 @@ pub fn detect(nbt: &Nbt) -> R<Option<String>> {
     if sys != "QNX" {
         return Ok(None);
     }
-    let odd = |seen: &str| format!("This looks like an NBT EVO, but not one this app knows (node {full_node}, {seen}). Nothing was written. \
+    let odd = |seen: &str| format!("{ODD} (node {full_node}, {seen}). Nothing was written. \
         Click Save logs and send the file to support at esysmax.com.");
     match (node, id5) {
         ("hu-omap", true) => Ok(Some(String::new())),
@@ -73,7 +90,8 @@ pub fn detect(nbt: &Nbt) -> R<Option<String>> {
         (_, true) => Err(odd("HMI folder found")),
         // an NBT EVO's hu-jacinto whose hu-omap is not answering yet looks like an NBT's Jacinto board: an NBT shows its
         // Intel board (hu-intel.nbt); with neither one it waits, it never guesses
-        ("hu-jacinto", false) if omap => Err(odd("HMI folder not found")),
+        ("hu-jacinto", false) if omap => Err(format!("{NO_ID5} (its iDrive 5 / 6 menu folder is not there; most likely iDrive 4, software 001.xxx). \
+            The NBT EVO apps here need iDrive 5 or 6, so there is nothing for this head unit yet. Nothing was written.")),
         ("hu-jacinto", false) if !intel => Err(format!("{NOT_YET} (node {full_node}: no hu-intel and no hu-omap board seen). Nothing was written. \
             Wait until iDrive has fully started (about 2 minutes after the ignition), then try again. Still this? Click Save logs and send the file to support at esysmax.com.")),
         _ => Ok(None),

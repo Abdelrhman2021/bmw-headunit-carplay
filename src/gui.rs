@@ -621,7 +621,8 @@ impl App {
                 step(ui, "3", "In the car: ignition on, ENET cable in, stick into the NBT's USB port (armrest), iDrive > Settings > \
                     Software update > Update software. iDrive then says \"Operation currently not available\" (or another error): normal. \
                     Leave the stick in 30 seconds, then restart the head unit: hold the volume knob until iDrive goes off and starts again \
-                    (about 30 seconds), stick still in. Wait about 2 minutes. Not \"ready\" under step 4 after 5 minutes: do step 3 again.");
+                    (about 30 seconds), stick still in. Wait about 2 minutes. Not \"ready\" under step 4 after 5 minutes: do step 3 again. \
+                    Still not: leave the stick in with the ignition on for 30 minutes, no restart (one owner's NBT needed that).");
                 step(ui, "4", "The line under the button says ready (port 31). Then make it permanent, so the stick is not needed again:");
                 let on31 = car.as_ref().is_some_and(|(_, p)| *p == 31);
                 let b = egui::Button::new(RichText::new("Make SSH permanent").size(17.0).strong().color(Color32::WHITE)).fill(BLUE).min_size(egui::vec2(ui.available_width(), 42.0));
@@ -634,7 +635,7 @@ impl App {
                     _ => "Waiting for the head unit on port 31 (steps 3 and 4).",
                 }).small());
                 step(ui, "5", "Install CarPlay on the Head unit tab (the stick may stay in). Later: stick out, lock the car and let it sleep; \
-                    from then on SSH answers on port 22 without the stick.");
+                    from then on SSH answers on port 22 without the stick. My BMW or remote lock stopped? Apps for NBT > BMW online services > Fix.");
             });
         });
     }
@@ -854,7 +855,7 @@ impl App {
                 }
                 Btn::Pair((first, first_label), (second, second_label)) => {
                     self.armed(ui, a.id, second_label, second, ctx);
-                    let sure = first.starts_with("knob"); // a fix restarts the head unit: asked twice
+                    let sure = first.starts_with("knob") || first.starts_with("online"); // a fix restarts the head unit: asked twice
                     if sure {
                         let key = first;
                         let armed = self.confirm == Some(key);
@@ -1164,7 +1165,7 @@ impl eframe::App for App {
                     "1. Windows laptop on its charger, ENET cable from the laptop to the car's OBD port.",
                     "2. Car battery good (or a charger on it), ignition ON, iDrive fully started.",
                     "3. SSH open on the NBT: the Open SSH tab (HU Tool unlock file on a USB stick in the NBT's USB port, armrest), or FeatureInstaller (FC).",
-                    "4. Coding: REMOTE_HMI and TERMINAL_UI on in HU_NBT (E-Sys).",
+                    "4. Coding: REMOTE_HMI on in HU_NBT (E-Sys; save the old coding first). TERMINAL_UI too if your NBT has it: some work without it. Never force it.",
                     "5. Click Check first, then Install on your app in the Apps list. Keep the ignition on 2 minutes after the restart.",
                     "6. Stick out, iPhone in (unlocked), tap Trust. First connection up to 3 minutes.",
                     "EntryNav2 (iDrive 6 'Entry' unit, F and G series): Android Auto and Apple CarPlay are separate apps in the Apps list (both can be on the car). Its SSH must already be open: the app tries EntryNav2's default password by itself, or type yours above. If Android Auto runs, stop it first in iDrive (Media > Android Auto).",
@@ -1241,7 +1242,9 @@ impl eframe::App for App {
                         "cic-result" => "The CIC's report is in the details below.",
                         "knob-fix" if log.contains("fix added") => "Controller fix added. The head unit is restarting: then try the iDrive controller in CarPlay.",
                         "knob-unfix" if log.contains("fix removed") => "Controller fix removed. The head unit is restarting.",
-                        "knob-fix" | "knob-unfix" => "Nothing was changed: the reason is in the details below.",
+                        "online-fix" if log.contains("online fix done") => "Fixed. The head unit is restarting: My BMW and remote lock should come back after a few minutes.",
+                        "online-undo" if log.contains("fix undone") => "Undone. The head unit is restarting.",
+                        "online-fix" | "online-undo" | "knob-fix" | "knob-unfix" => "Nothing was changed: the reason is in the details below.",
                         "ssh-open" => "SSH set for good. Install CarPlay now; later let the car sleep: SSH then answers on port 22.",
                         _ => "Done.",
                     };
@@ -1440,10 +1443,10 @@ const EARLY: &str = "Early access: not yet tested on iDrive 6/7";
 const IDRIVE7_APPS: &str = "https://github.com/cauliflowermossgrape/idrive7-apps";
 const MGU_STORE: &str = "https://github.com/robertnisipeanu/mgu-store";
 
-static APPS: [AppEntry; 22] = [
+static APPS: [AppEntry; 23] = [
     app!("app-nbt", Nbt, "CarPlay + Android Auto", "JayJay3071, valinet, nanaisu (nbt-android-auto)", UPSTREAM,
         "Wired Apple CarPlay and Android Auto on the NBT screen, with the iDrive knob and the steering-wheel buttons.",
-        "Needs REMOTE_HMI and TERMINAL_UI on in HU_NBT coding (E-Sys). After Install the NBT restarts: keep the ignition on \
+        "Coding: REMOTE_HMI on in HU_NBT (TERMINAL_UI too if your NBT has it, never forced). After Install the NBT restarts: keep the ignition on \
         2 minutes. Then plug the phone into the armrest USB port (iPhone unlocked, tap Trust); the first connection takes up \
         to 3 minutes. It adds its own program files; BMW's software stays as it is. Remove takes its files off and restarts the NBT."),
     app!("app-nbt-knob", Nbt, "iDrive controller fix", "NBT CarPlay", "",
@@ -1451,6 +1454,12 @@ static APPS: [AppEntry; 22] = [
         "Fix adds one setting line for the controller and restarts the NBT: then try the controller in CarPlay. \
         Undo takes the line out again and restarts.",
         btn: Btn::Pair(("knob-fix", "Fix"), ("knob-unfix", "Undo"))),
+    app!("app-nbt-online", Nbt, "BMW online services", "NBT CarPlay", "",
+        "Only if My BMW, remote lock, BMW Online or the automatic clock stopped after you opened SSH with the USB stick.",
+        "The stick's unlock file stays on the NBT and blocks BMW's online connection. Fix stops it from starting and restarts \
+        the NBT; CarPlay stays. It needs SSH on port 22 (Make SSH permanent) and stops if that is missing. Undo puts it back. \
+        Owners fixed their cars this way; SSH gone afterwards = use the stick again.",
+        new: true, btn: Btn::Pair(("online-fix", "Fix"), ("online-undo", "Undo"))),
     app!("app-evo-ssh", Evo, "Turn SSH on (once per car)", "Xayanix (nbt-evo-ssh-unlocker)", "https://github.com/Xayanix/nbt-evo-ssh-unlocker",
         "Its author's tool turns root SSH on over the ENET cable. NBT EVO software 007.xxx only: the app checks that first.",
         "The app first reads the head unit's software version (read only): anything but 007.xxx is refused, because the \

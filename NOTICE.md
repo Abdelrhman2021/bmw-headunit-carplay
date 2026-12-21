@@ -58,9 +58,9 @@ When Apple CarPlay is picked for an EntryNav2 head unit, the installer puts Entr
 (<https://github.com/oguzkarcan/EntryNav2-CarPlay>). It is not part of this program: the installer downloads the
 project's official release archive when it is not on the PC yet and refuses any other file.
 
-- release: <https://github.com/oguzkarcan/EntryNav2-CarPlay/releases/tag/v0.4.1>
-- file: `entrynav2-carplay-v0.4.1-armhf.tar.gz`
-- sha256: `04ec7dcf66d42deadddace49f41f085a8498a202640d27006f5e9e40154ce716` (as published in the release's SHA256SUMS)
+- release: <https://github.com/oguzkarcan/EntryNav2-CarPlay/releases/tag/v0.4.2>
+- file: `entrynav2-carplay-v0.4.2-armhf.tar.gz`
+- sha256: `c22a8905ce1ba46e983d211b6f8d1eedf1d7d93eb779f74c6d2e6318706bfcb8` (as published in the release's SHA256SUMS)
 
 It is sent unchanged and its own installer and uninstaller do the work. It is licensed under the GNU General Public
 License v3.0 or later, except platform files derived from EntryNav2-Android-Auto, which stay under the PolyForm

@@ -58,7 +58,8 @@ debug serial port; here they run over the SSH the HU Tool stick opens, so no ser
    Update software. iDrive then says "Operation currently not available" (or another error): normal. Leave the stick
    in 30 seconds, then restart the head unit: hold the volume knob until iDrive goes off and starts again (about
    30 seconds), stick still in. About 2 minutes later SSH answers on port 31 and the app finds it. No green light after
-   5 minutes: do this step again.
+   5 minutes: do this step again. Still nothing: leave the stick in with the ignition on for 30 minutes, no restart (one
+   owner's NBT needed that).
 4. **Make SSH permanent**: the app types the guide's lines in `sysetshell` (`connect`, `login Diagnose`,
    `setk SYS_DEBUG=0x01`, `store`), reads the value back and stores only if every answer was clean. Then Install.
    Afterwards: stick out, lock the car and let it sleep; from then on SSH answers on port 22 without the stick.
@@ -69,13 +70,20 @@ debug serial port; here they run over the SSH the HU Tool stick opens, so no ser
 |---|---|---|
 | Unlock file | HU Tool (built in, with its author's permission) | A small update file for the NBT. |
 | USB stick | This app | Formats the stick FAT32 (after a second click; removable USB only), copies the file as `UPD12345.bin`, reads it back. |
-| Software update | The head unit | iDrive reads the stick, the file starts SSH on port 31 (and turns the head unit's firewall off). iDrive shows "Operation currently not available" or another error: normal, nothing was flashed. |
+| Software update | The head unit | iDrive reads the stick, the file starts SSH on port 31 (and turns the head unit's firewall off). The file stays on the head unit after the stick is out: see *BMW online services* below. iDrive shows "Operation currently not available" or another error: normal, nothing was flashed. |
 | Connect | This app | Finds the head unit on port 31 and logs in with the head unit's default password by itself. Check and Install already work now, while the stick is in ("USB mode"). |
 | Make permanent | This app | Sets `SYS_DEBUG` to 1 so SSH stays on port 22 after the car sleeps, without the stick. A refused step stops before anything is saved ("Nothing was written"): you stay in USB mode and can still install. |
 
 **Which head units:** the original NBT (iDrive 4). Not NBT EVO (iDrive 5 / 6) and not EntryNav2: their SSH is opened
-another way, and this app does not do it. If the head unit gives no port 31 after the update, the stick or the file is
+another way (their rows in the Apps list say how). If the head unit gives no port 31 after the update, the stick or the file is
 the problem: the stick must hold only that one file, FAT32, and the update must be started from iDrive's menu.
+
+**My BMW, remote lock, BMW Online or the automatic clock stopped after the unlock?** The unlock file keeps starting with the
+head unit and switches off the filter BMW's own online connection runs through. Apps > NBT > **BMW online services** >
+**Fix** moves the file's start entry (`/var/opt/sys/srm.cfg`) aside and restarts the head unit; CarPlay stays. It needs SSH
+on port 22 (step 4 done, car slept once) and changes nothing without it. **Undo** puts the entry back. Found by owners of
+the [nbt-android-auto](https://github.com/JayJay3071/nbt-android-auto/issues/195) project, who got their services back this
+way; not tried on a car by us. SSH gone afterwards? The stick opens it again. Command line: `online-fix`, `online-undo`.
 
 At your own risk. BMW's dealer diagnostic may then list a fault that the head unit was accessed. Command line:
 `NBT-CarPlay ssh-stick [--file X.bin] [--drive E:]` and `NBT-CarPlay ssh-open`.
@@ -180,7 +188,7 @@ NBT-CarPlay install|check|logs|reboot|uninstall|radxa-sd|radxa-setup|radxa-check
 1. Windows laptop on its charger, ENET cable from the laptop to the car's OBD port.
 2. Car battery good (or a charger on it), ignition ON, iDrive fully started.
 3. SSH open on the NBT. A stock NBT has it closed: open it once with the **Open SSH** tab (HU Tool unlock file on a USB stick in the NBT's USB port, armrest), or with FeatureInstaller and a feature code (FC). Not sure? Click **Save logs**: with no head unit it saves a connection report that says what is missing.
-4. Coding: REMOTE_HMI and TERMINAL_UI on in HU_NBT (E-Sys).
+4. Coding: REMOTE_HMI on in HU_NBT (E-Sys; save the old coding first). TERMINAL_UI too if your NBT has it: some don't, and CarPlay works there with REMOTE_HMI alone. If your tool refuses TERMINAL_UI, leave it: never force it.
 5. Click **Check** first, then **Install** on your app in the Apps list. Keep the ignition on 2 minutes after the restart.
 6. Stick out, iPhone in (unlocked), tap Trust. The first connection takes up to 3 minutes.
 
@@ -194,7 +202,6 @@ get Android Auto, wireless or over USB, from the open-source
 do it: **Install** on **Android Auto** in the EntryNav2 group of the Apps list. **Apple CarPlay** (next section) is its
 own app there; both can be on the same car.
 - Its SSH must already be open. The app logs in by itself with EntryNav2's public default password; if your head unit has another one (from BMW or your SSH unlock), type it in the app.
-- Its SSH must already be open: type the root password that came with that unlock (none is built in).
 - Install follows the project's own guide, step by step: the official release archive (version 1.1.0, sha256
   checked) is copied to the head unit's memory, every file is checked with its MD5SUMS, the car's loader checks every
   library, and the package's own compatibility check runs. One blocking point and nothing is installed. Only then are
@@ -216,10 +223,9 @@ USB (wireless is still being tested), from the open-source
 Media > Apple CarPlay and sits next to Android Auto. **New and still being tested:** some cars restarted by themselves
 with it ([issue #11](https://github.com/oguzkarcan/EntryNav2-CarPlay/issues/11)); if yours keeps restarting, click
 Uninstall.
-- Its SSH must already be open. The app logs in by itself with EntryNav2's public default password; if your head unit has another one, type it in the app.
-- Its SSH must already be open: type the root password that came with that unlock (none is built in).
+- Its SSH must already be open. The app logs in by itself with EntryNav2's public default password; if your head unit has another one (from BMW or your SSH unlock), type it in the app.
 - Install runs the project's own steps, the ones its README and its own iPhone installer use: the official release
-  archive (version 0.4.1, sha256 checked) goes to the head unit's memory and is unpacked there, the package's
+  archive (version 0.4.2, sha256 checked) goes to the head unit's memory and is unpacked there, the package's
   compatibility check runs (one blocking point and nothing is installed), its installer rehearses, then installs in
   safe mode. That installer backs up every file it changes. The files are read back and the head unit restarts (the
   screen can stay black about 3 minutes).
@@ -244,6 +250,8 @@ The same buttons do it; the app sees which head unit is on the cable.
 
 ![NBT CarPlay on an NBT EVO: Check says what to do](docs/screenshot-nbtevo.png)
 
+- **iDrive 5 or 6 software only.** An NBT EVO with iDrive 4 (software 001.xxx) is recognised, and the app says that nothing
+  here is for it yet. **Save logs** works there and says which software it has.
 - Its SSH must already be open, and CarPlay must already work (and the car be coded for apps for its menu). Type the root
   password of your SSH access when asked (none is built in).
 - The app reads the head unit's software and finds it by hash in the project's own list, as the project's installer
@@ -407,7 +415,7 @@ CIC software **C1A or C16A**, with the car's speakers and the iDrive controller.
 You are at home; the customer is at the car with their own laptop.
 
 - The customer needs: a Windows laptop on its charger, an ENET cable (OBD to laptop), a good car battery, the ignition
-  on, SSH open (FeatureInstaller, or the HU Tool SSH stick in the NBT's USB port), and REMOTE_HMI + TERMINAL_UI coded on (you can code that remotely).
+  on, SSH open (FeatureInstaller, or the HU Tool SSH stick in the NBT's USB port), and REMOTE_HMI coded on, TERMINAL_UI too if the NBT has it (you can code that remotely).
 
 ### Way A: the installer stays on your PC
 

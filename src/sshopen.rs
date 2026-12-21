@@ -355,6 +355,55 @@ pub(crate) fn make_permanent(nbt: &Nbt, host: &str, port: u16) -> R<()> {
     Ok(())
 }
 
+/// The unlock file's start-up entry on the head unit. It stays there after the stick is out, and every 15 s its libsrm.so
+/// runs `pfctl -d` (and sshd on port 31). BMW's own online connection (nat_NAD) lives in that packet filter, so with it off
+/// My BMW, remote lock, BMW Online and the automatic clock stop. Found and fixed by owners (nbt-android-auto issues #179
+/// and #195, NBT_O16255A): srm.cfg out of the way + a restart, with SSH on port 22; undone by putting the name back.
+const SRM: &str = "/var/opt/sys/srm.cfg";
+const SRM_OFF: &str = "/var/opt/sys/srm.cfg.off";
+
+/// the start of every refusal of the online fix (main.rs explains them)
+pub(crate) const ONLINE: &str = "BMW online fix";
+
+/// srm.cfg is the unlock file's own: BMW's or another tool's start-up entry is never touched
+fn unlock_entry(cfg: &str) -> bool {
+    cfg.contains("<SRM-config>") && cfg.contains("/../var/opt/sys/libsrm<")
+}
+
+/// the unlock file's start-up entry is active on this head unit (reads only)
+pub(crate) fn online_blocked(nbt: &Nbt) -> R<bool> {
+    Ok(unlock_entry(&nbt.read(&format!("cat {SRM} 2>/dev/null"))?))
+}
+
+/// Moves the entry aside (undo: back). true = changed, restart next. `on_stick`: this login runs on port 31, which the fix
+/// closes, so it is refused there: SSH must have proven itself on port 22 first.
+pub(crate) fn online_fix(nbt: &Nbt, undo: bool, on_stick: bool) -> R<bool> {
+    let (from, to) = if undo { (SRM_OFF, SRM) } else { (SRM, SRM_OFF) };
+    let has = |p: &str| -> R<String> { nbt.read(&format!("cat {p} 2>/dev/null")) };
+    let cfg = has(from)?;
+    if cfg.trim().is_empty() {
+        println!("{}", if undo { "The BMW online fix is not on this head unit: nothing to undo." }
+            else { "The SSH unlock file is not active on this head unit: this fix is not needed. Nothing was changed." });
+        return Ok(false);
+    }
+    if !unlock_entry(&cfg) {
+        return Err(format!("{ONLINE}: {from} is not the unlock file's own entry. Nothing was changed."));
+    }
+    if !undo && on_stick {
+        return Err(format!("{ONLINE}: SSH answers only on port 31, and this fix closes port 31. Nothing was changed."));
+    }
+    if undo && !has(SRM)?.trim().is_empty() {
+        return Err(format!("{ONLINE}: the unlock file is active already. Nothing was changed."));
+    }
+    nbt.run(&format!("mv {from} {to}"), b"", true)?;
+    if has(to)? != cfg || !has(from)?.is_empty() {
+        return Err(format!("{ONLINE}: the head unit did not take the change. Click the button again."));
+    }
+    println!("{}", if undo { "BMW online fix undone: the unlock file starts again with the head unit (SSH also on port 31)." }
+        else { "BMW online fix done: the unlock file no longer starts with the head unit. From now on SSH answers on port 22 only." });
+    Ok(true)
+}
+
 /// true: stored, false: was already 1
 fn steps(c: &mut Console) -> R<bool> {
     let nothing = |e: String| format!("{e}. Nothing was written.");
@@ -405,6 +454,15 @@ fn steps(c: &mut Console) -> R<bool> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn unlock_entry_is_the_built_in_files_own() {
+        let at = BUILT_IN.windows(12).position(|w| w == b"<SRM-config>").unwrap();
+        let cfg = String::from_utf8_lossy(&BUILT_IN[at..at + 267]).into_owned();
+        assert!(unlock_entry(&cfg));
+        assert!(!unlock_entry(""));
+        assert!(!unlock_entry(&cfg.replace("/../var/opt/sys/libsrm", "libother")));
+    }
+
     #[test]
     fn answers_read() {
         assert_eq!(parse_value("getk SYS_DEBUG\nSYS_DEBUG = 0x00000001\nsyset:> "), Some(1));

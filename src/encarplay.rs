@@ -9,16 +9,16 @@ use crate::{ask, official_package, parse_df_avail, safe_name, Nbt, Opts, Package
 use std::io::{Read, Write};
 use std::path::PathBuf;
 
-pub const VERSION: &str = "0.4.1";
+pub const VERSION: &str = "0.4.2";
 /// where its author wants feedback and bug reports
 pub const ISSUES: &str = "https://github.com/oguzkarcan/EntryNav2-CarPlay/issues/new/choose";
 pub const PACKAGE: Package = Package {
     prefix: "entrynav2-carplay-v",
     ext: ".tar.gz",
-    file: "entrynav2-carplay-v0.4.1-armhf.tar.gz",
-    url: "https://github.com/oguzkarcan/EntryNav2-CarPlay/releases/download/v0.4.1/entrynav2-carplay-v0.4.1-armhf.tar.gz",
+    file: "entrynav2-carplay-v0.4.2-armhf.tar.gz",
+    url: "https://github.com/oguzkarcan/EntryNav2-CarPlay/releases/download/v0.4.2/entrynav2-carplay-v0.4.2-armhf.tar.gz",
     // as published in the release's SHA256SUMS
-    sha256: "04ec7dcf66d42deadddace49f41f085a8498a202640d27006f5e9e40154ce716",
+    sha256: "c22a8905ce1ba46e983d211b6f8d1eedf1d7d93eb779f74c6d2e6318706bfcb8",
     sha_hook: "NBT_TEST_ENCP_SHA256",
     url_hook: "NBT_ENCP_URL",
     what: "Apple CarPlay package (EntryNav2)",
