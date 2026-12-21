@@ -42,6 +42,8 @@ const NATIVE_DIR: &str = "/fs/ram3/nbt-aa-native";
 /// the package's restart guard for this start of the head unit: "blocked" = started without the service
 const GUARD_RAM: &str = "/fs/ram3/nbt-aa-guard";
 pub const DEFAULT_PASSWORD: &str = "ts&SK412";
+/// the public default EntryNav2 root password (published in shinjy0720 MINI-Custom-App-Installer), tried after the NBT one
+pub const ENTRYNAV2_PASSWORD: &str = "Entry0?Evo!1";
 const SLOT_MARK: &str = "unproven";
 const SLOT_PROVEN: &str = "proven";
 const TRIES: u32 = 3;
@@ -1906,9 +1908,11 @@ fn password_candidates(o: &Opts) -> Vec<String> {
             }
         }
     }
-    // the public default NBT root password (published in valinet nbt-aacp WORKFLOW.md), always tried last
-    if !v.iter().any(|p| p == DEFAULT_PASSWORD) {
-        v.push(DEFAULT_PASSWORD.to_string());
+    // the public default NBT root password (published in valinet nbt-aacp WORKFLOW.md), then the EntryNav2 one, always tried last
+    for d in [DEFAULT_PASSWORD, ENTRYNAV2_PASSWORD] {
+        if !v.iter().any(|p| p == d) {
+            v.push(d.to_string());
+        }
     }
     v
 }

@@ -1167,7 +1167,7 @@ impl eframe::App for App {
                     "4. Coding: REMOTE_HMI and TERMINAL_UI on in HU_NBT (E-Sys).",
                     "5. Click Check first, then Install on your app in the Apps list. Keep the ignition on 2 minutes after the restart.",
                     "6. Stick out, iPhone in (unlocked), tap Trust. First connection up to 3 minutes.",
-                    "EntryNav2 (iDrive 6 'Entry' unit, F and G series): Android Auto and Apple CarPlay are separate apps in the Apps list (both can be on the car). Its SSH must already be open: type the root password that came with that unlock. If Android Auto runs, stop it first in iDrive (Media > Android Auto).",
+                    "EntryNav2 (iDrive 6 'Entry' unit, F and G series): Android Auto and Apple CarPlay are separate apps in the Apps list (both can be on the car). Its SSH must already be open: the app tries EntryNav2's default password by itself, or type yours above. If Android Auto runs, stop it first in iDrive (Media > Android Auto).",
                     "NBT EVO (iDrive 5 / 6): only for cars where CarPlay ALREADY works - this does NOT activate CarPlay. Two apps in the Apps list: CarPlay Advanced (full-screen CarPlay, knob, directions in the cluster and HUD) or Android Auto (NBT-AAD, runs on CarPlay's Wi-Fi). One of them at a time: to change, click Remove on the one that is on first. Its SSH must already be open: type that root password.",
                     "Remote: any remote-desktop app the customer already has (or likes) works - they share the code, you connect.",
                 ] {
@@ -1576,7 +1576,7 @@ impl Unit {
             Unit::Nbt => "NBT: BMW and MINI 2013-2016, iDrive 4. ENET cable. SSH closed? Install opens it with a USB stick.",
             Unit::Evo => "NBT EVO: iDrive 5 and 6, 2016-2019. ENET cable. SSH closed? One of the first two rows turns it on; \
                 SSH already open: its root password above.",
-            Unit::EntryNav2 => "EntryNav2: the iDrive 6 'Entry' unit, F and G series. ENET cable. SSH must already be open: type its root password above (from BMW or your earlier SSH unlock). No free unlock tool for EntryNav2 yet.",
+            Unit::EntryNav2 => "EntryNav2: the iDrive 6 'Entry' unit, F and G series. ENET cable. SSH must already be open. The app logs in by itself with EntryNav2's default password; another one (from BMW or your SSH unlock): type it above.",
             Unit::Mgu => "iDrive 7 / 8 (MGU head unit), most G series from 2019. Two steps: turn SSH on once (first row), \
                 then the mgu Store: every app is picked on the car's screen.",
         }

@@ -145,7 +145,7 @@ If it helps you, give their projects a star on GitHub.
 
 - It finds the head unit on the ENET cable by itself (ports 22 and 31).
 - It logs in as root. It tries the password you type, then `password.txt` / `known-passwords.txt` next to
-  the exe, then the public default.
+  the exe, then the public defaults (NBT's, then EntryNav2's).
 - It shows the head unit's SSH key (SHA256) in every job. Give it back with `--host-key SHA256:...` (or in the Remote
   install section of the window) and the app logs in only to that head unit: a different one is refused before the
   password is sent. A restart through the gateway is only done for a car on this laptop's own cable, never over a
@@ -193,7 +193,7 @@ get Android Auto, wireless or over USB, from the open-source
 [EntryNav2-Android-Auto](https://github.com/Jiraiya43/EntryNav2-Android-Auto) project by Jiraiya43. The same buttons
 do it: **Install** on **Android Auto** in the EntryNav2 group of the Apps list. **Apple CarPlay** (next section) is its
 own app there; both can be on the same car.
-- Its SSH must already be open: type its root password in the app (from BMW or your earlier SSH unlock; none is built in, and there is no free EntryNav2 unlock tool yet).
+- Its SSH must already be open. The app logs in by itself with EntryNav2's public default password; if your head unit has another one (from BMW or your SSH unlock), type it in the app.
 - Its SSH must already be open: type the root password that came with that unlock (none is built in).
 - Install follows the project's own guide, step by step: the official release archive (version 1.1.0, sha256
   checked) is copied to the head unit's memory, every file is checked with its MD5SUMS, the car's loader checks every
@@ -216,7 +216,7 @@ USB (wireless is still being tested), from the open-source
 Media > Apple CarPlay and sits next to Android Auto. **New and still being tested:** some cars restarted by themselves
 with it ([issue #11](https://github.com/oguzkarcan/EntryNav2-CarPlay/issues/11)); if yours keeps restarting, click
 Uninstall.
-- Its SSH must already be open: type its root password in the app (from BMW or your earlier SSH unlock; none is built in).
+- Its SSH must already be open. The app logs in by itself with EntryNav2's public default password; if your head unit has another one, type it in the app.
 - Its SSH must already be open: type the root password that came with that unlock (none is built in).
 - Install runs the project's own steps, the ones its README and its own iPhone installer use: the official release
   archive (version 0.4.1, sha256 checked) goes to the head unit's memory and is unpacked there, the package's
