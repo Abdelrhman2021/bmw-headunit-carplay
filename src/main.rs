@@ -1432,16 +1432,28 @@ pub(crate) fn hello_code(host: &str, port: u16, code: Option<&str>) -> Option<[u
 
 /// A Windows program by its full path (never a same-named exe next to this one), with no console window:
 /// this exe is windows_subsystem, so every console child would flash its own window.
+/// On macOS: maps Windows program names to their macOS equivalents.
 pub(crate) fn system_cmd(rel: &str) -> std::process::Command {
-    let windir = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into());
-    #[allow(unused_mut)]
-    let mut c = std::process::Command::new(PathBuf::from(windir).join(rel));
     #[cfg(windows)]
     {
+        let windir = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into());
+        let mut c = std::process::Command::new(PathBuf::from(windir).join(rel));
         use std::os::windows::process::CommandExt;
         c.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+        return c;
     }
-    c
+    #[cfg(not(windows))]
+    {
+        let name = std::path::Path::new(rel).file_stem().unwrap_or_default().to_string_lossy().to_lowercase();
+        let program = match name.as_ref() {
+            "explorer" => "open",
+            "notepad" => "open",
+            "arp" => "arp",
+            "cmd" => "echo", // `cmd /c ver` has no macOS equivalent; connection_report handles this
+            _ => rel,
+        };
+        std::process::Command::new(program)
+    }
 }
 
 /// where a head unit may answer: the NBT's usual address, the EntryNav2's, then every link-local neighbour
@@ -1478,7 +1490,7 @@ fn port_state(host: &str, port: u16) -> &'static str {
 }
 
 /// an arp -a block header ("Interface: 169.254.3.4 --- 0x5"; the word changes with the language, " --- 0x" does
-/// not): the laptop's address of that block
+/// not): the laptop's address of that block (Windows format only)
 fn arp_header(l: &str) -> Option<Ipv4Addr> {
     l.contains(" --- 0x").then(|| l.split_whitespace().find_map(|w| w.parse().ok()))?
 }
@@ -1488,18 +1500,37 @@ fn car_block(ip: Ipv4Addr, car_ifs: &[Ipv4Addr]) -> bool {
     ip.octets()[..2] == [169, 254] || car_ifs.contains(&ip)
 }
 
+/// parse an IP from macOS arp -a format: "? (169.254.1.2) at a0:b1:c2:d3:e4:f5 on en0 ..."
+fn arp_macos_ip(l: &str) -> Option<Ipv4Addr> {
+    let start = l.find('(')? + 1;
+    let end = l[start..].find(')')? + start;
+    l[start..end].parse().ok()
+}
+
 /// the cable's blocks of arp -a: the laptop's ENET address and what answered on the cable (no other network)
 fn enet_arp(text: &str, car_ifs: &[Ipv4Addr]) -> String {
     let mut out = String::new();
-    let mut on = false;
-    for l in text.lines() {
-        let t = l.trim();
-        if t.contains(" --- 0x") {
-            on = arp_header(t).is_some_and(|ip| car_block(ip, car_ifs));
+    if cfg!(windows) {
+        let mut on = false;
+        for l in text.lines() {
+            let t = l.trim();
+            if t.contains(" --- 0x") {
+                on = arp_header(t).is_some_and(|ip| car_block(ip, car_ifs));
+            }
+            if on && !t.is_empty() {
+                out.push_str(t);
+                out.push('\n');
+            }
         }
-        if on && !t.is_empty() {
-            out.push_str(t);
-            out.push('\n');
+    } else {
+        // macOS: "? (IP) at MAC on iface" — no block headers, each line stands alone
+        for l in text.lines() {
+            if let Some(ip) = arp_macos_ip(l) {
+                if car_block(ip, car_ifs) {
+                    out.push_str(l.trim());
+                    out.push('\n');
+                }
+            }
         }
     }
     out
@@ -1507,32 +1538,65 @@ fn enet_arp(text: &str, car_ifs: &[Ipv4Addr]) -> String {
 
 /// the devices of the cable's blocks (arp -a): no broadcast or multicast, not the laptop itself
 fn arp_neighbours(text: &str, car_ifs: &[Ipv4Addr]) -> Vec<String> {
-    let (mut v, mut on) = (Vec::new(), false);
-    for l in text.lines().map(str::trim) {
-        if let Some(ip) = arp_header(l) {
-            on = car_block(ip, car_ifs);
-            continue;
+    let mut v = Vec::new();
+    if cfg!(windows) {
+        let mut on = false;
+        for l in text.lines().map(str::trim) {
+            if let Some(ip) = arp_header(l) {
+                on = car_block(ip, car_ifs);
+                continue;
+            }
+            let Some(ip) = l.split_whitespace().next().and_then(|w| w.parse::<Ipv4Addr>().ok()) else { continue };
+            let o = ip.octets();
+            let broadcast = if o[..2] == [169, 254] { o[2..] == [255, 255] } else { o[3] == 255 };
+            if on && !ip.is_multicast() && !ip.is_broadcast() && !broadcast && !v.contains(&ip.to_string()) {
+                v.push(ip.to_string());
+            }
         }
-        let Some(ip) = l.split_whitespace().next().and_then(|w| w.parse::<Ipv4Addr>().ok()) else { continue };
-        let o = ip.octets();
-        let broadcast = if o[..2] == [169, 254] { o[2..] == [255, 255] } else { o[3] == 255 };
-        if on && !ip.is_multicast() && !ip.is_broadcast() && !broadcast && !v.contains(&ip.to_string()) {
-            v.push(ip.to_string());
+    } else {
+        // macOS: "? (IP) at MAC on iface" — flat list, filter by link-local or car network
+        for l in text.lines() {
+            let Some(ip) = arp_macos_ip(l) else { continue };
+            if l.contains("(incomplete)") { continue; }
+            let o = ip.octets();
+            let broadcast = if o[..2] == [169, 254] { o[2..] == [255, 255] } else { o[3] == 255 };
+            if !ip.is_multicast() && !ip.is_broadcast() && !broadcast
+                && car_block(ip, car_ifs)
+                && !v.contains(&ip.to_string())
+            {
+                v.push(ip.to_string());
+            }
         }
     }
     v
 }
 
 fn arp_text() -> String {
-    system_cmd(r"System32\arp.exe").arg("-a").output().map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).unwrap_or_default()
+    #[cfg(windows)]
+    { system_cmd(r"System32\arp.exe").arg("-a").output().map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).unwrap_or_default() }
+    #[cfg(not(windows))]
+    { std::process::Command::new("arp").arg("-a").output().map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).unwrap_or_default() }
 }
 
-/// the laptop's IPv4 addresses from ipconfig (every language writes "IPv4" on that line); no loopback
+/// the laptop's IPv4 addresses from ipconfig / ifconfig; no loopback
 fn local_ipv4s(text: &str) -> Vec<Ipv4Addr> {
-    let mut v: Vec<Ipv4Addr> = text.lines().filter(|l| l.contains("IPv4"))
-        .filter_map(|l| l.rsplit(':').next()?.split(|c: char| !(c.is_ascii_digit() || c == '.')).find_map(|w| w.parse().ok()))
-        .filter(|ip: &Ipv4Addr| !ip.is_loopback() && !ip.is_unspecified())
-        .collect();
+    let mut v: Vec<Ipv4Addr> = if cfg!(windows) {
+        // Windows ipconfig: every language writes "IPv4" on that line
+        text.lines().filter(|l| l.contains("IPv4"))
+            .filter_map(|l| l.rsplit(':').next()?.split(|c: char| !(c.is_ascii_digit() || c == '.')).find_map(|w| w.parse().ok()))
+            .filter(|ip: &Ipv4Addr| !ip.is_loopback() && !ip.is_unspecified())
+            .collect()
+    } else {
+        // macOS/Unix ifconfig: "inet 169.254.12.34 netmask ..."
+        text.lines()
+            .filter_map(|l| {
+                let l = l.trim();
+                if !l.starts_with("inet ") || l.starts_with("inet6 ") { return None; }
+                l.split_whitespace().nth(1)?.parse::<Ipv4Addr>().ok()
+            })
+            .filter(|ip| !ip.is_loopback() && !ip.is_unspecified())
+            .collect()
+    };
     v.dedup();
     v
 }
@@ -1584,7 +1648,12 @@ pub(crate) fn car_networks() -> Vec<(Ipv4Addr, Ipv4Addr)> {
             return v.clone();
         }
     }
-    let text = system_cmd(r"System32\ipconfig.exe").output().map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).unwrap_or_default();
+    let text = {
+        #[cfg(windows)]
+        { system_cmd(r"System32\ipconfig.exe").output().map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).unwrap_or_default() }
+        #[cfg(not(windows))]
+        { std::process::Command::new("ifconfig").output().map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).unwrap_or_default() }
+    };
     let found = discover(&local_ipv4s(&text), Duration::from_millis(1500));
     *LAST.lock().unwrap() = Some((Instant::now(), found.clone()));
     found
@@ -1628,10 +1697,16 @@ fn diagnose_connection(o: &Opts, error: &str) -> (String, u16, String) {
     let cars = car_networks();
     let car_ifs: Vec<Ipv4Addr> = cars.iter().map(|c| c.0).collect();
     let gateways: Vec<String> = cars.iter().map(|c| c.1.to_string()).collect();
-    let ver = system_cmd(r"System32\cmd.exe").args(["/c", "ver"]).output().map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).unwrap_or_default();
+    let ver = {
+        #[cfg(windows)]
+        { system_cmd(r"System32\cmd.exe").args(["/c", "ver"]).output().map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).unwrap_or_default() }
+        #[cfg(not(windows))]
+        { std::process::Command::new("sw_vers").output().map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).unwrap_or_default() }
+    };
     let mut hosts = vec![o.host.clone()];
     hosts.extend(car_hosts().into_iter().filter(|h| h != &o.host));
-    let mut r = format!("NBT CarPlay {} connection report\nWindows: {ver}\nError: {error}\n\nBMW gateways (vehicle discovery):\n", env!("CARGO_PKG_VERSION"));
+    let os_label = if cfg!(windows) { "Windows" } else { "macOS" };
+    let mut r = format!("NBT CarPlay {} connection report\n{os_label}: {ver}\nError: {error}\n\nBMW gateways (vehicle discovery):\n", env!("CARGO_PKG_VERSION"));
     if cars.is_empty() {
         r.push_str("  none answered\n");
     }
@@ -2751,5 +2826,51 @@ mod tests {
     #[test]
     fn hsfz_reset_frame() {
         assert_eq!(hsfz_frame(1, &[0xF4, 0x63, 0x11, 0x01]), vec![0, 0, 0, 4, 0, 1, 0xF4, 0x63, 0x11, 0x01]);
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn local_ipv4s_macos_ifconfig() {
+        let text = "en0: flags=8863<UP,BROADCAST,SMART,RUNNING,SIMPLEX,MULTICAST> mtu 1500\n\
+            \tinet 169.254.12.34 netmask 0xffff0000 broadcast 169.254.255.255\n\
+            \tinet6 fe80::1 prefixlen 64 scopeid 0x4\n\
+            lo0: flags=8049<UP,LOOPBACK,RUNNING,MULTICAST> mtu 16384\n\
+            \tinet 127.0.0.1 netmask 0xff000000\n";
+        let ips = local_ipv4s(text);
+        assert_eq!(ips, vec!["169.254.12.34".parse::<Ipv4Addr>().unwrap()]);
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn arp_macos_ip_parsing() {
+        assert_eq!(arp_macos_ip("? (169.254.1.2) at a0:b1:c2:d3:e4:f5 on en0 ifscope [ethernet]"),
+            Some("169.254.1.2".parse::<Ipv4Addr>().unwrap()));
+        assert_eq!(arp_macos_ip("? (169.254.255.255) at ff:ff:ff:ff:ff:ff on en0 ifscope [ethernet]"),
+            Some("169.254.255.255".parse::<Ipv4Addr>().unwrap()));
+        assert_eq!(arp_macos_ip("not an arp line"), None);
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn arp_neighbours_macos_format() {
+        let text = "? (169.254.1.2) at a0:b1:c2:d3:e4:f5 on en0 ifscope [ethernet]\n\
+            ? (169.254.255.255) at ff:ff:ff:ff:ff:ff on en0 ifscope [ethernet]\n\
+            ? (192.168.1.1) at b0:c1:d2:e3:f4:05 on en1 ifscope [ethernet]\n";
+        let neighbours = arp_neighbours(text, &[]);
+        assert_eq!(neighbours, vec!["169.254.1.2".to_string()]);
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn system_cmd_maps_explorer_to_open() {
+        let cmd = system_cmd("explorer.exe");
+        assert_eq!(cmd.get_program(), "open");
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn system_cmd_maps_notepad_to_open() {
+        let cmd = system_cmd(r"System32\notepad.exe");
+        assert_eq!(cmd.get_program(), "open");
     }
 }
