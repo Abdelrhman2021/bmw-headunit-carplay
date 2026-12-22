@@ -313,8 +313,9 @@ fn verdict(report: &str, pl: &Plugin) -> Result<String, String> {
             (step 1), click Prepare CIC stick, plug it in again.".into());
     }
     if has("INSTALLED_REBOOTING") || has("INSTALLED_REBOOT_DEFERRED") || has("UP_TO_DATE_NO_REBOOT") {
-        return Ok("CarPlay is installed. Stick out, CD/Multimedia > CarPlay > Connect, iPhone into the glovebox USB. \
-            No CarPlay in that menu? The coding is missing: REMOTE_HMI = aktiv.".into());
+        return Ok(format!("CarPlay is installed. Stick out, CD/Multimedia > CarPlay > Connect, iPhone into the glovebox USB. \
+            No CarPlay in that menu? Check the coding: REMOTE_HMI = aktiv. It is on already? Then it is a known bug on some CIC \
+            software (B1003-500-0947B), being worked on: {}/issues/33.", pl.project));
     }
     Err(format!("The installer did not finish (the CIC was switched off or the stick pulled too early?). {again}"))
 }

@@ -29,6 +29,7 @@ const ENCARPLAY: &str = "https://github.com/oguzkarcan/EntryNav2-CarPlay";
 const NBTEVO: &str = "https://github.com/st1ng/nbtevo-carplay-advanced";
 const NBTAAD: &str = "https://github.com/Sq00ky/Supra-iDrive6-Android-Auto";
 const HUDPLUS: &str = "https://github.com/LeongKY/HUD-Plus";
+const MYNBT: &str = "https://github.com/Kammelleon/myNBT-iD4-Apps";
 const ID6APPS: &str = "https://github.com/CalgonDD/Custom-ID6-Apps";
 const ADAPTER_CIC: &str = "https://www.tp-link.com/us/home-networking/usb-adapter/archer-t2ub-nano/";
 const ADAPTER: &str = "https://www.tp-link.com/us/home-networking/usb-adapter/archer-t2u-nano/";
@@ -103,6 +104,7 @@ fn about(ui: &mut egui::Ui) {
                 ("NBT (iDrive 4)", &[
                     ("JayJay3071, Valentin Radu, nanaisu", "nbt-android-auto: CarPlay, Android Auto", UPSTREAM),
                     ("aurimelisprojects", "nbt-wireless: wireless CarPlay, Android Auto", WIRELESS),
+                    ("Kammelleon", "myNBT iD4 Apps: gauges, timer, G-Force", MYNBT),
                     ("HU Tool's author", "NBT-SSH unlock file in Open SSH, with permission", ""),
                 ][..]),
                 ("NBT EVO (iDrive 5 / 6)", &[
@@ -211,8 +213,12 @@ fn about(ui: &mut egui::Ui) {
                 Noncommercial License 1.0.0: not for commercial use.\n\
                 Required Notice: Copyright 2026 nbtevo-carplay-advanced contributors\n\
                 Required Notice: Copyright (c) 2026 nanaisu - NBT-AAD (https://github.com/Sq00ky/Supra-iDrive6-Android-Auto)\n\
+                myNBT Apps Manager {} by Kammelleon (NBT): the official release, checked against its sha256 and opened unchanged; it \
+                installs the apps itself. GPL-3.0, with a PolyForm Noncommercial part (Required Notice: Copyright (c) 2026 nanaisu - \
+                NBT-AAD): not for commercial use as a whole.\n\
                 ID6 Apps {} by CalgonDD (NBT EVO): its own installer, the official release, checked against its sha256 and opened \
-                unchanged; it installs the apps itself. MIT License; the third-party licences are in its folder.\n\
+                unchanged; it installs the apps itself. PolyForm Strict License 1.0.0: free for personal use, never sold, copied on \
+                or installed for payment. Required Notice: Copyright (c) 2026 CalgonDD (https://github.com/CalgonDD/Custom-ID6-Apps)\n\
                 BoostDeck, ShiftDeck and Engine Fault Codes {} by CallMeLewis (EntryNav-Apps, EntryNav2): each its official release \
                 archive, checked against its sha256 and installed unchanged by its own setup.sh. MIT License.\n\
                 mgu Store by Robert Nisipeanu and IterioDev (iDrive 7 / 8): its own installer ({}), the official release, checked \
@@ -224,9 +230,9 @@ fn about(ui: &mut egui::Ui) {
                 with anything sold.\n\
                 MGU-SSH {} by cauliflowermossgrape (idrive7-8-ssh-root, iDrive 7 / 8): its official release, checked against its \
                 sha256 and opened unchanged; it turns root SSH on itself. The Unlicense (public domain).",
-                crate::extras::HUD_VERSION, crate::extras::ID6_VERSION, crate::extras::EN_VERSION, crate::extras::MGU_VERSION,
+                crate::extras::HUD_VERSION, crate::extras::MYNBT_VERSION, crate::extras::ID6_VERSION, crate::extras::EN_VERSION, crate::extras::MGU_VERSION,
                 crate::extras::BAV_SSH_VERSION, crate::extras::MGU_SSH_VERSION));
-            for u in [HUDPLUS, ID6APPS, ENAPPS, MGU_STORE, IDRIVE7_APPS, BAVSSH] {
+            for u in [HUDPLUS, MYNBT, ID6APPS, ENAPPS, MGU_STORE, IDRIVE7_APPS, BAVSSH] {
                 link(ui, u, u);
             }
         });
@@ -744,7 +750,7 @@ impl App {
                             qa(ui, "CarPlay opens by itself and you don't want that", "Stick in again: menu > Config > Auto-open: OFF.");
                             qa(ui, "Nothing happens when the stick is in", "Wait until the CIC has fully started (2 min), then plug in. Use the \
                                 glovebox port. Make the stick again with this app; try another stick (USB 2, 32 GB or less).");
-                            qa(ui, "No CarPlay in the CD/Multimedia menu", "The coding is missing: REMOTE_HMI = aktiv in CIC / HU_CIC. \
+                            qa(ui, "No CarPlay in the CD/Multimedia menu", "Check the coding: REMOTE_HMI = aktiv in CIC / HU_CIC. It is on already? A known bug of CarPlay on CIC software B1003-500-0947B, not your car: wait for its next version. \
                                 Then plug the stick in once more. Read CIC result says if the install itself worked.");
                             qa(ui, "CarPlay is in the menu, the iPhone does not connect", "No MFi files on the stick (Read CIC result says so), \
                                 the iPhone not in the glovebox port, or a charge-only cable. iPhone: Settings > General > CarPlay must be allowed. \
@@ -1247,6 +1253,7 @@ impl eframe::App for App {
                         "ssh-stick" => "USB stick ready. Now steps 3 and 4 in the car.",
                         "cic-stick" => "CIC stick ready. Now step 3 in the car.",
                         "id6-installer" => "The ID6 App Installer is open: tick your apps there. Leave MStrobe and MApps off.",
+                        "mynbt-apps" => "The myNBT Apps Manager is opening: Connect, pick your apps. Leave its CarPlay alone, yours stays.",
                         "bav-ssh" => "Bavarian SSH Client is open: leave Car IP blank, Enable SSH, then Check here.",
                         "evo-ssh" => "NBT EVO software 007.xxx: the SSH tool is open. A charger on the car, then its steps.",
                         "mgu-ssh" => "MGU-SSH is open (as administrator): back up the coding first, then its one-click flow.",
@@ -1463,7 +1470,7 @@ const EARLY: &str = "Early access: not yet tested on iDrive 6/7";
 const IDRIVE7_APPS: &str = "https://github.com/cauliflowermossgrape/idrive7-apps";
 const MGU_STORE: &str = "https://github.com/robertnisipeanu/mgu-store";
 
-static APPS: [AppEntry; 25] = [
+static APPS: [AppEntry; 26] = [
     app!("app-nbt", Nbt, "CarPlay + Android Auto", "JayJay3071, valinet, nanaisu (nbt-android-auto)", UPSTREAM,
         "Wired Apple CarPlay and Android Auto on the NBT screen, with the iDrive knob and the steering-wheel buttons.",
         "Coding: REMOTE_HMI on in HU_NBT (TERMINAL_UI too if your NBT has it, never forced). After Install the NBT restarts: keep the ignition on \
@@ -1481,6 +1488,13 @@ static APPS: [AppEntry; 25] = [
         "Car parked. Click Try it now, phone unlocked: CarPlay or Android Auto comes up by itself, the first time in a minute or two. It worked? \
         Start with car. If the NBT restarts twice within 3 minutes of a start, wireless switches itself off and the cable still works.",
         new: true, btn: Btn::Pair(("wireless-start", "Try it now"), ("wireless-enable", "Start with car"))),
+    app!("app-nbt-mynbt", Nbt, "myNBT Apps (pick yours)", "Kammelleon (myNBT-iD4-Apps)", MYNBT,
+        "Apps under Vehicle information: performance dashboard, acceleration timer, trip and fuel, G-Force, boost (N55).",
+        "Coding: REMOTE_HMI and TERMINAL_UI on in HU_NBT. Opens its author's own app manager on this laptop (checked, unchanged). In it: \
+        the magnifier finds the head unit, type its root password, Connect, pick an app, Install, Restart NBT; ignition on for 2 minutes \
+        after that. Apps come off in the same manager. Leave its \"Android Auto and CarPlay\" alone: it would replace the CarPlay \
+        installed here. Not yet tried by us next to our CarPlay.",
+        new: true, btn: Btn::Open("mynbt-apps", "Open app manager")),
     app!("app-nbt-knob", Nbt, "iDrive controller fix", "NBT CarPlay", "",
         "Only if CarPlay works but the iDrive controller does nothing in it (older NBT software).",
         "Fix adds one setting line for the controller and restarts the NBT: then try the controller in CarPlay. \
@@ -1525,8 +1539,8 @@ static APPS: [AppEntry; 25] = [
         new: true, app: Some("hudplus")),
     app!("app-evo-id6", Evo, "ID6 Apps (pick yours)", "CalgonDD (Custom-ID6-Apps)", ID6APPS,
         "14 apps under My Vehicle: boost, shift light, temperatures, fault codes, service history, 0-100 timer and more. iDrive 6.",
-        "Opens its author's own installer on this laptop (checked, unchanged). In it: Find car, the root password, your screen \
-        size (most cars 1280 x 480), Connect, Check compatibility, tick your apps, Install selected apps, Restart iDrive. Apps \
+        "Opens its author's own installer on this laptop (checked, unchanged). In it: Find car (it fills in \
+        the password and the screen size), add your apps, Install, then restart iDrive with the volume knob. Apps \
         come off in the same installer. Leave MStrobe and MApps off: they flash the car's outside lights.",
         new: true, btn: Btn::Open("id6-installer", "Open installer")),
     app!("app-en-aa", EntryNav2, "Android Auto", "Jiraiya43 (EntryNav2-Android-Auto)", ENTRYNAV2,

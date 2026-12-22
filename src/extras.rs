@@ -5,7 +5,8 @@
 //! - EntryNav2: BoostDeck, ShiftDeck and Engine Fault Codes by CallMeLewis (https://github.com/CallMeLewis/EntryNav-Apps,
 //!   MIT), each its own archive with its own setup.sh, run as the project's docs/INSTALLING.md says (check, install;
 //!   uninstall keeps the settings).
-//! - NBT EVO: ID6 Apps by CalgonDD (https://github.com/CalgonDD/Custom-ID6-Apps, MIT): its own Windows installer is opened,
+//! - NBT: myNBT iD4 Apps by Kammelleon (https://github.com/Kammelleon/myNBT-iD4-Apps): its own Apps Manager is opened.
+//! - NBT EVO: ID6 Apps by CalgonDD (https://github.com/CalgonDD/Custom-ID6-Apps, PolyForm Strict): its own Windows installer is opened,
 //!   the user ticks the apps there (it fits each app to the car's screen and checks the car's software itself).
 //! Every command is a fixed text: nothing typed or read from the car goes into one.
 use crate::{official_package, Nbt, Opts, Package, LINK, R};
@@ -46,14 +47,22 @@ pub static EN_APPS: [EnApp; 3] = [
     en_app!("engine-codes", "EngineCodes", "Engine Fault Codes", "ac4aae694b3aab983de040c106060de8e360acabe941580c102aee015b8c768a", "NBT_TEST_ENGINECODES_SHA256", "NBT_ENGINECODES_URL"),
 ];
 
-pub const ID6_VERSION: &str = "2.0.1";
+pub const ID6_VERSION: &str = "2.1.0";
 pub const ID6_PACKAGE: Package = Package {
     prefix: "id6-app-installer-windows", ext: ".zip", file: "ID6-App-Installer-Windows-x64.zip",
-    url: "https://github.com/CalgonDD/Custom-ID6-Apps/releases/download/v2.0.1/ID6-App-Installer-Windows-x64.zip",
-    sha256: "5eb7eae281296122196015dd09fb4bd223dadbc29312f8ab63578a6b1c31534d",
+    url: "https://github.com/CalgonDD/Custom-ID6-Apps/releases/download/v2.1.0/ID6-App-Installer-Windows-x64.zip",
+    sha256: "f3ca45dc924315bbf607910a0224c7122cffc31a5fee3b9f9169b3c8586f81f8",
     sha_hook: "NBT_TEST_ID6_SHA256", url_hook: "NBT_ID6_URL", what: "ID6 App Installer (NBT EVO)",
 };
 const ID6_EXE: &str = "ID6 App Installer.exe";
+
+pub const MYNBT_VERSION: &str = "1.2.0";
+pub const MYNBT_PACKAGE: Package = Package {
+    prefix: "mynbt-apps-manager", ext: ".exe", file: "myNBT-Apps-Manager-1.2.0.exe",
+    url: "https://github.com/Kammelleon/myNBT-iD4-Apps/releases/download/v1.2.0/myNBT-Apps-Manager-1.2.0.exe",
+    sha256: "6e615a2c52822186f06a5af3f4d56ef019253598fb0b9d30e18cf804440de093",
+    sha_hook: "NBT_TEST_MYNBT_SHA256", url_hook: "NBT_MYNBT_URL", what: "myNBT Apps Manager (NBT)",
+};
 
 /// Bavarian SSH Client (NBT EVO): free, by its own author at ssh.bavarian-aa.uk. Its page names the sha256 of each download;
 /// the download name has no version in it, so a new release there fails this check until the pin below is moved.
@@ -277,9 +286,34 @@ pub fn id6_open(o: &Opts) -> R<()> {
     if crate::test_hook("NBT_TEST_NO_LAUNCH").is_none() {
         std::process::Command::new(&exe).current_dir(&dir).spawn().map_err(|e| format!("could not open {ID6_EXE}: {e}"))?;
     }
-    println!("Opened. In it: Find car, then the head unit's root password, your screen size (most cars 1280 x 480), \
-        Connect, Check compatibility, tick the apps you want, Install selected apps, Restart iDrive.");
+    println!("Opened. In it: Find car (it fills in the usual password; yours is another one: For experts), add the apps you \
+        want, Install. When it says the files are verified, restart iDrive with the volume knob.");
     println!("Leave MStrobe and MApps off: they flash the car's outside lights.");
+    Ok(())
+}
+
+/// myNBT Apps Manager (original NBT): the author's own portable program, checked and opened unchanged where it lies.
+pub fn mynbt_open(o: &Opts) -> R<()> {
+    // a copy in its own folder: the manager updates itself by replacing its own file, and that update has to stay
+    let dir = o.exe_dir.join("packages").join("myNBT-Apps-Manager");
+    let exe = dir.join("myNBT-Apps-Manager.exe");
+    if exe.is_file() {
+        println!("myNBT Apps Manager by Kammelleon: the copy already here (it updates itself): {}", exe.display());
+    } else {
+        println!("The myNBT Apps Manager is about 110 MB: the first time this takes a minute.");
+        let from = official_package(&o.exe_dir, &MYNBT_PACKAGE)?;
+        let tmp = dir.join("new.part"); // whole or not at all
+        std::fs::create_dir_all(&dir).and_then(|_| std::fs::copy(&from, &tmp)).and_then(|_| std::fs::rename(&tmp, &exe))
+            .map_err(|e| format!("cannot save {}: {e}", exe.display()))?;
+        println!("myNBT Apps Manager {MYNBT_VERSION} by Kammelleon: checked, unchanged: {}", exe.display());
+    }
+    if crate::test_hook("NBT_TEST_NO_LAUNCH").is_none() {
+        std::process::Command::new(&exe).current_dir(&dir).spawn().map_err(|e| format!("could not open {}: {e}", MYNBT_PACKAGE.file))?;
+    }
+    println!("Opened (it can take some seconds). In it: the magnifier finds the head unit, type its root password (the NBT \
+        default is {}), Connect, pick an app, Install, then Restart NBT. Keep the ignition on for 2 minutes after the restart.",
+        crate::DEFAULT_PASSWORD);
+    println!("Leave its \"Android Auto and CarPlay\" alone: that is another version and would replace the CarPlay installed here.");
     Ok(())
 }
 

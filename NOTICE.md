@@ -167,10 +167,18 @@ Each is its project's official release, checked against its sha256 and never cha
 - BoostDeck, ShiftDeck and Engine Fault Codes from EntryNav-Apps by CallMeLewis
   (<https://github.com/CallMeLewis/EntryNav-Apps>), release v0.1.3, each its own `*-0.1.3-armhf.tar`, installed by its
   own `setup.sh`. MIT License (Copyright (c) 2026 ID6 Apps contributors; full text in `packages/README.txt`).
-- ID6 Apps by CalgonDD (<https://github.com/CalgonDD/Custom-ID6-Apps>), release v2.0.1,
-  `ID6-App-Installer-Windows-x64.zip`, sha256 `5eb7eae281296122196015dd09fb4bd223dadbc29312f8ab63578a6b1c31534d`.
+- myNBT Apps Manager by Kammelleon (<https://github.com/Kammelleon/myNBT-iD4-Apps>), release v1.2.0,
+  `myNBT-Apps-Manager-1.2.0.exe`, sha256 `6e615a2c52822186f06a5af3f4d56ef019253598fb0b9d30e18cf804440de093`.
+  Not in the release zip: downloaded when its button is clicked and opened unchanged; it installs the apps itself.
+  GPL-3.0-only with an author attribution term; its readers contain a PolyForm Noncommercial 1.0.0 part, so a release
+  as a whole is for noncommercial use only.
+  Required Notice: Copyright (c) 2026 nanaisu - NBT-AAD (https://github.com/Sq00ky/Supra-iDrive6-Android-Auto).
+- ID6 Apps by CalgonDD (<https://github.com/CalgonDD/Custom-ID6-Apps>), release v2.1.0,
+  `ID6-App-Installer-Windows-x64.zip`, sha256 `f3ca45dc924315bbf607910a0224c7122cffc31a5fee3b9f9169b3c8586f81f8`.
   Not in the release zip: downloaded when its button is clicked, unpacked unchanged next to the app and opened; it
-  installs the apps itself. MIT License (Copyright (c) 2026 CalgonDD); its third-party licences are in its folder.
+  installs the apps itself. PolyForm Strict License 1.0.0 (free for personal use; not sold, copied on or installed for
+  payment); its third-party licences are in its folder.
+  Required Notice: Copyright (c) 2026 CalgonDD (https://github.com/CalgonDD/Custom-ID6-Apps).
 
 - mgu Store by Robert Nisipeanu and IterioDev (<https://github.com/robertnisipeanu/mgu-store>), its Windows installer
   `mgu-install-windows-x64.exe.gz` from the release named `installer` (published 2026-11-01), sha256

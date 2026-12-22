@@ -4,10 +4,13 @@ A free one-click Windows installer that puts CarPlay / Android Auto on BMW NBT (
 Advanced Settings on NBT EVO (iDrive 5 / 6: it improves CarPlay that already works, it does not activate it) and Android Auto or Apple CarPlay on EntryNav2 head units, from the ENET cable or remotely. **[Download the latest version](../../releases/latest)**
 
 **New: Apple CarPlay on CIC (iDrive 3, BMW 2009-2013)**, from a USB stick, no cable and no SSH:
-[CIC steps and the 3 checks](#carplay-on-cic). **New: more apps** (HUD Plus, ID6 Apps, BoostDeck, ShiftDeck, Engine
+[CIC steps and the 3 checks](#carplay-on-cic). **New: more apps** (myNBT Apps, HUD Plus, ID6 Apps, BoostDeck, ShiftDeck, Engine
 Fault Codes, and the mgu Store with every iDrive 7 / 8 app): [see the list](#more-apps-hud-plus-id6-apps-boostdeck-shiftdeck-engine-fault-codes-idrive-78).
 
 Free for everyone: no licence, no account.
+
+> **Coming in the next version, not in the download yet:** wireless CarPlay on the original NBT, myNBT Apps, CIC CarPlay
+> 2026.12.16 with its menu on the car's screen, and ID6 Apps 2.1.0. They are described below; our own car test comes first.
 
 > **Early access: not yet tested on iDrive 6/7** (NBT EVO, EntryNav2, iDrive 7 / 8). Every app for those head units is its author's
 > official release, but this app's steps for them were never proven on a real car of that kind. Only the original NBT
@@ -341,8 +344,9 @@ release, checked and never changed; **Install** puts it on, **Remove** takes it 
 
 | App | Head unit | What it does | After install |
 |---|---|---|---|
+| [myNBT Apps](https://github.com/Kammelleon/myNBT-iD4-Apps) by Kammelleon | NBT (iDrive 4) | Performance dashboard, acceleration timer, trip and fuel, G-Force, boost and torque (N55B30 only). Needs `REMOTE_HMI` and `TERMINAL_UI` coded. | **Open app manager** opens its author's own manager (checked, unchanged): find the head unit, root password, Connect, pick an app, Install, Restart NBT, ignition on for 2 minutes. Then **Vehicle information** in iDrive. Leave its **Android Auto and CarPlay** alone: it would replace the CarPlay installed here. |
 | [HUD Plus](https://github.com/LeongKY/HUD-Plus) by LeongKY | NBT EVO with the factory HUD | More head-up display pages: shift light, navigation, driving data. The HUD layout (wide F15 or F30) is found by itself. Tested on X5 F15 and 3 Series F30. | My Vehicle > HUD Plus > tick **HUD+ Enable**. Untick it before you update or remove. |
-| [ID6 Apps](https://github.com/CalgonDD/Custom-ID6-Apps) by CalgonDD | NBT EVO, iDrive 6 | 14 apps: boost, shift light, temperatures, fault codes, service history, 0-100 timer and more. | **Open installer** opens its author's own installer (checked, unchanged): Find car, root password, screen size, Connect, Check compatibility, tick your apps, Install selected apps, Restart iDrive. Leave **MStrobe** and **MApps** off: they flash the car's outside lights. |
+| [ID6 Apps](https://github.com/CalgonDD/Custom-ID6-Apps) by CalgonDD | NBT EVO, iDrive 6 | 14 apps: boost, shift light, temperatures, fault codes, service history, 0-100 timer and more. | **Open installer** opens its author's own installer (checked, unchanged): Find car, add your apps, Install, restart iDrive with the volume knob. Leave **MStrobe** and **MApps** off: they flash the car's outside lights. |
 | [BoostDeck](https://github.com/CallMeLewis/EntryNav-Apps) by CallMeLewis | EntryNav2 | Eight live engine readings (boost, air-fuel ratio, temperatures). Made on a B58. | My Vehicle > BoostDeck |
 | [ShiftDeck](https://github.com/CallMeLewis/EntryNav-Apps) | EntryNav2 | Rev bar with shift lights, and road speed. | My Vehicle > ShiftDeck |
 | [Engine Fault Codes](https://github.com/CallMeLewis/EntryNav-Apps) | EntryNav2 | Read and clear the engine's fault codes. | My Vehicle > Engine Fault Codes |
@@ -392,7 +396,7 @@ The Store sends an anonymous usage count once a day; Store > Settings > **Share 
 ## CIC head units (iDrive 3): CarPlay and Android Auto
 
 BMW 2009-2013 with **CIC**. No cable to the car and no SSH: the app makes one USB stick and the CIC installs from it
-by itself. Open the **CIC** tab (or, in the Apps list, **Make USB stick** under CIC) and pick **Apple CarPlay** or
+(CarPlay: from a menu on its screen). Open the **CIC** tab (or, in the Apps list, **Make USB stick** under CIC) and pick **Apple CarPlay** or
 **Android Auto** at the top.
 
 ### CarPlay on CIC
@@ -430,7 +434,7 @@ without the B has no Bluetooth and does not work on a CIC.
 | Nothing happens with the stick in | Wait until the CIC has fully started, then plug in. Glovebox port. Make the stick again; try another stick (USB 2, 32 GB or less). |
 | The menu says "CIC Unsupported" | With Install CarPlay in the menu: the coding is missing (`REMOTE_HMI = aktiv`). With only Extract FS0 and Close: your CIC software is not known to CarPlay yet. Nothing is changed. |
 | CarPlay opens by itself | Stick in again: menu > Config > **Auto-open: OFF**. |
-| No CarPlay in CD/Multimedia | Coding missing: `REMOTE_HMI = aktiv`. Read CIC result says if the install itself worked. |
+| No CarPlay in CD/Multimedia | Check the coding: `REMOTE_HMI = aktiv`. **Read CIC result** says if the install itself worked. Both fine? On CIC software B1003-500-0947B it is a [known bug of the CarPlay project](https://github.com/wdijahah/bmw-cic-mmi/issues/33), not your car: wait for its next version. |
 | CarPlay in the menu, the iPhone does not connect | MFi files missing (Read CIC result says so), iPhone not in the glovebox port, or a charge-only cable. iPhone: Settings > General > CarPlay must be allowed. |
 | No sound in calls or Siri | Code `SVS = aktiv`. |
 | "This CIC's software is not supported" | CarPlay knows most 2009-2012 CIC software, not all ([list](https://github.com/wdijahah/bmw-cic-mmi/blob/main/cpl/README.md)). Nothing is broken; ask for yours on the project page. |
