@@ -30,6 +30,7 @@ const NBTEVO: &str = "https://github.com/st1ng/nbtevo-carplay-advanced";
 const NBTAAD: &str = "https://github.com/Sq00ky/Supra-iDrive6-Android-Auto";
 const HUDPLUS: &str = "https://github.com/LeongKY/HUD-Plus";
 const ID6APPS: &str = "https://github.com/CalgonDD/Custom-ID6-Apps";
+const ADAPTER_CIC: &str = "https://www.tp-link.com/us/home-networking/usb-adapter/archer-t2ub-nano/";
 const ADAPTER: &str = "https://www.tp-link.com/us/home-networking/usb-adapter/archer-t2u-nano/";
 const WIRELESS: &str = "https://github.com/aurimelisprojects/nbt-wireless";
 const BAVSSH: &str = "https://ssh.bavarian-aa.uk/";
@@ -725,6 +726,9 @@ impl App {
                         }
                         ui.label("not working? Stick back in this laptop: it tells you what to do.");
                     });
+                    if cp {
+                        ui.hyperlink_to("Wireless on CIC, get the adapter: TP-Link Archer T2UB Nano (the one WITH Bluetooth)", ADAPTER_CIC);
+                    }
                 });
                 egui::Frame::group(ui.style()).inner_margin(10.0).show(ui, |ui| {
                     ui.set_width(ui.available_width());
@@ -744,6 +748,7 @@ impl App {
                                 Wait 2 minutes the first time.");
                             qa(ui, "No sound in calls or Siri", "Code SVS = aktiv in CIC / HU_CIC.");
                             qa(ui, "Wireless CarPlay", "Needs a USB Wi-Fi + Bluetooth stick with the RTL8821CU chip (TP-Link Archer T2UB Nano). \
+                                The T2U Nano (no B, no Bluetooth) is for the original NBT and does not work here. \
                                 Get wired CarPlay working first.");
                             qa(ui, "\"This CIC's software is not supported\"", "CarPlay knows most 2009-2012 CIC software, not all. Nothing \
                                 is broken; ask for yours on the project page below.");

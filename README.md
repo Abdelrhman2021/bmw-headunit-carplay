@@ -208,7 +208,8 @@ You need:
 
 - **CarPlay + Android Auto** from this app, already working with the cable.
 - The USB Wi-Fi adapter [**TP-Link Archer T2U Nano (AC600)**](https://www.tp-link.com/us/home-networking/usb-adapter/archer-t2u-nano/), straight into the USB port, no hub. The only one its
-  author tried. Not the look-alikes with Bluetooth (T2UB Nano, AX900): they have another chip.
+  author tried. Not the look-alikes with Bluetooth (T2UB Nano, AX900): they have another chip. (A CIC is
+  the other way round: it needs the T2UB Nano.)
 - iDrive > CarPlay / Android Auto settings > **Maintain Bluetooth** off, then a restart and one minute of waiting.
 
 Steps:
@@ -398,7 +399,8 @@ by itself. Open the **CIC** tab (or, in the Apps list, **Make USB stick** under 
 
 [CarPlay](https://github.com/wdijahah/bmw-cic-mmi) from bmw-cic-mmi (release 2026.12.15): CarPlay on the CIC screen
 with the car's speakers, the iDrive controller and the steering-wheel buttons. Wireless too, with an RTL8821CU USB
-Wi-Fi + Bluetooth stick (TP-Link Archer T2UB Nano); get wired working first.
+Wi-Fi + Bluetooth stick ([TP-Link Archer T2UB Nano](https://www.tp-link.com/us/home-networking/usb-adapter/archer-t2ub-nano/)); get wired working first. The T2U Nano
+without the B has no Bluetooth and does not work on a CIC.
 
 **Before you start: 3 checks**
 
