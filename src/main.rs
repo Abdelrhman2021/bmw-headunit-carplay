@@ -2650,6 +2650,7 @@ mod tests {
         assert_eq!(super::explain(&format!("{} x", super::KEY_MISMATCH)).0, 17);
     }
     /// Every child process goes through system_cmd (no console) or is the GUI's own job run, which sets the flag itself.
+    #[cfg(windows)]
     #[test]
     fn no_child_flashes_a_console() {
         let (main, gui, radxa) = (include_str!("main.rs"), include_str!("gui.rs"), include_str!("radxa.rs"));

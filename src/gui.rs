@@ -7,6 +7,7 @@ use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+#[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 const GREEN: Color32 = Color32::from_rgb(70, 190, 110);
 const RED: Color32 = Color32::from_rgb(230, 80, 80);
@@ -533,7 +534,8 @@ impl App {
             (None, c) => c,
         };
         self.s.lock().unwrap().job_car = car.clone();
-        let mut cmd = Command::new(std::env::current_exe().unwrap_or_else(|_| self.exe_dir.join("NBT-CarPlay.exe")));
+        let fallback_name = if cfg!(windows) { "NBT-CarPlay.exe" } else { "nbt-carplay" };
+        let mut cmd = Command::new(std::env::current_exe().unwrap_or_else(|_| self.exe_dir.join(fallback_name)));
         cmd.arg(action).arg("--yes");
         let app_job = matches!(action, "install" | "uninstall");
         if en_carplay && app_job {
@@ -1150,9 +1152,17 @@ impl App {
             Some(n) if n == total => {
                 ui.label(RichText::new("Ready for the car without internet. Only HUD Plus, the Open buttons and the CIC stick download the first time: click those at home.").small().color(GREEN));
             }
-            // run from inside the zip: Windows unpacks only the exe to a temp folder, the packages are not next to it
-            _ if self.exe_dir.to_string_lossy().to_lowercase().contains("\\appdata\\local\\temp\\") => {
-                ui.label(RichText::new("This app runs from inside the zip. Close it, right-click the zip > Extract All, then run NBT-CarPlay.exe from the unzipped folder.").small().color(ORANGE));
+            // run from inside a temp folder: the OS unpacked only the binary, the packages are not next to it
+            _ if {
+                let d = self.exe_dir.to_string_lossy().to_lowercase();
+                if cfg!(windows) { d.contains("\\appdata\\local\\temp\\") } else { d.contains("/tmp/") || d.contains("/private/tmp/") }
+            } => {
+                let msg = if cfg!(windows) {
+                    "This app runs from inside the zip. Close it, right-click the zip > Extract All, then run NBT-CarPlay.exe from the unzipped folder."
+                } else {
+                    "This app runs from a temporary location. Move it to your Applications folder (or any permanent folder) and run it from there."
+                };
+                ui.label(RichText::new(msg).small().color(ORANGE));
             }
             Some(n) => {
                 ui.label(RichText::new(format!("{n} of {total} app packages on this laptop. Open this app once with internet (Wi-Fi) before you go to the car: it gets the rest by itself.")).small().color(ORANGE));
