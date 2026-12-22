@@ -9,8 +9,9 @@ Fault Codes, and the mgu Store with every iDrive 7 / 8 app): [see the list](#mor
 
 Free for everyone: no licence, no account.
 
-> **Coming in the next version, not in the download yet:** wireless CarPlay on the original NBT, myNBT Apps, CIC CarPlay
-> 2026.12.16 with its menu on the car's screen, and ID6 Apps 2.1.0. They are described below; our own car test comes first.
+> **New in 1.1.1: wireless CarPlay and Android Auto on the original NBT**, with one small USB Wi-Fi adapter
+> ([how](#wireless-on-the-original-nbt-experimental)). It is **experimental**: its author runs it in one car, we have not tried
+> it in ours yet. Get the cable CarPlay working first. Also new: myNBT Apps, CIC CarPlay 2026.12.16, ID6 Apps 2.1.0.
 
 > **Early access: not yet tested on iDrive 6/7** (NBT EVO, EntryNav2, iDrive 7 / 8). Every app for those head units is its author's
 > official release, but this app's steps for them were never proven on a real car of that kind. Only the original NBT
@@ -206,7 +207,7 @@ NBT-CarPlay install|check|logs|reboot|uninstall|radxa-sd|radxa-setup|radxa-check
 
 [nbt-wireless](https://github.com/aurimelisprojects/nbt-wireless) by aurimelisprojects replaces the phone cable: the phone
 finds the car over the NBT's own Bluetooth, then picture and sound go over a small USB Wi-Fi adapter. Its files are the
-author's official release, downloaded on click, checked by sha256 and installed unchanged. No Python is needed.
+author's official release, included in our download, checked by sha256 and installed unchanged. No Python is needed.
 
 You need:
 
