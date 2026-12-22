@@ -41,8 +41,8 @@ LICENSE.md and NOTICE.md.
 ## nbt-wireless (not part of this program)
 
 For wireless CarPlay and Android Auto on the original NBT the installer puts nbt-wireless by aurimelisprojects on it
-(<https://github.com/aurimelisprojects/nbt-wireless>). It is not part of this program: the installer downloads the
-project's official release zip when its button is clicked and refuses any other file.
+(<https://github.com/aurimelisprojects/nbt-wireless>). It is not part of this program: the installer takes the
+project's official release zip (from its packages folder, or downloaded) and refuses any other file.
 
 - release: <https://github.com/aurimelisprojects/nbt-wireless/releases/tag/v2026.12.20.3>
 - file: `nbt-wireless-v2026.12.20.3.zip`
@@ -197,7 +197,8 @@ Each is its project's official release, checked against its sha256 and never cha
 
 ## The packages folder of the release zip
 
-The release zip also carries the first five packages above, HUD Plus and the three EntryNav-Apps archives in a folder of their own (`packages`), each the official
+The release zip also carries the NBT, nbt-wireless, NBT EVO (two) and EntryNav2 (two) packages above and the three
+EntryNav-Apps archives in a folder of their own (`packages`), each the official
 release byte for byte, unchanged, with its sha256 checked by the app, so every Install works in the car without
 internet. They are not part of this program and not under its GPL licence: they are passed on free of charge, for
 noncommercial use, as their licences allow, with every Required Notice; `packages/README.txt` lists each one with

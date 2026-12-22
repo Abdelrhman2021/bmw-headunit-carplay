@@ -818,7 +818,7 @@ impl App {
         let packages = self.s.lock().unwrap().packages; // None: still looking (a few seconds): no line yet
         match packages {
             Some(n) if n == total => {
-                ui.label(RichText::new("All app packages are on this laptop, checked: Install works in the car without internet.").small().color(GREEN));
+                ui.label(RichText::new("Ready for the car without internet. Only HUD Plus, the Open buttons and the CIC stick download the first time: click those at home.").small().color(GREEN));
             }
             // run from inside the zip: Windows unpacks only the exe to a temp folder, the packages are not next to it
             _ if self.exe_dir.to_string_lossy().to_lowercase().contains("\\appdata\\local\\temp\\") => {

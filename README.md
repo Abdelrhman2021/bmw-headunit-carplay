@@ -26,10 +26,11 @@ Free for everyone: no licence, no account.
    **Install** on the one you want; **Remove** takes it off again (second click to confirm). Something wrong? Every
    error says what to do.
 
-> **No internet in the car? Fine.** The release zip carries every app's official package (folder `packages`, each
-> unchanged, under its own licence, see `packages/README.txt`), and the app checks each one: every Install works in the
+> **No internet in the car? Fine.** The release zip carries the apps' official packages (folder `packages`, each
+> unchanged, under its own licence, see `packages/README.txt`), and the app checks each one: Install works in the
 > car without internet. Only the app without that folder? Open it once with internet: it gets them by itself. The Apps
-> list says "All app packages are on this laptop" when all are there. (Command line: `NBT-CarPlay.exe prefetch`.)
+> list says "Ready for the car without internet" when all are there. Only HUD Plus, the **Open** buttons (other
+> authors' own programs) and the CIC stick download the first time: click them once at home. (Command line: `NBT-CarPlay.exe prefetch`.)
 
 > **SSH closed? Just click Install.** A stock NBT has SSH closed. On an original NBT, **Install** then opens the
 > **Open SSH** tab with the steps: the app puts the built-in HU Tool unlock file on a USB stick, you start Software update

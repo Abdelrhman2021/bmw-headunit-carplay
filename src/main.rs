@@ -1883,7 +1883,7 @@ pub(crate) fn official_package(exe_dir: &PathBuf, p: &Package) -> R<PathBuf> {
 /// every app's official package: taken ahead of time while the laptop has internet, so Install works in the car without
 /// (not among them, fetched when its button is clicked: the myNBT Apps Manager and the ID6 App Installer, over 100 MB each; HUD Plus, whose Windows zip
 /// Windows Defender's machine-learning check flags (Wacatac.H!ml, a false alarm) and so blocked the whole download)
-pub(crate) static ALL_PACKAGES: [&Package; 8] = [&NBT_PACKAGE, &nbtevo::PACKAGE, &evoaa::PACKAGE, &entrynav2::PACKAGE, &encarplay::PACKAGE,
+pub(crate) static ALL_PACKAGES: [&Package; 9] = [&NBT_PACKAGE, &wireless::PACKAGE, &nbtevo::PACKAGE, &evoaa::PACKAGE, &entrynav2::PACKAGE, &encarplay::PACKAGE,
     &extras::EN_APPS[0].package, &extras::EN_APPS[1].package, &extras::EN_APPS[2].package];
 
 /// how many of them are on this PC, checked; the missing ones are downloaded first (checked too)
