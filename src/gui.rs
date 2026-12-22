@@ -1741,6 +1741,23 @@ fn first_instance() -> bool {
         let h = CreateMutexW(std::ptr::null(), 0, name.as_ptr());
         return !(h.is_null() || GetLastError() == 183); // ERROR_ALREADY_EXISTS; the handle lives until exit
     }
+    #[cfg(not(windows))]
+    {
+        use std::os::unix::io::AsRawFd;
+        let path = std::env::temp_dir().join("nbt-carplay.lock");
+        let f = match std::fs::File::create(&path) {
+            Ok(f) => f,
+            Err(_) => return true,
+        };
+        extern "C" { fn flock(fd: std::os::raw::c_int, operation: std::os::raw::c_int) -> std::os::raw::c_int; }
+        const LOCK_EX: std::os::raw::c_int = 2;
+        const LOCK_NB: std::os::raw::c_int = 4;
+        let ok = unsafe { flock(f.as_raw_fd(), LOCK_EX | LOCK_NB) } == 0;
+        if ok {
+            std::mem::forget(f); // keep the fd open (and locked) until process exit
+        }
+        return ok;
+    }
     #[allow(unreachable_code)]
     true
 }

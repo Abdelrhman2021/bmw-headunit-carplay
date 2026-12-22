@@ -290,13 +290,14 @@ pub(crate) fn stick_now() -> (String, u32) {
     (format!("{} {label}", root.trim_end_matches('\\')).trim_end().to_string(), serial)
 }
 
-/// the files on the stick (Windows' own System Volume Information left out)
+/// the files on the stick (OS metadata directories left out)
 pub(crate) fn stick_files(root: &str) -> R<Vec<String>> {
+    const SKIP: &[&str] = &["System Volume Information", ".fseventsd", ".Spotlight-V100", ".Trashes", ".DS_Store"];
     Ok(std::fs::read_dir(root)
         .map_err(|e| format!("Cannot open the stick {root}: {e}"))?
         .flatten()
         .map(|e| e.file_name().to_string_lossy().into_owned())
-        .filter(|n| !n.eq_ignore_ascii_case("System Volume Information"))
+        .filter(|n| !SKIP.iter().any(|s| n.eq_ignore_ascii_case(s)))
         .collect())
 }
 

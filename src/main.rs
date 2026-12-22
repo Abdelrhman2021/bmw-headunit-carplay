@@ -1939,7 +1939,12 @@ const NBT_PACKAGE: Package = Package {
 pub(crate) fn local_package(exe_dir: &PathBuf, p: &Package) -> (Option<PathBuf>, bool) {
     let want = test_hook(p.sha_hook).unwrap_or_else(|| p.sha256.to_string());
     let downloads = test_hook("NBT_DOWNLOADS").map(PathBuf::from)
-        .or_else(|| std::env::var("USERPROFILE").ok().map(|u| PathBuf::from(u).join("Downloads")));
+        .or_else(|| {
+            #[cfg(windows)]
+            { std::env::var("USERPROFILE").ok().map(|u| PathBuf::from(u).join("Downloads")) }
+            #[cfg(not(windows))]
+            { std::env::var("HOME").ok().map(|h| PathBuf::from(h).join("Downloads")) }
+        });
     let mut found: Vec<(std::time::SystemTime, PathBuf)> = Vec::new();
     for dir in [exe_dir.clone(), exe_dir.join("packages")].into_iter().chain(downloads) {
         for e in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
@@ -2545,6 +2550,15 @@ fn main() {
         // no sleep and no screen lock while a job runs (a remote helper's session would freeze); ends with the process
         SetThreadExecutionState(0x8000_0000 | 0x1 | 0x2); // ES_CONTINUOUS | ES_SYSTEM_REQUIRED | ES_DISPLAY_REQUIRED
     }
+    // macOS: prevent idle sleep while a job runs; caffeinate exits when our stdin pipe closes (on our exit)
+    #[cfg(not(windows))]
+    let _caffeinate = std::process::Command::new("caffeinate")
+        .arg("-i")
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .ok();
     let mut args: Vec<String> = std::env::args().skip(1).collect();
     if args.first().is_some_and(|a| matches!(a.as_str(), "sd-write" | "sd-wifi" | "sd-clear" | "sd-empty")) {
         std::process::exit(sdcard::elevated(&args)); // the card buttons started this as administrator
