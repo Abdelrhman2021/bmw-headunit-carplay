@@ -714,8 +714,8 @@ impl App {
                         }
                         ui.label("one USB stick in this laptop, 32 GB or less: it is erased.");
                     });
-                    step(ui, "3", if cp { "Car: ignition on, wait 2 min. Stick into the GLOVEBOX USB. It installs and restarts by itself \
-                        (a red screen is normal). Don't pull it before." } else { "Car: ignition on, wait until the CIC has started. Stick into \
+                    step(ui, "3", if cp { "Car: ignition on, wait 2 min. Stick into the GLOVEBOX USB. A menu comes up: turn the iDrive \
+                        knob to Install CarPlay, press. It restarts by itself. Don't pull it before." } else { "Car: ignition on, wait until the CIC has started. Stick into \
                         the car's USB. It installs and restarts by itself. Don't pull it before." });
                     step(ui, "4", if cp { "Stick out. CD/Multimedia > CarPlay > Connect, iPhone into the glovebox USB, allow CarPlay. \
                         First time: 1-2 min." } else { "Stick out, phone in with a data cable: Multimedia > Android Auto > Conectar Android Auto." });
@@ -739,6 +739,9 @@ impl App {
                             ui.add_space(4.0);
                         };
                         if cp {
+                            qa(ui, "The menu says CIC Unsupported", "With Install CarPlay in the menu: the coding is missing, REMOTE_HMI = aktiv in \
+                                CIC / HU_CIC. With only Extract FS0 and Close: your CIC software is not known to CarPlay yet. Nothing is changed.");
+                            qa(ui, "CarPlay opens by itself and you don't want that", "Stick in again: menu > Config > Auto-open: OFF.");
                             qa(ui, "Nothing happens when the stick is in", "Wait until the CIC has fully started (2 min), then plug in. Use the \
                                 glovebox port. Make the stick again with this app; try another stick (USB 2, 32 GB or less).");
                             qa(ui, "No CarPlay in the CD/Multimedia menu", "The coding is missing: REMOTE_HMI = aktiv in CIC / HU_CIC. \
@@ -752,7 +755,7 @@ impl App {
                                 Get wired CarPlay working first.");
                             qa(ui, "\"This CIC's software is not supported\"", "CarPlay knows most 2009-2012 CIC software, not all. Nothing \
                                 is broken; ask for yours on the project page below.");
-                            qa(ui, "Take CarPlay off again", "Remove CarPlay, below: it makes the project's remove stick. Same steps in the car.");
+                            qa(ui, "Take CarPlay off again", "Remove CarPlay, below: it makes the project's remove stick, no menu. Or on the install stick: Uninstall CarPlay in the menu.");
                         } else {
                             qa(ui, "Nothing happens when the stick is in", "Wait until the CIC has fully started, then plug in. Make the stick \
                                 again with this app; try another stick.");

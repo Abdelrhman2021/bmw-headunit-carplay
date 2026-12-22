@@ -140,14 +140,17 @@ With Apple CarPlay picked, the CIC tab puts CarPlay from bmw-cic-mmi on the USB 
 (<https://github.com/wdijahah/bmw-cic-mmi>). It is not part of this program and not in its release zip: the installer
 downloads the project's official release when the stick is made and refuses any other file.
 
-- release: <https://github.com/wdijahah/bmw-cic-mmi/releases/tag/2026.12.15>
-- file: `cic_cpl-2026.12.15.zip`
-- sha256: `67d7f73034ffdf02eb4101325b0a7a7abb36d909a988e414a950cbbf5a6884a2`
+- release: <https://github.com/wdijahah/bmw-cic-mmi/releases/tag/2026.12.16>
+- file: `cic_install-2026.12.16.zip`
+- sha256: `6199277b1ae6190f34f132b78c424fb382edde3bd5d58c75f1a4b37ddf956a34`
+- Remove CarPlay: `cic_cpl-recovery.zip` of release 2026.12.15,
+  sha256 `c6a4d290e61107c18681a9841e371773d49c28a1c8f2bf2184162ee658a45be0`
 
 Its files are copied unchanged, licence files included. No MFi identity is in that zip or in this program; each user
 adds their own. CPPlugin, libcicplay and the c64avc decoder are licensed under the GNU General Public License v3.0;
 its `cicaalive` and `dspload` come from AAPlugin and stay under the PolyForm Noncommercial License 1.0.0
-(Required Notice: Copyright (c) 2026 josemalm32). Its NOTICE file lists mbed TLS, lwIP and its other parts.
+(Required Notice: Copyright (c) 2026 josemalm32). Its install menu (`INSTMENU`) is under the same PolyForm license
+(Required Notice: Install menu by jmalm and scrypt_tokens). Its NOTICE file lists mbed TLS, lwIP and its other parts.
 
 > Copyright (C) 2026 CPL-CIC_Plugin contributors
 

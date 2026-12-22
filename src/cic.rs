@@ -6,7 +6,8 @@
 //! - Apple CarPlay (--carplay): CPPlugin from github.com/wdijahah/bmw-cic-mmi (GPL-3.0; its cicaalive/dspload are
 //!   josemalm32's PolyForm Noncommercial code), with the user's MFi identity (MFI/certificate.p7b + identity.pk8).
 //! 1. cic-stick: every file of the release onto the stick, read back; the user's own files.
-//! 2. In the car: plug it in after the CIC has fully started; it installs and restarts by itself.
+//! 2. In the car: plug it in after the CIC has fully started. Android Auto installs by itself; CarPlay (since 2026.12.16)
+//!    shows a menu on the CIC: Install CarPlay, chosen with the iDrive knob. Then the CIC restarts.
 //! 3. cic-result: what the CIC wrote back on the stick (its install report, logs, dumps).
 use crate::sshopen::{format_fat32, pick_stick, stick_files};
 use crate::{local_package, sha256_hex, system_cmd, test_hook, Opts, Package, R};
@@ -21,16 +22,17 @@ pub(crate) const PACKAGE: Package = Package {
     sha256: "a313910725e2f279836c92a078ebedb55bd27a686c1a494a8ebc86f9ba64c9bc",
     sha_hook: "NBT_TEST_CIC_SHA256", url_hook: "NBT_CIC_URL", what: "CIC Android Auto package",
 };
-pub(crate) const CPL_VERSION: &str = "2026.12.15";
+pub(crate) const CPL_VERSION: &str = "2026.12.16";
 pub(crate) const CPL_PROJECT: &str = "https://github.com/wdijahah/bmw-cic-mmi";
 pub(crate) const CPL_PACKAGE: Package = Package {
-    prefix: "cic_cpl-2", ext: ".zip", file: "cic_cpl-2026.12.15.zip",
-    url: "https://github.com/wdijahah/bmw-cic-mmi/releases/download/2026.12.15/cic_cpl-2026.12.15.zip",
-    sha256: "67d7f73034ffdf02eb4101325b0a7a7abb36d909a988e414a950cbbf5a6884a2",
+    prefix: "cic_install-2", ext: ".zip", file: "cic_install-2026.12.16.zip",
+    url: "https://github.com/wdijahah/bmw-cic-mmi/releases/download/2026.12.16/cic_install-2026.12.16.zip",
+    sha256: "6199277b1ae6190f34f132b78c424fb382edde3bd5d58c75f1a4b37ddf956a34",
     sha_hook: "NBT_TEST_CPL_SHA256", url_hook: "NBT_CPL_URL", what: "CIC CarPlay package",
 };
 
-/// the project's own stick that takes CarPlay off the CIC again (cic-remove)
+/// the project's own stick that takes CarPlay off the CIC again (cic-remove). 2026.12.16 has no new one (its menu can
+/// uninstall too): this one empties the same three folders, and works without the menu, on any CIC software.
 pub(crate) const CPL_RECOVERY: Package = Package {
     prefix: "cic_cpl-recovery", ext: ".zip", file: "cic_cpl-recovery.zip",
     url: "https://github.com/wdijahah/bmw-cic-mmi/releases/download/2026.12.15/cic_cpl-recovery.zip",
@@ -45,7 +47,7 @@ struct Plugin {
     project: &'static str,
     crt: &'static str,
     key: &'static str,
-    needs: [&'static str; 2],
+    needs: &'static [&'static str],
     report: &'static str,
     logs: &'static str,
     dump: &'static str,
@@ -59,16 +61,16 @@ fn plugin(o: &Opts) -> Plugin {
 
 fn plugin_for(action: &str, carplay: bool) -> Plugin {
     if action == "cic-remove" {
-        Plugin { name: format!("The CarPlay remove stick {CPL_VERSION} (bmw-cic-mmi)"), package: &CPL_RECOVERY, project: CPL_PROJECT,
-            crt: "MFI/certificate.p7b", key: "MFI/identity.pk8", needs: ["copie_scr.sh", "LICENSE"],
+        Plugin { name: "The CarPlay remove stick (bmw-cic-mmi)".into(), package: &CPL_RECOVERY, project: CPL_PROJECT,
+            crt: "MFI/certificate.p7b", key: "MFI/identity.pk8", needs: &["copie_scr.sh", "LICENSE"],
             report: "CPLRECOVERY.TXT", logs: "CPLRECOVERY", dump: "-", carplay: true, remove: true }
     } else if carplay {
         Plugin { name: format!("CarPlay {CPL_VERSION} (bmw-cic-mmi)"), package: &CPL_PACKAGE, project: CPL_PROJECT,
-            crt: "MFI/certificate.p7b", key: "MFI/identity.pk8", needs: ["copie_scr.sh", "CPL/CPPlugin.so"],
+            crt: "MFI/certificate.p7b", key: "MFI/identity.pk8", needs: &["copie_scr.sh", "CPL/CPPlugin.so", "INSTMENU/instmenu"],
             report: "CPLINSTALL.TXT", logs: "CPLOGS", dump: "CICVER", carplay: true, remove: false }
     } else {
         Plugin { name: format!("AAPlugin {VERSION} by josemalm32"), package: &PACKAGE, project: PROJECT,
-            crt: "AAHU.CRT", key: "AAHU.KEY", needs: ["copie_scr.sh", "AAP/AAPlugin.so"],
+            crt: "AAHU.CRT", key: "AAHU.KEY", needs: &["copie_scr.sh", "AAP/AAPlugin.so"],
             report: "AAINSTALL.TXT", logs: "AALOGS", dump: "AADUMP", carplay: false, remove: false }
     }
 }
@@ -259,12 +261,14 @@ pub(crate) fn stick(o: &Opts) -> R<()> {
     println!("Stick ready: {root}. Take it out the safe way (Eject).");
     let port = if pl.carplay { "the GLOVEBOX USB port" } else { "the car's USB port" };
     println!("In the car: ignition on, wait until the CIC has fully started, then put the stick into {port}.");
-    println!("The CIC shows the installer, then restarts by itself: do not pull the stick before that restart.");
     if pl.carplay {
+        println!("A menu comes up on the CIC: turn the iDrive knob to Install CarPlay (or Update CarPlay) and press it.");
+        println!("It installs, then restarts by itself: do not pull the stick before that restart.");
         println!("Then: stick out, CD/Multimedia > CarPlay > Connect, iPhone into the GLOVEBOX USB port with a data cable,");
         println!("accept the iPhone's CarPlay questions. The first connection takes 1-2 minutes.");
         println!("Needs CIC HIGH (Professional) and REMOTE_HMI = aktiv (SVS = aktiv for calls and Siri) in CIC / HU_CIC coding.");
     } else {
+        println!("The CIC shows the installer, then restarts by itself: do not pull the stick before that restart.");
         println!("Then: stick out, phone in with a data cable, Multimedia > Android Auto > Conectar Android Auto.");
         println!("Only CIC HIGH with CIC software C1A or C16A: on any other the plugin changes nothing (\"HmiMain distinto\").");
     }
@@ -296,7 +300,11 @@ fn verdict(report: &str, pl: &Plugin) -> Result<String, String> {
         return Err(format!("This CIC's software is not supported by CarPlay {CPL_VERSION} yet: it cannot work on this car for now. \
             Nothing is broken. You can ask for it at {}/issues.", pl.project));
     }
-    if ["NO_HELPER", "CPL_NO_PAYLOAD", "CP_FAIL", "VERIFY_FAIL", "MV_FAIL", "FINAL_FAIL", "CPL_INSTALL_STOPPED", "CPL_PLUGIN_WRITE_FAILED", "CPL_NO_HDD_DIR"]
+    if has("CPL_PLUGIN_NO_SPACE") {
+        return Err(format!("There is no room left on this CIC for the plugin: nothing is broken, but trying again will not help. \
+            Ask at {}/issues with the stick's CPLINSTALL.TXT.", pl.project));
+    }
+    if ["NO_HELPER", "HELPER_BAD", "CPL_REMOUNT_RW_FAIL_NO_CHANGE", "CPL_NO_PAYLOAD", "CP_FAIL", "VERIFY_FAIL", "MV_FAIL", "FINAL_FAIL", "CPL_INSTALL_STOPPED", "CPL_PLUGIN_WRITE_FAILED", "CPL_NO_HDD_DIR"]
         .iter().any(|w| has(w)) {
         return Err(format!("The install stopped half way. {again}"));
     }
@@ -304,11 +312,39 @@ fn verdict(report: &str, pl: &Plugin) -> Result<String, String> {
         return Err("Installed, but without MFi files: the iPhone cannot connect. Choose your certificate.p7b and identity.pk8 \
             (step 1), click Prepare CIC stick, plug it in again.".into());
     }
-    if has("INSTALLED_REBOOTING") || has("UP_TO_DATE_NO_REBOOT") {
+    if has("INSTALLED_REBOOTING") || has("INSTALLED_REBOOT_DEFERRED") || has("UP_TO_DATE_NO_REBOOT") {
         return Ok("CarPlay is installed. Stick out, CD/Multimedia > CarPlay > Connect, iPhone into the glovebox USB. \
             No CarPlay in that menu? The coding is missing: REMOTE_HMI = aktiv.".into());
     }
     Err(format!("The installer did not finish (the CIC was switched off or the stick pulled too early?). {again}"))
+}
+
+/// the install menu's own reports (INSTALL.TXT, INSTMENU.TXT; each run writes them anew). None: CarPlay's installer ran,
+/// or it did earlier and this run only looked: its CPLINSTALL.TXT says the rest.
+fn menu_verdict(menu: &str, screen: &str, installed_before: bool) -> Option<Result<String, String>> {
+    let has = |w: &str| menu.lines().any(|l| l.trim_start().starts_with(w));
+    let unknown = screen.contains("CarPlay has no profile");
+    let coded = !screen.contains("support: CIC Unsupported");
+    if has("UNINSTALL_FAILED") {
+        return Some(Err("CarPlay was not fully removed. Click Remove CarPlay here, and plug that stick in.".into()));
+    }
+    if has("UNINSTALLED cpl") {
+        return Some(Ok("CarPlay removed. The CIC restarted and is as before (your coding stays).".into()));
+    }
+    if unknown {
+        return Some(Err(format!("This CIC's software is not supported by CarPlay {CPL_VERSION} yet: the menu offers no install. \
+            Nothing was changed. You can ask for it at {CPL_PROJECT}/issues.")));
+    }
+    if has("CHOICE cpl") || has("CHOICE both") {
+        // installed, but the HMI loads no plugin without the coding
+        return (!coded && has("INSTALLED_REBOOTING")).then(|| Err("Installed, but the CIC did not answer that REMOTE_HMI is \
+            aktiv: without that coding (CIC / HU_CIC) there is no CarPlay in the CD/Multimedia menu.".into()));
+    }
+    if installed_before && menu.lines().any(|l| l.starts_with("ON_CIC") && l.contains("has-cpl")) {
+        return None;
+    }
+    Some(Err("Nothing was installed yet: the menu came up, but Install CarPlay was not chosen. Stick into the GLOVEBOX USB port again, \
+        turn the iDrive knob to Install CarPlay and press it. No menu on the screen? Wait 2 minutes after ignition on, then plug in.".into()))
 }
 
 /// what the CIC wrote back on the stick
@@ -320,24 +356,37 @@ pub(crate) fn result(o: &Opts) -> R<()> {
     let removing = is("CPLRECOVERY.TXT") || (is("copie_scr.sh") && !is("CPL") && !is("AAP") && !is("CPLINSTALL.TXT"));
     let carplay = removing || is("CPL") || is("CPLINSTALL.TXT") || (o.carplay && !is("AAP"));
     let pl = plugin_for(if removing { "cic-remove" } else { "cic-result" }, carplay);
-    let report = std::fs::read(dir.join(pl.report)).map(|d| String::from_utf8_lossy(&d).into_owned()).map_err(|_| {
+    let text = |n: &str| std::fs::read(dir.join(n)).ok().map(|d| String::from_utf8_lossy(&d).into_owned());
+    let menu = if pl.carplay && !pl.remove { text("INSTALL.TXT") } else { None };
+    let own = text(pl.report);
+    let by_menu = menu.as_deref().and_then(|m| menu_verdict(m, &text("INSTMENU.TXT").unwrap_or_default(), own.is_some()));
+    let report = own.or_else(|| menu.as_ref().map(|_| String::new())).ok_or_else(|| {
         format!("No {} on the stick {root}: the CIC has not run the installer yet. In the car: wait until the CIC has fully started, \
-            stick into the {}, and wait until it restarts by itself.", pl.report, if pl.carplay { "GLOVEBOX USB port" } else { "car's USB port" })
+            stick into the {}, and wait until it restarts by itself.", pl.report,
+            if pl.remove { "GLOVEBOX USB port" } else if pl.carplay { "GLOVEBOX USB port, choose Install CarPlay with the iDrive knob" } else { "car's USB port" })
     })?;
-    match verdict(&report, &pl) {
+    match by_menu.unwrap_or_else(|| verdict(&report, &pl)) {
         Ok(v) => println!("RESULT: {v}"),
         Err(v) => println!("TO DO: {v}"),
     }
-    println!("The CIC's own report ({}):", pl.report);
-    for l in report.lines().map(str::trim_end).filter(|l| !l.trim().is_empty()) {
-        println!("  {l}");
+    for (name, t) in [("INSTALL.TXT", menu.as_deref().unwrap_or("")), (pl.report, report.as_str())] {
+        if t.trim().is_empty() {
+            continue;
+        }
+        println!("The CIC's own report ({name}):");
+        for l in t.lines().map(str::trim_end).filter(|l| !l.trim().is_empty()) {
+            println!("  {l}");
+        }
     }
     let count = |d: &str| std::fs::read_dir(dir.join(d)).map(|r| r.flatten().count()).unwrap_or(0);
     let (project, logs) = (pl.project, count(pl.logs));
     if logs > 0 {
         println!("{}: {logs} log files from the CIC (send them with an issue at {project}/issues if it does not work).", pl.logs);
     }
-    if count(pl.dump) > 0 {
+    if pl.carplay && count(pl.dump) > 0 {
+        println!("{}: a copy of this CIC's software. Never post its fs0.img: it holds your car's and your own data.", pl.dump);
+        println!("The project's page says which files it needs: {project}/blob/main/cpl/README.md");
+    } else if count(pl.dump) > 0 {
         println!("{}: this CIC's software is not known to {} yet. Its installer copied what is needed to the", pl.dump, pl.name);
         println!("stick's {} folder: open an issue at {project}/issues and attach it. Nothing was changed in the car.", pl.dump);
     }
@@ -367,6 +416,17 @@ mod tests {
         assert!(verdict("x\nDSP_PATCH_FAILED_UNKNOWN_DSP_IMAGE rc=3\n", &cp).unwrap_err().contains("not supported"));
         assert!(verdict("x\nCP_FAIL CPL/libcicplay.so\nINSTALLED_REBOOTING", &cp).unwrap_err().contains("half way"));
         assert!(verdict("CarPlay installer 2026.12.15\n", &cp).unwrap_err().contains("did not finish"));
+        // 2026.12.16: the install menu restarts the CIC itself
+        assert!(verdict("CarPlay installer 2026.12.16\nINSTALLED x\nINSTALLED_REBOOT_DEFERRED (the install menu reboots)\n", &cp).unwrap().contains("CarPlay is installed"));
+        assert!(verdict("x\nCPL_PLUGIN_NO_SPACE CPPlugin.so (needs 20 KB)\nCPL_PLUGIN_WRITE_FAILED\n", &cp).unwrap_err().contains("no room"));
+        let ok = "support: CIC Supported\nbuild: CarPlay's HmiMain profile X\n";
+        assert!(menu_verdict("ON_CIC\nCHOICE cpl\nCARPLAY_EXIT 0\nINSTALLED_REBOOTING\n", ok, true).is_none());
+        assert!(menu_verdict("ON_CIC\nCHOICE cpl\nINSTALLED_REBOOTING\n", "support: CIC Unsupported\n", true).unwrap().unwrap_err().contains("REMOTE_HMI"));
+        assert!(menu_verdict("ON_CIC\nCHOICE cancel\nNOTHING_INSTALLED\n", ok, false).unwrap().unwrap_err().contains("not chosen"));
+        assert!(menu_verdict("ON_CIC has-cpl\nCHOICE cancel\nNOTHING_INSTALLED\n", ok, true).is_none());
+        assert!(menu_verdict("CHOICE cancel\n", "build: CarPlay has no profile for this HmiMain: only Extract FS0 and Close", false).unwrap().unwrap_err().contains("not supported"));
+        assert!(menu_verdict("CHOICE uncpl\nUNINSTALLED cpl\n", ok, true).unwrap().unwrap().contains("removed"));
+        assert!(menu_verdict("CHOICE uncpl\nUNINSTALL_FAILED PLUGIN NOT REMOVED\n", ok, true).unwrap().unwrap_err().contains("not fully"));
         let rm = plugin_for("cic-remove", true);
         assert!(verdict("=== CarPlay recovery / uninstall ===\nNOTHING_TO_REMOVE\n", &rm).unwrap().contains("nothing to remove"));
         assert!(verdict("=== x ===\nCPL_PLUGIN_REMOVED\nREMOVED a\n", &rm).unwrap().contains("CarPlay removed"));
