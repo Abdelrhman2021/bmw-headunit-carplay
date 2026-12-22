@@ -30,6 +30,8 @@ const NBTEVO: &str = "https://github.com/st1ng/nbtevo-carplay-advanced";
 const NBTAAD: &str = "https://github.com/Sq00ky/Supra-iDrive6-Android-Auto";
 const HUDPLUS: &str = "https://github.com/LeongKY/HUD-Plus";
 const ID6APPS: &str = "https://github.com/CalgonDD/Custom-ID6-Apps";
+const ADAPTER: &str = "https://www.tp-link.com/us/home-networking/usb-adapter/archer-t2u-nano/";
+const WIRELESS: &str = "https://github.com/aurimelisprojects/nbt-wireless";
 const BAVSSH: &str = "https://ssh.bavarian-aa.uk/";
 const ENAPPS: &str = "https://github.com/CallMeLewis/EntryNav-Apps";
 /// where to find esysmax.com: shown first on About
@@ -99,6 +101,7 @@ fn about(ui: &mut egui::Ui) {
             for (unit, rows) in [
                 ("NBT (iDrive 4)", &[
                     ("JayJay3071, Valentin Radu, nanaisu", "nbt-android-auto: CarPlay, Android Auto", UPSTREAM),
+                    ("aurimelisprojects", "nbt-wireless: wireless CarPlay, Android Auto", WIRELESS),
                     ("HU Tool's author", "NBT-SSH unlock file in Open SSH, with permission", ""),
                 ][..]),
                 ("NBT EVO (iDrive 5 / 6)", &[
@@ -855,7 +858,7 @@ impl App {
                 }
                 Btn::Pair((first, first_label), (second, second_label)) => {
                     self.armed(ui, a.id, second_label, second, ctx);
-                    let sure = first.starts_with("knob") || first.starts_with("online"); // a fix restarts the head unit: asked twice
+                    let sure = first.starts_with("knob") || first.starts_with("online") || first == "wireless-install"; // a fix restarts the head unit, wireless is experimental: asked twice
                     if sure {
                         let key = first;
                         let armed = self.confirm == Some(key);
@@ -899,6 +902,9 @@ impl App {
             ui.label(RichText::new(EARLY).size(12.0).color(ORANGE));
         }
         ui.add(egui::Label::new(RichText::new(a.what).weak().size(12.0)).wrap());
+        if let Some((label, url)) = a.buy {
+            ui.hyperlink_to(RichText::new(label).size(12.0), url);
+        }
         if let Some(url) = a.feedback {
             ui.hyperlink_to(RichText::new("Feedback / report a problem").size(12.0), url);
         }
@@ -1242,6 +1248,11 @@ impl eframe::App for App {
                         "cic-result" => "The CIC's report is in the details below.",
                         "knob-fix" if log.contains("fix added") => "Controller fix added. The head unit is restarting: then try the iDrive controller in CarPlay.",
                         "knob-unfix" if log.contains("fix removed") => "Controller fix removed. The head unit is restarting.",
+                        "wireless-install" => "Installed. Phone cable out, the USB Wi-Fi adapter in, then click Try it now.",
+                        "wireless-start" => "Running. Phone unlocked and on the car's Bluetooth: it comes up by itself in a minute or two. It worked? Start with car.",
+                        "wireless-enable" => "Done. Wireless starts with the car from now on.",
+                        "wireless-remove" if log.contains("nothing to remove") => "Not installed: nothing to remove.",
+                        "wireless-remove" => "Wireless removed. CarPlay with the cable stays.",
                         "online-fix" if log.contains("online fix done") => "Fixed. The head unit is restarting: My BMW and remote lock should come back after a few minutes.",
                         "online-undo" if log.contains("fix undone") => "Undone. The head unit is restarting.",
                         "online-fix" | "online-undo" | "knob-fix" | "knob-unfix" => "Nothing was changed: the reason is in the details below.",
@@ -1413,6 +1424,7 @@ struct AppEntry {
     android_auto: bool, // NBT EVO: Android Auto
     app: Option<&'static str>, // one of the more apps (extras.rs)
     btn: Btn,
+    buy: Option<(&'static str, &'static str)>, // the one part it needs: (label, its maker's page)
     feedback: Option<&'static str>, // where its author wants feedback and bug reports
 }
 
@@ -1425,7 +1437,7 @@ macro_rules! app {
 
 impl AppEntry {
     const BASE: AppEntry = AppEntry { id: "", unit: Unit::Nbt, name: "", by: "", url: "", what: "", car: "", new: false,
-        carplay: false, android_auto: false, app: None, btn: Btn::App, feedback: None };
+        carplay: false, android_auto: false, app: None, btn: Btn::App, buy: None, feedback: None };
 
     /// never proven on a real iDrive 6 / 7 head unit by us: every row but the original NBT's (owner, 2026-12-20)
     fn early(&self) -> bool {
@@ -1443,12 +1455,24 @@ const EARLY: &str = "Early access: not yet tested on iDrive 6/7";
 const IDRIVE7_APPS: &str = "https://github.com/cauliflowermossgrape/idrive7-apps";
 const MGU_STORE: &str = "https://github.com/robertnisipeanu/mgu-store";
 
-static APPS: [AppEntry; 23] = [
+static APPS: [AppEntry; 25] = [
     app!("app-nbt", Nbt, "CarPlay + Android Auto", "JayJay3071, valinet, nanaisu (nbt-android-auto)", UPSTREAM,
         "Wired Apple CarPlay and Android Auto on the NBT screen, with the iDrive knob and the steering-wheel buttons.",
         "Coding: REMOTE_HMI on in HU_NBT (TERMINAL_UI too if your NBT has it, never forced). After Install the NBT restarts: keep the ignition on \
         2 minutes. Then plug the phone into the armrest USB port (iPhone unlocked, tap Trust); the first connection takes up \
         to 3 minutes. It adds its own program files; BMW's software stays as it is. Remove takes its files off and restarts the NBT."),
+    app!("app-nbt-wireless", Nbt, "Wireless CarPlay + Android Auto", "aurimelisprojects (nbt-wireless)", WIRELESS,
+        "Experimental, tried in one car. No phone cable: the NBT's own Bluetooth and a TP-Link Archer T2U Nano USB Wi-Fi adapter (only this one).",
+        "First CarPlay must work with the cable, and iDrive > CarPlay / Android Auto settings > \"Maintain Bluetooth\" must be off. After Install: \
+        phone paired with the car's Bluetooth, phone cable out, the adapter straight into that USB port (no hub). The cable still works when it is plugged in instead. \
+        It runs its own programs on the NBT: a fault can restart it, also while driving. Free, noncommercial use only. Remove takes it off again; CarPlay stays.",
+        new: true, buy: Some(("Get the adapter: TP-Link Archer T2U Nano (AC600, the one without Bluetooth)", ADAPTER)),
+        btn: Btn::Pair(("wireless-install", "Install"), ("wireless-remove", "Remove"))),
+    app!("app-nbt-wireless-on", Nbt, "Wireless: try it, then keep it on", "aurimelisprojects (nbt-wireless)", WIRELESS,
+        "Try it now runs it until the NBT restarts. Start with car: only after your phone has connected once.",
+        "Car parked. Click Try it now, phone unlocked: CarPlay or Android Auto comes up by itself, the first time in a minute or two. It worked? \
+        Start with car. If the NBT restarts twice within 3 minutes of a start, wireless switches itself off and the cable still works.",
+        new: true, btn: Btn::Pair(("wireless-start", "Try it now"), ("wireless-enable", "Start with car"))),
     app!("app-nbt-knob", Nbt, "iDrive controller fix", "NBT CarPlay", "",
         "Only if CarPlay works but the iDrive controller does nothing in it (older NBT software).",
         "Fix adds one setting line for the controller and restarts the NBT: then try the controller in CarPlay. \

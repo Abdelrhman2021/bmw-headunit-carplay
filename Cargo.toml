@@ -19,6 +19,7 @@ md5 = "0.8"
 rpassword = "7"
 zip = { version = "9.9.0", default-features = false, features = ["deflate"] }
 russh = { version = "0.66", features = ["aws-lc-rs", "key-rsa", "des", "dsa"] }
+getrandom = "0.4" # already in the build: the Wi-Fi password of wireless CarPlay
 socket2 = "0.6" # already in the build through tokio: bind a connection to the car's network
 tokio = { version = "1.54.2", features = ["rt", "net", "time"] }
 eframe = { version = "0.38", default-features = false, features = ["default_fonts", "glow"] }

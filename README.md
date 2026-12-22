@@ -170,6 +170,8 @@ If it helps you, give their projects a star on GitHub.
   downloaded on click and checked by sha256; nothing is copied into this app.
 - **Check** says what to fix. **Save logs** collects the head unit's logs into a zip. **Reboot** and **Remove**
   each need a second click.
+- **Wireless CarPlay + Android Auto** (experimental) needs no extra board, only one USB Wi-Fi adapter: see
+  [Wireless on the original NBT](#wireless-on-the-original-nbt-experimental).
 - **Wireless (Radxa)** prepares and sets up a Radxa ZERO 3W bridge for wireless CarPlay.
 
 Experimental: use at your own risk. Keep the car parked and a charger on the battery.
@@ -180,6 +182,7 @@ Double-click `NBT-CarPlay.exe`. The same actions work from a command prompt:
 
 ```
 NBT-CarPlay install|check|logs|reboot|uninstall|radxa-sd|radxa-setup|radxa-check
+    |wireless-install|wireless-start|wireless-enable|wireless-remove
     [--host IP] [--port N] [--user U] [--host-key SHA256:FINGERPRINT] [--password PW] [--slot a|b] [--force] [--payload DIR] [--gateway IP] [--wifi SSID] [--code CARLINK-CODE] [--yes]
 ```
 
@@ -191,6 +194,45 @@ NBT-CarPlay install|check|logs|reboot|uninstall|radxa-sd|radxa-setup|radxa-check
 4. Coding: REMOTE_HMI on in HU_NBT (E-Sys; save the old coding first). TERMINAL_UI too if your NBT has it: some don't, and CarPlay works there with REMOTE_HMI alone. If your tool refuses TERMINAL_UI, leave it: never force it.
 5. Click **Check** first, then **Install** on your app in the Apps list. Keep the ignition on 2 minutes after the restart.
 6. Stick out, iPhone in (unlocked), tap Trust. The first connection takes up to 3 minutes.
+
+## Wireless on the original NBT (experimental)
+
+> **Tried in one car only** (its author's). A fault can restart the head unit, also while driving, and in the worst case
+> leave it unusable. No warranty, own risk. Car parked, charger on.
+
+[nbt-wireless](https://github.com/aurimelisprojects/nbt-wireless) by aurimelisprojects replaces the phone cable: the phone
+finds the car over the NBT's own Bluetooth, then picture and sound go over a small USB Wi-Fi adapter. Its files are the
+author's official release, downloaded on click, checked by sha256 and installed unchanged. No Python is needed.
+
+You need:
+
+- **CarPlay + Android Auto** from this app, already working with the cable.
+- The USB Wi-Fi adapter [**TP-Link Archer T2U Nano (AC600)**](https://www.tp-link.com/us/home-networking/usb-adapter/archer-t2u-nano/), straight into the USB port, no hub. The only one its
+  author tried. Not the look-alikes with Bluetooth (T2UB Nano, AX900): they have another chip.
+- iDrive > CarPlay / Android Auto settings > **Maintain Bluetooth** off, then a restart and one minute of waiting.
+
+Steps:
+
+1. **Install** on the row *Wireless CarPlay + Android Auto*. A copy of the CarPlay folder is saved on your laptop first
+   (`wireless-backups`; it holds your phone's pairing, so keep it to yourself).
+2. Pair the phone with the car's Bluetooth, take the phone cable out and put the adapter into that USB port.
+3. **Try it now**, phone unlocked. The first time takes a minute or two. Phone on Bluetooth but nothing comes: the NBT
+   may need `BTAS_IAP` = aktiv coded.
+4. It worked? **Start with car**. The button refuses until a phone has connected once. If the head unit restarts twice
+   within 3 minutes of a start, wireless switches itself off.
+
+The cable still works when it is plugged in instead of the adapter. **Remove** takes wireless off and compares the CarPlay
+files with the copy. Removing CarPlay takes wireless off too. After an update of CarPlay, click Install on this row again.
+
+| | This (USB adapter) | Radxa board |
+|---|---|---|
+| Extra parts | one small Wi-Fi adapter | Radxa ZERO 3W, SD card, cable |
+| Android Auto | yes | no, CarPlay only |
+| Runs on | the NBT itself | its own board, so the NBT has less to do |
+| Setting up | 3 clicks | SD card, then setup over Wi-Fi |
+
+nbt-wireless is free under the PolyForm Noncommercial License 1.0.0. Selling it, or a paid service that installs it, needs
+its author's written permission.
 
 ## EntryNav2 head units: Android Auto
 

@@ -7,7 +7,7 @@
 //! together, no full read-back), batched chmod/mv/mkdir, one preflight call, unchanged files never re-sent.
 //!
 //! Double-click: asks the root password, installs into the free slot (resumes by itself if the link drops), offers a
-//! reboot. CLI: NBT-CarPlay [install|check|logs|reboot|uninstall|ssh-stick|ssh-open|cic-stick|cic-remove|cic-result|id6-installer|mgu-first-install|mgu-uninstall|mgu-status|mgu-ssh|evo-ssh|bav-ssh|online-fix|online-undo|knob-fix|knob-unfix|radxa-sd|radxa-setup|radxa-check] [--host IP] [--port 22] [--user root] [--password PW]
+//! reboot. CLI: NBT-CarPlay [install|check|logs|reboot|uninstall|ssh-stick|ssh-open|cic-stick|cic-remove|cic-result|id6-installer|mgu-first-install|mgu-uninstall|mgu-status|mgu-ssh|evo-ssh|bav-ssh|online-fix|online-undo|knob-fix|knob-unfix|wireless-install|wireless-start|wireless-enable|wireless-remove|radxa-sd|radxa-setup|radxa-check] [--host IP] [--port 22] [--user root] [--password PW]
 //!      [--slot a|b] [--force] [--payload DIR] [--gateway IP] [--carplay (EntryNav2: Apple CarPlay, not Android Auto)]
 #![windows_subsystem = "windows"]
 mod cic;
@@ -19,6 +19,7 @@ mod gui;
 mod nbtevo;
 mod radxa;
 mod sshopen;
+mod wireless;
 
 use sha2::{Digest, Sha256};
 use russh::{cipher, client, kex, mac, ChannelMsg, Preferred};
@@ -772,6 +773,11 @@ fn uninstall(nbt: &Nbt) -> R<Option<()>> {
         println!("Not installed: nothing to remove.");
         return Ok(None);
     }
+    // its programs live in this folder and may be running: ended first, by its own stop
+    if wireless::state(nbt)?.is_some() {
+        println!("  stopping wireless CarPlay (it is removed too)");
+        wireless::stop(nbt)?;
+    }
     nbt.run(&format!("test -d {rt} && touch {}", q(&format!("{RT_DIR}/disabled"))?), b"", false)?;
     println!("  stopping the Android Auto service");
     nbt.run("slay -f -Q -s TERM native_service; slay -f -Q -s TERM nbt_cluster", b"", false)?;
@@ -989,6 +995,11 @@ fn check(nbt: &Nbt, on_stick: bool) -> R<()> {
     if plugin.is_empty() {
         todo.push("loader missing: run install again".into());
     }
+    let wireless = wireless::state(nbt)?;
+    if let Some(w) = &wireless {
+        println!("Wireless CarPlay: {}", w.line());
+        todo.extend(w.todo().map(String::from));
+    }
     let procs: Vec<&str> = out.lines().filter_map(|l| l.strip_prefix("PROC ")).collect();
     println!("Service running: {}", if procs.is_empty() { "no" } else { "yes" });
     // the iDrive controller part of this boot (knob.log in RAM): dead on older NBT software, which the fix button mends
@@ -1033,7 +1044,7 @@ fn check(nbt: &Nbt, on_stick: bool) -> R<()> {
         todo.push("CarPlay did not start this boot: reboot the head unit once (after an install it starts from the next boot)".into());
     } else if cplog.is_empty() {
         // an Android phone on USB instead: the iPhone lines would send its owner the wrong way
-        if !android {
+        if !android && wireless.is_none() {
             println!("iPhone: never seen on USB since the last start (CarPlay here works by USB cable only, not through iDrive's Bluetooth / Mobile devices)");
             if !procs.is_empty() {
                 todo.push("iPhone not seen: CarPlay here works by USB cable only (do not pair it in iDrive's Bluetooth / Mobile devices menu). HU Tool USB stick still in? It takes the NBT's only USB port: click Make SSH permanent first (Open SSH tab), then stick out (CarPlay runs without it), iPhone in. NBT's own USB port (armrest, not the 12 V socket adapter), a data cable, no hub; iPhone unlocked; Settings > Screen Time > Content & Privacy > Allowed Apps: CarPlay on".into());
@@ -1118,6 +1129,10 @@ fn save_logs(nbt: &Nbt, target: &PathBuf) -> R<()> {
     let tail = nbt.run(&format!("tail -4000 {}", qr(&format!("{NATIVE_DIR}/knob.log"))?), b"", false)?;
     if tail.0 == 0 && !tail.1.is_empty() {
         add("fs/ram3/nbt-aa-native/knob.log", &tail.1)?;
+    }
+    for (name, data) in wireless::logs(nbt)? {
+        add(&name, &data)?;
+        count += 1;
     }
     let overview = nbt.run(&format!(
         "uname -a; date; ls -l {} {}/slot-a {}/slot-b {}; pidin 2>&1 | grep -e native_service -e nbt_ -e NmeCmdLine; echo; echo USB:; usb -v 2>&1 | sed -n 1,300p; ls -l /dev/usb* /dev/io-usb* 2>&1; echo; echo UNLOCK:; ls -l /var/opt/sys/libsrm* /var/opt/sys/srm.cfg 2>&1",
@@ -1347,7 +1362,7 @@ fn parse(args: Vec<String>, exe_dir: PathBuf) -> R<Opts> {
     while let Some(a) = it.next() {
         let mut val = |name: &str| it.next().ok_or(format!("{name} needs a value"));
         match a.as_str() {
-            "install" | "uninstall" | "reboot" | "check" | "logs" | "radxa-sd" | "radxa-setup" | "radxa-check" | "ssh-stick" | "ssh-open" | "prefetch" | "cic-stick" | "cic-remove" | "cic-result" | "online-fix" | "online-undo" | "knob-fix" | "knob-unfix" | "id6-installer" | "mgu-first-install" | "mgu-uninstall" | "mgu-status" | "mgu-ssh" | "evo-ssh" | "bav-ssh" => o.action = a,
+            "install" | "uninstall" | "reboot" | "check" | "logs" | "radxa-sd" | "radxa-setup" | "radxa-check" | "ssh-stick" | "ssh-open" | "prefetch" | "cic-stick" | "cic-remove" | "cic-result" | "online-fix" | "online-undo" | "knob-fix" | "knob-unfix" | "id6-installer" | "mgu-first-install" | "mgu-uninstall" | "mgu-status" | "mgu-ssh" | "evo-ssh" | "bav-ssh" | "wireless-install" | "wireless-start" | "wireless-enable" | "wireless-remove" => o.action = a,
             "--file" => o.file = Some(PathBuf::from(val("--file")?)),
             "--drive" => o.drive = Some(val("--drive")?),
             "--format" => o.format = true,
@@ -2093,6 +2108,9 @@ fn run(o: &Opts) -> R<()> {
         if o.action.starts_with("knob-") || o.action.starts_with("online-") {
             return Err("This fix is for the original NBT (iDrive 4) only. Nothing was sent.".into());
         }
+        if o.action.starts_with("wireless-") {
+            return Err("This wireless CarPlay is for the original NBT (iDrive 4) only. Nothing was sent.".into());
+        }
         Ok(())
     };
     if entrynav2::detect(&first)? {
@@ -2210,6 +2228,10 @@ fn run(o: &Opts) -> R<()> {
             Ok(())
         }
         "check" => check(&conn()?, port == stick),
+        "wireless-install" => wireless::install(o, &conn()?),
+        "wireless-start" => wireless::start(&conn()?),
+        "wireless-enable" => wireless::enable(&conn()?),
+        "wireless-remove" => wireless::remove(o, &conn()?),
         "online-fix" | "online-undo" => {
             let nbt = conn()?;
             if sshopen::online_fix(&nbt, o.action == "online-undo", port == stick)? {
@@ -2343,7 +2365,7 @@ fn main() {
     }
     let code = match parse(args, exe_dir) {
         Err(e) => {
-            eprintln!("{e}\nusage: NBT-CarPlay [install|check|logs|reboot|uninstall|ssh-stick|ssh-open|prefetch|cic-stick|cic-remove|cic-result|id6-installer|mgu-first-install|mgu-uninstall|mgu-status|mgu-ssh|evo-ssh|bav-ssh|online-fix|online-undo|knob-fix|knob-unfix|radxa-sd|radxa-setup|radxa-check] [--host IP] [--port N] [--user U] [--host-key SHA256:...] [--password PW] [--slot a|b] [--force] [--payload DIR] [--gateway IP] [--carplay] [--android-auto] [--wifi SSID] [--file UNLOCK.bin] [--drive E:] [--format] [--cert CERT.pem --key PRIVATE.pem] [--rhd] [--for nbt|evo|entrynav2] [--code CARLINK-CODE] [--yes]");
+            eprintln!("{e}\nusage: NBT-CarPlay [install|check|logs|reboot|uninstall|ssh-stick|ssh-open|prefetch|cic-stick|cic-remove|cic-result|id6-installer|mgu-first-install|mgu-uninstall|mgu-status|mgu-ssh|evo-ssh|bav-ssh|online-fix|online-undo|knob-fix|knob-unfix|wireless-install|wireless-start|wireless-enable|wireless-remove|radxa-sd|radxa-setup|radxa-check] [--host IP] [--port N] [--user U] [--host-key SHA256:...] [--password PW] [--slot a|b] [--force] [--payload DIR] [--gateway IP] [--carplay] [--android-auto] [--wifi SSID] [--file UNLOCK.bin] [--drive E:] [--format] [--cert CERT.pem --key PRIVATE.pem] [--rhd] [--for nbt|evo|entrynav2] [--code CARLINK-CODE] [--yes]");
             2
         }
         Ok(o) => {

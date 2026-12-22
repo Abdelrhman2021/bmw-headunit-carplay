@@ -74,7 +74,7 @@ fn read_file(path: &PathBuf) -> R<Vec<u8>> {
 // HUD Plus (NBT EVO)
 
 /// every file of the release zip, by its path below the top folder
-fn zip_files(data: &[u8], file: &str) -> R<Vec<(String, Vec<u8>)>> {
+pub(crate) fn zip_files(data: &[u8], file: &str) -> R<Vec<(String, Vec<u8>)>> {
     let mut z = zip::ZipArchive::new(Cursor::new(data)).map_err(|e| format!("Payload damaged: {file} ({e})"))?;
     let mut out = Vec::new();
     for i in 0..z.len() {

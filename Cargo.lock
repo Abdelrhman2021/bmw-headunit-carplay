@@ -1617,6 +1617,7 @@ version = "1.1.0"
 dependencies = [
  "eframe",
  "flate2",
+ "getrandom",
  "md5",
  "rpassword",
  "russh",

@@ -38,6 +38,22 @@ Noncommercial License 1.0.0 for the binary release, with Valentin Radu's GPL-3.0
 Additional Permission for Binary Releases. Its `nbt_carplay` (with FAAD2) is GPL-3.0. See the package's
 LICENSE.md and NOTICE.md.
 
+## nbt-wireless (not part of this program)
+
+For wireless CarPlay and Android Auto on the original NBT the installer puts nbt-wireless by aurimelisprojects on it
+(<https://github.com/aurimelisprojects/nbt-wireless>). It is not part of this program: the installer downloads the
+project's official release zip when its button is clicked and refuses any other file.
+
+- release: <https://github.com/aurimelisprojects/nbt-wireless/releases/tag/v2026.12.20.3>
+- file: `nbt-wireless-v2026.12.20.3.zip`
+- sha256: `8f33504e380f480ca00e93f622b2c9fd2c09808c669b6d3918cbcee98f852fab`
+
+Its files are sent unchanged. `src/wireless.rs` puts them on the head unit: written in Rust for this program, with the same
+places, settings and safety order as the project's `install.py`, which is not included. nbt-wireless is licensed under the PolyForm Noncommercial License 1.0.0
+(<https://polyformproject.org/licenses/noncommercial/1.0.0>), some of its parts under the GNU General Public License v3.0
+(listed in its NOTICE): any noncommercial use; selling it, or a product or service that contains or installs it, needs its
+author's written permission.
+
 ## The EntryNav2 Android Auto package (not part of this program)
 
 On an EntryNav2 head unit the installer puts EntryNav2-Android-Auto by Jiraiya43 on it
