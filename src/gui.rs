@@ -1478,7 +1478,7 @@ static APPS: [AppEntry; 26] = [
         to 3 minutes. It adds its own program files; BMW's software stays as it is. Remove takes its files off and restarts the NBT."),
     app!("app-nbt-wireless", Nbt, "Wireless CarPlay + Android Auto", "aurimelisprojects (nbt-wireless)", WIRELESS,
         "Experimental, tried in one car. No phone cable: the NBT's own Bluetooth and a TP-Link Archer T2U Nano USB Wi-Fi adapter (only this one).",
-        "First CarPlay must work with the cable, and iDrive > CarPlay / Android Auto settings > \"Maintain Bluetooth\" must be off. After Install: \
+        "SSH must work without the unlock stick (Open SSH tab > Make SSH permanent): the adapter needs its USB port. CarPlay must work with the cable first, and iDrive > CarPlay / Android Auto settings > \"Maintain Bluetooth\" must be off. After Install: \
         phone paired with the car's Bluetooth, phone cable out, the adapter straight into that USB port (no hub). The cable still works when it is plugged in instead. \
         It runs its own programs on the NBT: a fault can restart it, also while driving. Free, noncommercial use only. Remove takes it off again; CarPlay stays.",
         new: true, buy: Some(("Get the adapter: TP-Link Archer T2U Nano (AC600, the one without Bluetooth)", ADAPTER)),

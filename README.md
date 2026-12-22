@@ -212,6 +212,8 @@ author's official release, included in our download, checked by sha256 and insta
 You need:
 
 - **CarPlay + Android Auto** from this app, already working with the cable.
+- SSH that works **without the unlock stick** (Open SSH tab > **Make SSH permanent**, stick out, let the car sleep): the
+  adapter needs the USB port the stick is in.
 - The USB Wi-Fi adapter [**TP-Link Archer T2U Nano (AC600)**](https://www.tp-link.com/us/home-networking/usb-adapter/archer-t2u-nano/), straight into the USB port, no hub. The only one its
   author tried. Not the look-alikes with Bluetooth (T2UB Nano, AX900): they have another chip. (A CIC is
   the other way round: it needs the T2UB Nano.)

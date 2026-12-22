@@ -2281,6 +2281,15 @@ fn explain(e: &str) -> Option<&'static str> {
     let has = |k: &str| e.contains(k);
     Some(if has("car link") {
         return None; // those already say what to do
+    } else if has("CarPlay is not installed yet") || has("Wireless CarPlay is not installed") {
+        "Do it in this order. 1. SSH on port 31 (USB stick)? Open SSH tab > Make SSH permanent, stick out, let the car sleep: the \
+         Wi-Fi adapter needs that USB port. 2. Install at CarPlay + Android Auto and use it with the cable once. 3. In its settings \
+         Maintain Bluetooth off, restart, wait 1 minute. 4. Install at Wireless CarPlay. 5. Phone cable out, adapter in, Try it now."
+    } else if has("without a cable on this head unit yet") || has("the car's own Bluetooth address yet") {
+        "Do what the line above says, then click the same button again."
+    } else if e.starts_with("No gateway answered") {
+        "The laptop does not see the car: ENET cable in at both ends, ignition on, wait until iDrive has started, then click again. \
+         Only wanted to restart it? Hold the head unit's power button about 30 s until the screen restarts."
     } else if has("CIC") || has("MFi") || has("certificate") || has("identity.pk8") {
         // the CIC tab: the line above says what to do; no "send logs" (the user fixes it himself)
         "Do what the line above says. More answers: CIC tab > Common problems and answers."
@@ -2583,6 +2592,8 @@ mod tests {
             assert!(explain(e).is_some(), "{e}");
         }
         assert!(explain("No connection to the customer's car link at 10.0.0.2").is_none()); // says it itself
+        assert!(explain("Wireless CarPlay is not installed: click Install on its row first.").unwrap().contains("Make SSH permanent"));
+        assert!(explain("No gateway answered: ENET cable and ignition?").unwrap().contains("does not see the car"));
         assert!(explain("something new").is_none());
         assert!(explain("x.bin is not an NBT software-update file. Nothing was copied.").is_none()); // Open SSH: not the CIC hint
     }
