@@ -274,6 +274,9 @@ pub fn run(o: &Opts, nbt: &Nbt, on: Option<&str>, app: &str) -> Option<R<()>> {
 
 /// Unpacks the official installer next to this app (only the files of the checked release) and opens it.
 pub fn id6_open(o: &Opts) -> R<()> {
+    #[cfg(not(windows))]
+    return Err("ID6 Apps is a Windows-only tool (it runs a Windows .exe installer). Run NBT CarPlay on Windows to use it.".into());
+    #[allow(unreachable_code)]
     let zip = official_package(&o.exe_dir, &ID6_PACKAGE)?;
     let files = zip_files_flat(&read_file(&zip)?, ID6_PACKAGE.file)?;
     let dir = o.exe_dir.join("packages").join(format!("ID6-App-Installer-{ID6_VERSION}"));
@@ -294,6 +297,8 @@ pub fn id6_open(o: &Opts) -> R<()> {
 
 /// myNBT Apps Manager (original NBT): the author's own portable program, checked and opened unchanged where it lies.
 pub fn mynbt_open(o: &Opts) -> R<()> {
+    #[cfg(not(windows))]
+    return Err("myNBT Apps Manager is a Windows-only tool (it is a Windows .exe). Run NBT CarPlay on Windows to use it.".into());
     // a copy in its own folder: the manager updates itself by replacing its own file, and that update has to stay
     let dir = o.exe_dir.join("packages").join("myNBT-Apps-Manager");
     let exe = dir.join("myNBT-Apps-Manager.exe");
@@ -320,20 +325,48 @@ pub fn mynbt_open(o: &Opts) -> R<()> {
 /// Bavarian SSH Client: its official zip, checked, unpacked next to this app and opened unchanged. It finds the car over
 /// the ENET cable and opens SSH until the next restart (nothing kept on the head unit).
 pub fn bav_ssh_open(o: &Opts) -> R<()> {
-    let zip = official_package(&o.exe_dir, &BAV_SSH_PACKAGE)?;
-    let files = zip_files_flat(&read_file(&zip)?, BAV_SSH_PACKAGE.file)?;
-    let dir = o.exe_dir.join("packages").join(format!("Bavarian-SSH-Client-{BAV_SSH_VERSION}"));
-    unpack(&dir, &files)?;
-    let exe = dir.join(BAV_SSH_EXE);
-    if !exe.is_file() {
-        return Err(format!("Payload damaged: {BAV_SSH_EXE} is not in {}.", BAV_SSH_PACKAGE.file));
+    #[cfg(windows)]
+    {
+        let zip = official_package(&o.exe_dir, &BAV_SSH_PACKAGE)?;
+        let files = zip_files_flat(&read_file(&zip)?, BAV_SSH_PACKAGE.file)?;
+        let dir = o.exe_dir.join("packages").join(format!("Bavarian-SSH-Client-{BAV_SSH_VERSION}"));
+        unpack(&dir, &files)?;
+        let exe = dir.join(BAV_SSH_EXE);
+        if !exe.is_file() {
+            return Err(format!("Payload damaged: {BAV_SSH_EXE} is not in {}.", BAV_SSH_PACKAGE.file));
+        }
+        println!("Bavarian SSH Client {BAV_SSH_VERSION} by its author (ssh.bavarian-aa.uk): checked, unchanged, in {}", dir.display());
+        if crate::test_hook("NBT_TEST_NO_LAUNCH").is_none() {
+            std::process::Command::new(&exe).current_dir(&dir).spawn().map_err(|e| format!("could not open {BAV_SSH_EXE}: {e}"))?;
+        }
+        println!("Opened. If Windows warns: More info, Run anyway (the author does not sign it). In it: leave Car IP blank, \
+            Enable SSH. SSH stays on until the head unit restarts. Then leave Root password empty here and click Check.");
     }
-    println!("Bavarian SSH Client {BAV_SSH_VERSION} by its author (ssh.bavarian-aa.uk): checked, unchanged, in {}", dir.display());
-    if crate::test_hook("NBT_TEST_NO_LAUNCH").is_none() {
-        std::process::Command::new(&exe).current_dir(&dir).spawn().map_err(|e| format!("could not open {BAV_SSH_EXE}: {e}"))?;
+    #[cfg(not(windows))]
+    {
+        // Bavarian SSH Client has macOS builds at the same site
+        let mac_url = "https://ssh.bavarian-aa.uk/downloads/bavarian-ssh-client-macos.zip";
+        let mac_file = "bavarian-ssh-client-macos.zip";
+        let dir = o.exe_dir.join("packages").join(format!("Bavarian-SSH-Client-{BAV_SSH_VERSION}-macOS"));
+        let zip_path = dir.join(mac_file);
+        if !zip_path.is_file() {
+            println!("Downloading the macOS version of Bavarian SSH Client from ssh.bavarian-aa.uk ...");
+            std::fs::create_dir_all(&dir).map_err(|e| format!("cannot make {}: {e}", dir.display()))?;
+            let out = std::process::Command::new("curl").args(["-fSL", "-o"]).arg(&zip_path).arg(mac_url)
+                .output().map_err(|e| format!("could not download {mac_file}: {e}"))?;
+            if !out.status.success() {
+                let _ = std::fs::remove_file(&zip_path);
+                return Err(format!("Could not download {mac_file}: {}", String::from_utf8_lossy(&out.stderr)));
+            }
+        }
+        println!("Bavarian SSH Client macOS version in {}", dir.display());
+        if crate::test_hook("NBT_TEST_NO_LAUNCH").is_none() {
+            std::process::Command::new("open").arg(&zip_path).spawn()
+                .map_err(|e| format!("could not open {mac_file}: {e}"))?;
+        }
+        println!("Opened. In it: leave Car IP blank, Enable SSH. SSH stays on until the head unit restarts. \
+            Then leave Root password empty here and click Check.");
     }
-    println!("Opened. If Windows warns: More info, Run anyway (the author does not sign it). In it: leave Car IP blank, \
-        Enable SSH. SSH stays on until the head unit restarts. Then leave Root password empty here and click Check.");
     Ok(())
 }
 
@@ -395,6 +428,9 @@ fn mgu_keys(o: &Opts) -> Vec<PathBuf> {
 }
 
 pub fn mgu_ssh_open(o: &Opts) -> R<()> {
+    #[cfg(not(windows))]
+    return Err("MGU-SSH is a Windows-only tool (it runs MGU-SSH.exe as administrator). Run NBT CarPlay on Windows to use it.".into());
+    #[allow(unreachable_code)]
     let zip = official_package(&o.exe_dir, &MGU_SSH_PACKAGE)?;
     let files = zip_files_flat(&read_file(&zip)?, MGU_SSH_PACKAGE.file)?;
     let dir = mgu_ssh_dir(o);
@@ -502,18 +538,32 @@ pub fn evo_ssh_open(o: &Opts) -> R<()> {
         c.status().map(|s| s.success()).unwrap_or(false)
     });
     if !python && crate::test_hook("NBT_TEST_NO_LAUNCH").is_none() {
+        #[cfg(windows)]
         return Err("This tool needs Python 3 on this laptop (its author's choice). Install it: open PowerShell and type  \
             winget install --id Python.Python.3.12 -e  then close and click Open SSH tool again.".into());
+        #[cfg(not(windows))]
+        return Err("This tool needs Python 3 on this laptop (its author's choice). Install it: brew install python3 \
+            or download from python.org, then click Open SSH tool again.".into());
     }
-    let bat = dir.join("Start_SSH_Unlock.bat");
     if crate::test_hook("NBT_TEST_NO_LAUNCH").is_some() {
-        println!("would run: {}", bat.display());
+        println!("would run: evo ssh unlocker in {}", dir.display());
     } else {
         #[cfg(windows)]
         {
+            let bat = dir.join("Start_SSH_Unlock.bat");
             use std::os::windows::process::CommandExt;
             crate::system_cmd(r"System32\cmd.exe").arg("/c").arg(&bat).current_dir(&dir)
                 .creation_flags(0x0000_0010).spawn().map_err(|e| format!("could not open the tool: {e}"))?;
+        }
+        #[cfg(not(windows))]
+        {
+            // run the Python script directly (the .bat file is a Windows launcher for it)
+            let py = dir.join("nbt_ssh_unlock_gui.py");
+            let python_cmd = if std::process::Command::new("python3").arg("--version")
+                .stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null())
+                .status().map(|s| s.success()).unwrap_or(false) { "python3" } else { "python" };
+            std::process::Command::new(python_cmd).arg(&py).current_dir(&dir)
+                .spawn().map_err(|e| format!("could not open the tool: {e}"))?;
         }
     }
     println!("Opened. In it: Offline self-test (ALL PASS), Detect, Test (shows the car's VIN), tick I understand the risk,");
@@ -525,6 +575,9 @@ pub fn evo_ssh_open(o: &Opts) -> R<()> {
 /// opens the mgu Store's installer for first-install (Install), uninstall (Remove) or status, in a console of its own:
 /// it asks its own questions there (root's key, restart y/N) and keeps the window open at the end to be read
 pub fn mgu_open(o: &Opts, cmd: &str) -> R<()> {
+    #[cfg(not(windows))]
+    return Err("mgu Store installer is a Windows-only tool (it runs a Windows .exe). Run NBT CarPlay on Windows to use it.".into());
+    #[allow(unreachable_code)]
     let gz = official_package(&o.exe_dir, &MGU_PACKAGE)?;
     let mut exe_data = Vec::new();
     flate2::read::GzDecoder::new(Cursor::new(read_file(&gz)?)).read_to_end(&mut exe_data)
