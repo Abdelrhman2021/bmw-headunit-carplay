@@ -9,7 +9,9 @@ Fault Codes, and the mgu Store with every iDrive 7 / 8 app): [see the list](#mor
 
 Free for everyone: no licence, no account.
 
-> **New in 1.1.3:** every error has a [code](#error-codes) and says what to do, and the app finds out by itself why no head unit answers.
+> **New in 1.1.4:** the app makes the Radxa's SD card itself (**Make SD card**), CIC cars get an update stick, and the app checks that your two CIC files belong together.
+>
+> **Since 1.1.3:** every error has a [code](#error-codes) and says what to do, and the app finds out by itself why no head unit answers.
 >
 > **Since 1.1.2:** copy and paste, a Show button for passwords, links that open, and the right SD card image for the Radxa.
 >
@@ -264,6 +266,7 @@ A small board in the car's USB port takes the place of the iPhone's cable. **It 
 3. Click **Make SD card**. The button then shows the card it found: click again to erase it. Windows asks to allow the app: **Yes**.
    The app downloads Radxa's own system (1.4 GB, once), checks it, writes it, reads it all back and puts your Wi-Fi on it.
    Only memory cards and USB sticks are ever offered, never the laptop's own disk. Windows asks to format the card? Click **Cancel**.
+   New in 1.1.4 and not yet tried by us on a real card: check the name on the button before the second click.
 4. Card into the Radxa. Cable into its USB-C port marked **OTG**, the other end into the laptop or a phone charger. Wait 3 minutes.
 5. Click **Set up Radxa** and wait until the app says it is set up. It then restarts by itself: wait 2 minutes.
 6. Radxa on the laptop's USB (OTG port), click **Check Radxa**. It must say **All good**.
@@ -459,7 +462,7 @@ without the B has no Bluetooth and does not work on a CIC.
 | 2 | **Coding, once** (E-Sys on F-series, NCS Expert on E-series, module CIC / HU_CIC): `REMOTE_HMI = aktiv`, `SVS = aktiv`. Save the old coding first. | No CarPlay in the menu; no call or Siri sound |
 | 3 | **Your own MFi files**: `certificate.p7b` and `identity.pk8`. Not included in this app, and we can't get them for you. | CarPlay installs, but the iPhone never connects |
 
-**CarPlay is on your CIC already? Update it** (in the version after 1.1.3)
+**CarPlay is on your CIC already? Update it**
 
 1. CIC tab > **Update: CarPlay is on this CIC already**. You need no files: your MFi files and your settings (right-hand
    drive, name, buttons) stay in the car.
