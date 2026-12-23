@@ -302,6 +302,9 @@ struct App {
     confirm: Option<&'static str>, // uninstall / reboot wait for a second click
     close_warned: bool,
     show_wifi_pw: bool,
+    wifi_auto: bool, // the Radxa gets the Wi-Fi this laptop is on
+    wifi_read: Option<std::sync::mpsc::Receiver<Result<(String, String), String>>>, // being read
+    wifi_note: Option<String>, // why it could not be used
     card: Result<String, String>, // the SD card the next click erases, or why there is none
     show_password: bool,
     auto: Option<&'static str>, // NBT_GUI_TEST: click this button by itself, close when done (tests only)
@@ -585,10 +588,34 @@ impl App {
         ui.add_enabled_ui(!running, |ui| {
             egui::Frame::group(ui.style()).inner_margin(10.0).show(ui, |ui| {
                 ui.set_width(ui.available_width());
-                step(ui, "1", "SD card into this laptop, other USB sticks out. Type your home Wi-Fi (the one this laptop is on).");
+                step(ui, "1", "SD card into this laptop, other USB sticks out. The Radxa needs your home Wi-Fi once, for its setup. The car's Wi-Fi it makes by itself.");
+                if ui.checkbox(&mut self.wifi_auto, "Use this laptop's Wi-Fi").changed() {
+                    (self.wifi_read, self.wifi_note) = (None, None);
+                    self.wifi.clear();
+                    self.wifi_pw.clear();
+                }
+                if self.wifi_auto && self.wifi.is_empty() && self.wifi_read.is_none() {
+                    let (tx, rx) = std::sync::mpsc::channel();
+                    let ctx = ctx.clone();
+                    std::thread::spawn(move || {
+                        let _ = tx.send(crate::wifi::this_laptop());
+                        ctx.request_repaint();
+                    });
+                    self.wifi_read = Some(rx);
+                }
+                if let Some(Ok(r)) = self.wifi_read.as_ref().map(|rx| rx.try_recv()) {
+                    self.wifi_read = None;
+                    match r {
+                        Ok(w) => (self.wifi, self.wifi_pw) = w,
+                        Err(e) => (self.wifi_auto, self.wifi_note) = (false, Some(e)), // the boxes open: typed by hand
+                    }
+                }
+                if let Some(n) = &self.wifi_note {
+                    ui.colored_label(AMBER, n);
+                }
                 egui::Grid::new("wifi").num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| {
                     ui.label("Wi-Fi name");
-                    field(ui, &mut self.wifi, "", 240.0);
+                    ui.add_enabled_ui(!self.wifi_auto, |ui| field(ui, &mut self.wifi, if self.wifi_auto { "looking..." } else { "" }, 240.0));
                     ui.end_row();
                     ui.label("Wi-Fi password");
                     secret(ui, &mut self.wifi_pw, "", 240.0, &mut self.show_wifi_pw);
@@ -1465,7 +1492,7 @@ pub fn run(exe_dir: PathBuf) {
     let s = Arc::new(Mutex::new(Shared::default()));
     let dir = exe_dir.clone();
     let app = App { password: Some(saved_password(&exe_dir)).filter(|p| !p.is_empty()).unwrap_or_else(|| crate::DEFAULT_PASSWORD.to_string()), remember: true, host_key: std::env::var("NBT_HOST_KEY").unwrap_or_default(), radxa_key: std::env::var("NBT_RADXA_HOST_KEY").unwrap_or_default(), exe_dir, confirm: None, close_warned: false, s: s.clone(), auto: None, tab: 0, wifi: String::new(), wifi_pw: String::new(), remote_addr: String::new(), remote_code: String::new(),
-        card: Ok(String::new()), show_wifi_pw: crate::test_hook("NBT_GUI_SHOWPW").is_some(), show_password: crate::test_hook("NBT_GUI_SHOWPW").is_some(),
+        card: Ok(String::new()), wifi_auto: true, wifi_read: None, wifi_note: None, show_wifi_pw: crate::test_hook("NBT_GUI_SHOWPW").is_some(), show_password: crate::test_hook("NBT_GUI_SHOWPW").is_some(),
         shot: crate::test_hook("NBT_GUI_SHOT").map(|p| (PathBuf::from(p), crate::test_hook("NBT_GUI_SHOT_REMOTE").is_some(), std::time::Instant::now())), shot_sent: false,
         en_carplay: crate::test_hook("NBT_GUI_CARPLAY").is_some(), evo_aa: crate::test_hook("NBT_GUI_EVOAA").is_some(), unlock_file: String::new(), cic_cert: String::new(), cic_pkey: String::new(), cic_update: crate::test_hook("NBT_GUI_CICUP").is_some(), cic_rhd: false, cic_carplay: true, app_for: None, app_id: None, group: crate::test_hook("NBT_GUI_GROUP").and_then(|g| g.parse::<usize>().ok()).and_then(|g| Unit::ALL.get(g).copied()).unwrap_or(Unit::Nbt), seen_unit: None,
         unlock_then: crate::test_hook("NBT_GUI_UNLOCK").map(|_| &APPS[0]) };

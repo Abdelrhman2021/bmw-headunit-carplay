@@ -20,6 +20,7 @@ mod nbtevo;
 mod radxa;
 mod sdcard;
 mod sshopen;
+mod wifi;
 mod wireless;
 
 use sha2::{Digest, Sha256};

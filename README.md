@@ -262,7 +262,7 @@ A small board in the car's USB port takes the place of the iPhone's cable. **It 
 
 **At home, once** (app: the **Wireless (Radxa)** tab)
 1. Put the SD card into the **laptop**, not into the Radxa. Other USB sticks out. An empty card in the Radxa does nothing.
-2. Type the name and password of the Wi-Fi this laptop is on.
+2. **Use this laptop's Wi-Fi** is ticked: the app fills in your home Wi-Fi. Untick it to type another one (after 1.1.4; before that you type it).
 3. Click **Make SD card**. The button then shows the card it found: click again to erase it. Windows asks to allow the app: **Yes**.
    The app downloads Radxa's own system (1.4 GB, once), checks it, writes it, reads it all back and puts your Wi-Fi on it.
    Only memory cards and USB sticks are ever offered, never the laptop's own disk. Windows asks to format the card? Click **Cancel**.

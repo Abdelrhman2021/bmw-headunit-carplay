@@ -33,7 +33,7 @@ fn shq(s: &str) -> String {
 }
 
 /// rsetup splits first-boot lines on spaces and has no quoting: refuse what it would cut
-fn wifi_ok(ssid: &str, pass: &str) -> R<()> {
+pub(crate) fn wifi_ok(ssid: &str, pass: &str) -> R<()> {
     let plain = |s: &str| s.chars().all(|c| c.is_ascii_graphic());
     if ssid.is_empty() || !plain(ssid) {
         return Err("Home Wi-Fi name: needed, and without spaces or special letters (the Radxa's first-boot file cannot take them). Use the phone hotspot with a simple name if needed.".into());
