@@ -1444,7 +1444,9 @@ pub(crate) fn system_cmd(rel: &str) -> std::process::Command {
     }
     #[cfg(not(windows))]
     {
-        let name = std::path::Path::new(rel).file_stem().unwrap_or_default().to_string_lossy().to_lowercase();
+        // Windows callers pass paths like "System32\notepad.exe"; backslash is not a separator on Unix
+        let basename = rel.rsplit(|c| c == '/' || c == '\\').next().unwrap_or(rel);
+        let name = basename.strip_suffix(".exe").or(basename.strip_suffix(".EXE")).unwrap_or(basename).to_lowercase();
         let program = match name.as_ref() {
             "explorer" => "open",
             "notepad" => "open",
@@ -1523,10 +1525,13 @@ fn enet_arp(text: &str, car_ifs: &[Ipv4Addr]) -> String {
             }
         }
     } else {
-        // macOS: "? (IP) at MAC on iface" — no block headers, each line stands alone
+        // macOS: "? (IP) at MAC on iface" — no block headers, each line stands alone.
+        // Include lines whose IP is link-local or shares a /24 with a car interface.
         for l in text.lines() {
             if let Some(ip) = arp_macos_ip(l) {
-                if car_block(ip, car_ifs) {
+                let o = ip.octets();
+                let on_car = o[..2] == [169, 254] || car_ifs.iter().any(|c| c.octets()[..3] == o[..3]);
+                if on_car {
                     out.push_str(l.trim());
                     out.push('\n');
                 }
@@ -1554,14 +1559,19 @@ fn arp_neighbours(text: &str, car_ifs: &[Ipv4Addr]) -> Vec<String> {
             }
         }
     } else {
-        // macOS: "? (IP) at MAC on iface" — flat list, filter by link-local or car network
+        // macOS: "? (IP) at MAC on iface" — flat list, no Interface headers.
+        // An entry is on a car network when it is link-local, or shares a /24 with a car interface.
+        let on_car_net = |ip: Ipv4Addr| -> bool {
+            let o = ip.octets();
+            o[..2] == [169, 254] || car_ifs.iter().any(|c| c.octets()[..3] == o[..3])
+        };
         for l in text.lines() {
             let Some(ip) = arp_macos_ip(l) else { continue };
             if l.contains("(incomplete)") { continue; }
             let o = ip.octets();
             let broadcast = if o[..2] == [169, 254] { o[2..] == [255, 255] } else { o[3] == 255 };
             if !ip.is_multicast() && !ip.is_broadcast() && !broadcast
-                && car_block(ip, car_ifs)
+                && on_car_net(ip)
                 && !v.contains(&ip.to_string())
             {
                 v.push(ip.to_string());
@@ -2627,10 +2637,12 @@ mod tests {
                 let _ = std::io::Write::write_all(&mut &c, b"SSH-2.0-test\r\n");
             }
         });
-        let quiet = std::net::TcpListener::bind("127.0.0.2:0").unwrap();
-        let qport = quiet.local_addr().unwrap().port();
         assert_eq!(super::ssh_sweep(&[ip("127.0.0.1"), ip("127.0.0.3")], &[port]), vec![ip("127.0.0.1")]);
-        assert!(super::ssh_sweep(&[ip("127.0.0.2")], &[qport]).is_empty());
+        // 127.0.0.2 is not bindable on macOS without an alias; test the quiet-listener path where available
+        if let Ok(quiet) = std::net::TcpListener::bind("127.0.0.2:0") {
+            let qport = quiet.local_addr().unwrap().port();
+            assert!(super::ssh_sweep(&[ip("127.0.0.2")], &[qport]).is_empty());
+        }
     }
 
     #[test]
@@ -2766,21 +2778,35 @@ mod tests {
 
     #[test]
     fn cable_from_arp() {
-        let up = "Interface: 192.168.1.5 --- 0x5\n  192.168.1.1  aa-bb  dynamic\n\nInterface: 169.254.20.7 --- 0x9\n  Internet Address  Physical\n  169.254.12.40  00-01  dynamic\n  169.254.255.255  ff-ff  static\n";
-        assert!(arp_cable(up));
-        let alone = "Interface: 169.254.20.7 --- 0x9\n  169.254.255.255  ff-ff  static\n  224.0.0.22  01-00  static\n";
-        assert!(!arp_cable(alone)); // our own address only: nothing answered on the cable
-        assert!(!arp_cable("Interface: 192.168.1.5 --- 0x5\n  169.254.1.1  aa  dynamic\n"));
-        let only = enet_arp(up, &[]);
-        assert!(only.contains("169.254.12.40") && !only.contains("192.168")); // the home network never goes in the report
-        // another language, the laptop's own address and the broadcast are not devices
-        let fr = "Interface : 169.254.20.7 --- 0x9\n  Adresse Internet  Adresse physique\n  169.254.12.255  00-01  dynamique\n  169.254.255.255  ff  statique\n";
-        assert_eq!(arp_neighbours(fr, &[]), vec!["169.254.12.255"]);
-        // a car on another range counts only where a BMW gateway answered from that laptop address
-        let wifi = "Interface: 192.168.16.5 --- 0x7\n  192.168.16.216  aa  dynamic\n  192.168.16.229  bb  dynamic\n  192.168.16.255  ff  static\n  224.0.0.22  01  static\n";
-        assert!(arp_neighbours(wifi, &[]).is_empty());
-        assert_eq!(arp_neighbours(wifi, &["192.168.16.5".parse().unwrap()]), vec!["192.168.16.216", "192.168.16.229"]);
-        assert!(enet_arp(wifi, &["192.168.16.5".parse().unwrap()]).contains("192.168.16.229"));
+        #[cfg(windows)]
+        {
+            let up = "Interface: 192.168.1.5 --- 0x5\n  192.168.1.1  aa-bb  dynamic\n\nInterface: 169.254.20.7 --- 0x9\n  Internet Address  Physical\n  169.254.12.40  00-01  dynamic\n  169.254.255.255  ff-ff  static\n";
+            assert!(arp_cable(up));
+            let alone = "Interface: 169.254.20.7 --- 0x9\n  169.254.255.255  ff-ff  static\n  224.0.0.22  01-00  static\n";
+            assert!(!arp_cable(alone));
+            assert!(!arp_cable("Interface: 192.168.1.5 --- 0x5\n  169.254.1.1  aa  dynamic\n"));
+            let only = enet_arp(up, &[]);
+            assert!(only.contains("169.254.12.40") && !only.contains("192.168"));
+            let fr = "Interface : 169.254.20.7 --- 0x9\n  Adresse Internet  Adresse physique\n  169.254.12.255  00-01  dynamique\n  169.254.255.255  ff  statique\n";
+            assert_eq!(arp_neighbours(fr, &[]), vec!["169.254.12.255"]);
+            let wifi = "Interface: 192.168.16.5 --- 0x7\n  192.168.16.216  aa  dynamic\n  192.168.16.229  bb  dynamic\n  192.168.16.255  ff  static\n  224.0.0.22  01  static\n";
+            assert!(arp_neighbours(wifi, &[]).is_empty());
+            assert_eq!(arp_neighbours(wifi, &["192.168.16.5".parse().unwrap()]), vec!["192.168.16.216", "192.168.16.229"]);
+            assert!(enet_arp(wifi, &["192.168.16.5".parse().unwrap()]).contains("192.168.16.229"));
+        }
+        #[cfg(not(windows))]
+        {
+            let up = "? (169.254.12.40) at 00:01:02:03:04:05 on en0 ifscope [ethernet]\n? (169.254.255.255) at ff:ff:ff:ff:ff:ff on en0 ifscope [ethernet]\n";
+            assert!(arp_cable(up));
+            let alone = "? (169.254.255.255) at ff:ff:ff:ff:ff:ff on en0 ifscope [ethernet]\n";
+            assert!(!arp_cable(alone));
+            let only = enet_arp(up, &[]);
+            assert!(only.contains("169.254.12.40"));
+            let wifi = "? (192.168.16.216) at aa:bb:cc:dd:ee:ff on en0 ifscope [ethernet]\n? (192.168.16.229) at aa:bb:cc:dd:ee:00 on en0 ifscope [ethernet]\n? (192.168.16.255) at ff:ff:ff:ff:ff:ff on en0 ifscope [ethernet]\n";
+            assert!(arp_neighbours(wifi, &[]).is_empty());
+            assert_eq!(arp_neighbours(wifi, &["192.168.16.5".parse().unwrap()]), vec!["192.168.16.216", "192.168.16.229"]);
+            assert!(enet_arp(wifi, &["192.168.16.5".parse().unwrap()]).contains("192.168.16.229"));
+        }
         assert!(parse(vec!["--slot".into(), "c".into()], PathBuf::new()).is_err());
         assert!(parse(vec!["--port".into()], PathBuf::new()).is_err());
         assert!(parse(vec!["--bogus".into()], PathBuf::new()).is_err());
@@ -2788,10 +2814,18 @@ mod tests {
 
     #[test]
     fn laptop_addresses_and_discovery() {
-        let en = "Ethernet adapter Ethernet 2:\n   IPv4 Address. . . . . . . . . . . : 169.254.20.7(Preferred)\n   Subnet Mask . . : 255.255.0.0\n";
-        let de = "   IPv4-Adresse  . . . . . . . . . . : 192.168.16.5(Bevorzugt)\n   IPv4-Adresse . . : 127.0.0.1\n";
-        assert_eq!(local_ipv4s(en), vec!["169.254.20.7".parse::<Ipv4Addr>().unwrap()]);
-        assert_eq!(local_ipv4s(de), vec!["192.168.16.5".parse::<Ipv4Addr>().unwrap()]);
+        #[cfg(windows)]
+        {
+            let en = "Ethernet adapter Ethernet 2:\n   IPv4 Address. . . . . . . . . . . : 169.254.20.7(Preferred)\n   Subnet Mask . . : 255.255.0.0\n";
+            let de = "   IPv4-Adresse  . . . . . . . . . . : 192.168.16.5(Bevorzugt)\n   IPv4-Adresse . . : 127.0.0.1\n";
+            assert_eq!(local_ipv4s(en), vec!["169.254.20.7".parse::<Ipv4Addr>().unwrap()]);
+            assert_eq!(local_ipv4s(de), vec!["192.168.16.5".parse::<Ipv4Addr>().unwrap()]);
+        }
+        #[cfg(not(windows))]
+        {
+            let en = "en0: flags=8863<UP> mtu 1500\n\tinet 169.254.20.7 netmask 0xffff0000 broadcast 169.254.255.255\n";
+            assert_eq!(local_ipv4s(en), vec!["169.254.20.7".parse::<Ipv4Addr>().unwrap()]);
+        }
         assert!(bmw_answer(b"\0\0\0\x32\0\x11DIAGADR10BMWMAC001A37BMWVINWBA3A5C50CF256985"));
         assert!(!bmw_answer(b"\0\0\0\0\0\x11") && !bmw_answer(b"hello there"));
         assert!(discover(&[], Duration::from_millis(50)).is_empty());
