@@ -299,6 +299,7 @@ pub fn id6_open(o: &Opts) -> R<()> {
 pub fn mynbt_open(o: &Opts) -> R<()> {
     #[cfg(not(windows))]
     return Err("myNBT Apps Manager is a Windows-only tool (it is a Windows .exe). Run NBT CarPlay on Windows to use it.".into());
+    #[allow(unreachable_code)]
     // a copy in its own folder: the manager updates itself by replacing its own file, and that update has to stay
     let dir = o.exe_dir.join("packages").join("myNBT-Apps-Manager");
     let exe = dir.join("myNBT-Apps-Manager.exe");
@@ -344,27 +345,15 @@ pub fn bav_ssh_open(o: &Opts) -> R<()> {
     }
     #[cfg(not(windows))]
     {
-        // Bavarian SSH Client has macOS builds at the same site
-        let mac_url = "https://ssh.bavarian-aa.uk/downloads/bavarian-ssh-client-macos.zip";
-        let mac_file = "bavarian-ssh-client-macos.zip";
-        let dir = o.exe_dir.join("packages").join(format!("Bavarian-SSH-Client-{BAV_SSH_VERSION}-macOS"));
-        let zip_path = dir.join(mac_file);
-        if !zip_path.is_file() {
-            println!("Downloading the macOS version of Bavarian SSH Client from ssh.bavarian-aa.uk ...");
-            std::fs::create_dir_all(&dir).map_err(|e| format!("cannot make {}: {e}", dir.display()))?;
-            let out = std::process::Command::new("curl").args(["-fSL", "-o"]).arg(&zip_path).arg(mac_url)
-                .output().map_err(|e| format!("could not download {mac_file}: {e}"))?;
-            if !out.status.success() {
-                let _ = std::fs::remove_file(&zip_path);
-                return Err(format!("Could not download {mac_file}: {}", String::from_utf8_lossy(&out.stderr)));
-            }
-        }
-        println!("Bavarian SSH Client macOS version in {}", dir.display());
+        // Bavarian SSH Client has macOS builds — open the download page for the user
+        let url = "https://ssh.bavarian-aa.uk";
+        println!("Bavarian SSH Client {BAV_SSH_VERSION} by its author ({url}): opening the download page.");
+        println!("Download the macOS version from that site, then run it.");
         if crate::test_hook("NBT_TEST_NO_LAUNCH").is_none() {
-            std::process::Command::new("open").arg(&zip_path).spawn()
-                .map_err(|e| format!("could not open {mac_file}: {e}"))?;
+            std::process::Command::new("open").arg(url).spawn()
+                .map_err(|e| format!("could not open {url}: {e}"))?;
         }
-        println!("Opened. In it: leave Car IP blank, Enable SSH. SSH stays on until the head unit restarts. \
+        println!("In it: leave Car IP blank, Enable SSH. SSH stays on until the head unit restarts. \
             Then leave Root password empty here and click Check.");
     }
     Ok(())
@@ -527,7 +516,7 @@ pub fn evo_ssh_open(o: &Opts) -> R<()> {
     unpack(&dir, &files)?;
     println!("NBT-Evo SSH Unlocker by Xayanix ({EVO_SSH_COMMIT}): its own files, checked, in {}", dir.display());
     // 3. Python 3: the tool's own need
-    let python = ["py", "python"].iter().any(|p| {
+    let python = ["py", "python3", "python"].iter().any(|p| {
         let mut c = std::process::Command::new(p);
         c.arg("--version").stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
         #[cfg(windows)]

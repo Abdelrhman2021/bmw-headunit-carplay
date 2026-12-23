@@ -75,41 +75,32 @@ pub(crate) fn removable_drives() -> Vec<(String, String)> {
 #[cfg(not(windows))]
 fn parse_diskutil_list(xml: &str) -> Vec<(String, String)> {
     let mut drives = Vec::new();
-    // walk each disk in AllDisksAndPartitions > array > dict, then each partition
+    // find every leaf <dict>…</dict> (no nested <dict>) that has a MountPoint — these are partitions
     let mut pos = 0;
     while let Some(i) = xml[pos..].find("<dict>") {
-        let dict_start = pos + i;
-        let dict_end = match xml[dict_start..].find("</dict>") {
-            Some(e) => dict_start + e + 7,
+        let open = pos + i;
+        let content_start = open + 6;
+        let close = match xml[content_start..].find("</dict>") {
+            Some(e) => content_start + e,
             None => break,
         };
-        let block = &xml[dict_start..dict_end];
-        // only look at blocks that have a Partitions array (top-level disk dicts)
-        if block.contains("<key>Partitions</key>") {
-            // parse each partition inside this disk
-            let mut ppos = 0;
-            let partitions_section = block;
-            while let Some(pi) = partitions_section[ppos..].find("<dict>") {
-                let pstart = ppos + pi;
-                let pend = match partitions_section[pstart..].find("</dict>") {
-                    Some(e) => pstart + e + 7,
-                    None => break,
-                };
-                let part = &partitions_section[pstart..pend];
-                let mount = plist_string(part, "MountPoint");
-                if !mount.is_empty() {
-                    let fs = plist_string(part, "FilesystemName").to_lowercase();
-                    // "MS-DOS (FAT32)" -> "fat32", "ExFAT" -> "exfat", etc.
-                    let fs_short = if fs.contains("fat32") { "FAT32".to_string() }
-                        else if fs.contains("exfat") { "exFAT".to_string() }
-                        else if fs.is_empty() { "unknown".to_string() }
-                        else { fs };
-                    drives.push((mount, fs_short));
-                }
-                ppos = pend;
-            }
+        let content = &xml[content_start..close];
+        if content.contains("<dict>") {
+            // not a leaf dict — advance past this <dict> tag to find the inner ones
+            pos = content_start;
+            continue;
         }
-        pos = dict_end;
+        let mount = plist_string(content, "MountPoint");
+        if !mount.is_empty() {
+            let fs = plist_string(content, "FilesystemName").to_lowercase();
+            // "MS-DOS (FAT32)" -> "fat32", "ExFAT" -> "exfat", etc.
+            let fs_short = if fs.contains("fat32") { "FAT32".to_string() }
+                else if fs.contains("exfat") { "exFAT".to_string() }
+                else if fs.is_empty() { "unknown".to_string() }
+                else { fs };
+            drives.push((mount, fs_short));
+        }
+        pos = close + 7;
     }
     drives
 }
@@ -136,17 +127,6 @@ fn diskutil_parent_disk(mount: &str) -> Option<String> {
     let xml = String::from_utf8_lossy(&out.stdout);
     let parent = plist_string(&xml, "ParentWholeDisk");
     if parent.is_empty() { None } else { Some(parent) }
-}
-
-/// total size in bytes from `diskutil info -plist`
-#[cfg(not(windows))]
-fn diskutil_total_size(mount: &str) -> Option<u64> {
-    let out = std::process::Command::new("diskutil")
-        .args(["info", "-plist", mount])
-        .output().ok()?;
-    if !out.status.success() { return None; }
-    let xml = String::from_utf8_lossy(&out.stdout);
-    plist_integer(&xml, "TotalSize")
 }
 
 /// read an <integer> value after a <key>name</key> in plist XML
