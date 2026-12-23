@@ -259,16 +259,18 @@ A small board in the car's USB port takes the place of the iPhone's cable. **It 
 - CarPlay already working in the car **with the iPhone's cable** (Install at CarPlay + Android Auto). Do that first.
 
 **At home, once** (app: the **Wireless (Radxa)** tab)
-1. Put the SD card into the **laptop**, not into the Radxa. An empty card in the Radxa does nothing.
-2. Download [the Radxa system](https://github.com/radxa-build/radxa-zero3/releases/download/rsdk-b1/radxa-zero3_bookworm_kde_b1.output_512.img.xz)
-   (1.4 GB, only this one works; do not unzip it) and [balenaEtcher](https://etcher.balena.io).
-3. In balenaEtcher: **Flash from file** = the Radxa file, **Select target** = the SD card, **Flash**. This erases the card, so check that it is
-   the right one. Windows asks to format the card afterwards? Click **Cancel**.
-4. Take the card out and put it into the laptop again.
-5. In the app: type the name and password of the Wi-Fi this laptop is on, click **Prepare SD card**. Do this before the Radxa's first start.
-6. Card into the Radxa. Cable into its USB-C port marked **OTG**, the other end into the laptop or a phone charger. Wait 3 minutes.
-7. Click **Set up Radxa** and wait until the app says it is set up. It then restarts by itself: wait 2 minutes.
-8. Radxa on the laptop's USB (OTG port), click **Check Radxa**. It must say **All good**.
+1. Put the SD card into the **laptop**, not into the Radxa. Other USB sticks out. An empty card in the Radxa does nothing.
+2. Type the name and password of the Wi-Fi this laptop is on.
+3. Click **Make SD card**. The button then shows the card it found: click again to erase it. Windows asks to allow the app: **Yes**.
+   The app downloads Radxa's own system (1.4 GB, once), checks it, writes it, reads it all back and puts your Wi-Fi on it.
+   Only memory cards and USB sticks are ever offered, never the laptop's own disk. Windows asks to format the card? Click **Cancel**.
+4. Card into the Radxa. Cable into its USB-C port marked **OTG**, the other end into the laptop or a phone charger. Wait 3 minutes.
+5. Click **Set up Radxa** and wait until the app says it is set up. It then restarts by itself: wait 2 minutes.
+6. Radxa on the laptop's USB (OTG port), click **Check Radxa**. It must say **All good**.
+
+Flashed the card yourself ([this image](https://github.com/radxa-build/radxa-zero3/releases/download/rsdk-b1/radxa-zero3_bookworm_kde_b1.output_512.img.xz),
+with any flashing program)? Before its first start click **Only add the Wi-Fi** in place of Make SD card.
+Version 1.1.3 and older have no Make SD card yet: flash the image yourself, then **Prepare SD card**.
 
 **In the car**
 1. Unplug the iPhone's cable. Radxa into the **same USB port**, cable into its OTG port. Ignition on, wait 1 minute.
@@ -276,8 +278,8 @@ A small board in the car's USB port takes the place of the iPhone's cable. **It 
 3. CarPlay opens on the BMW's screen. Leave the Radxa plugged in: next time the iPhone connects by itself.
 
 **It does not work?**
-- "No Radxa found" (E60): the Wi-Fi was not on the card before the first start, or the laptop is on another network. Do it again from step 3.
-- "Wrong Radxa OS image" (E61): another system is on the card. Do it again from step 2.
+- "No Radxa found" (E60): the Wi-Fi was not on the card before the first start, or the laptop is on another network. Do it again from step 1.
+- "Wrong Radxa OS image" (E61): another system is on the card. Do it again from step 1.
 - No BMW-CarPlay in the iPhone's Bluetooth list: check the OTG port and the cable, then Check Radxa on the laptop.
 - Paired, but no CarPlay: test with the iPhone's cable. If that does not work either, the problem is the CarPlay on the head unit, not the Radxa.
 
@@ -457,11 +459,20 @@ without the B has no Bluetooth and does not work on a CIC.
 | 2 | **Coding, once** (E-Sys on F-series, NCS Expert on E-series, module CIC / HU_CIC): `REMOTE_HMI = aktiv`, `SVS = aktiv`. Save the old coding first. | No CarPlay in the menu; no call or Siri sound |
 | 3 | **Your own MFi files**: `certificate.p7b` and `identity.pk8`. Not included in this app, and we can't get them for you. | CarPlay installs, but the iPhone never connects |
 
-**The job**
+**CarPlay is on your CIC already? Update it** (in the version after 1.1.3)
+
+1. CIC tab > **Update: CarPlay is on this CIC already**. You need no files: your MFi files and your settings (right-hand
+   drive, name, buttons) stay in the car.
+2. One USB stick in the laptop (32 GB or less), click **Make update stick**, a second click erases the stick.
+3. Car: ignition on, wait 2 minutes. Stick into the **glovebox** USB port, turn the iDrive knob to **Update CarPlay**, press.
+   It restarts by itself. Don't pull the stick before. Then stick out, iPhone in as before.
+
+**First install**
 
 1. Drop your `certificate.p7b` and `identity.pk8` on the CIC tab. Right-hand drive car? Tick **Right-hand drive car**.
 2. One USB stick in the laptop (32 GB or less), click **Prepare CIC stick** (it erases the stick, then copies the
-   official release, sha256 checked, every file unchanged, plus your files).
+   official release, sha256 checked, every file unchanged, plus your files). Before that the app checks that your two
+   files belong together: a mixed-up pair would never connect.
 3. In the car: ignition on, wait 2 minutes until the CIC has fully started. Stick into the **glovebox** USB port.
    A menu comes up on the CIC: turn the iDrive knob to **Install CarPlay** (or **Update CarPlay**) and press it. It
    installs and restarts by itself. Don't pull the stick or switch off before.
@@ -480,11 +491,10 @@ without the B has no Bluetooth and does not work on a CIC.
 | No CarPlay in CD/Multimedia | Check the coding: `REMOTE_HMI = aktiv`. **Read CIC result** says if the install itself worked. Both fine? On CIC software B1003-500-0947B it is a [known bug of the CarPlay project](https://github.com/wdijahah/bmw-cic-mmi/issues/33), not your car: wait for its next version. |
 | CarPlay in the menu, the iPhone does not connect | MFi files missing (Read CIC result says so), iPhone not in the glovebox port, or a charge-only cable. iPhone: Settings > General > CarPlay must be allowed. |
 | No sound in calls or Siri | Code `SVS = aktiv`. |
-| "This CIC's software is not supported" | CarPlay knows most 2009-2012 CIC software, not all ([list](https://github.com/wdijahah/bmw-cic-mmi/blob/main/cpl/README.md)). Nothing is broken; ask for yours on the project page. |
+| "This CIC's software is not supported" | CarPlay knows most 2009-2012 CIC software, not all ([list](https://github.com/wdijahah/bmw-cic-mmi/blob/main/cpl/README.md)). Nothing is broken; a newer version of this app may bring yours. |
 | Take CarPlay off again | **Remove CarPlay** on the CIC tab makes the project's remove stick: it needs no menu and removes by itself. Or choose Uninstall CarPlay in the install stick's menu. Your coding stays. |
 
-Still stuck? Ask on [the project page](https://github.com/wdijahah/bmw-cic-mmi/issues) with the stick's
-`CPLINSTALL.TXT`, `INSTALL.TXT` and `INSTMENU.TXT`; never post `fs0.img` (it holds your car's and your own data).
+The stick's `fs0.img` holds your car's and your own data: never post it.
 CPPlugin is GPL-3.0; its `cicaalive` and `dspload` come from AAPlugin, and the install menu is by jmalm and
 scrypt_tokens (both PolyForm Noncommercial 1.0.0).
 
@@ -549,7 +559,7 @@ car and SSH by itself and says which one it is (E11 to E15).
 | E43 | A tool needs Python on this laptop | Do what the message says |
 | E50 | CIC stick or certificate | Do what the message says; CIC tab > Common problems and answers |
 | E60 | The Radxa was not found | Wi-Fi onto the card before its first start |
-| E61 | Wrong system on the Radxa's card | Flash the image linked in step 1 |
+| E61 | Wrong system on the Radxa's card | Make SD card again |
 | E62 | Radxa card or setup | Do what the message says |
 | E70 | Remote install | Do what the message says |
 | E99 | Not known to this app | Same button again; Reboot head unit; newest version of this app |

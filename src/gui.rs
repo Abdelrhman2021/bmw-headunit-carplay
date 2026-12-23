@@ -302,6 +302,7 @@ struct App {
     confirm: Option<&'static str>, // uninstall / reboot wait for a second click
     close_warned: bool,
     show_wifi_pw: bool,
+    card: Result<String, String>, // the SD card the next click erases, or why there is none
     show_password: bool,
     auto: Option<&'static str>, // NBT_GUI_TEST: click this button by itself, close when done (tests only)
     tab: u8, // 0 head unit, 1 wireless (Radxa)
@@ -317,6 +318,7 @@ struct App {
     unlock_file: String, // Open SSH: the user's own unlock file (empty = the built-in one)
     cic_cert: String, // CIC: the user's own Android Auto head-unit certificate (PEM)
     cic_pkey: String, // CIC: its private key (PEM)
+    cic_update: bool, // CIC: CarPlay is on the car already
     cic_rhd: bool, // CIC CarPlay: a right-hand-drive car
     cic_carplay: bool, // CIC: Apple CarPlay (bmw-cic-mmi, the user's MFi identity) instead of Android Auto
     app_for: Option<Unit>, // the Apps list: the next install / uninstall is for this kind of head unit only
@@ -353,8 +355,24 @@ fn dot(ui: &mut egui::Ui, c: Color32) {
     ui.painter().circle_filled(r.center(), 6.0, c);
 }
 
+/// one more line for Details; a percentage takes the place of the one before it
+fn push_line(log: &mut String, line: &str) {
+    if line.starts_with("  card ") {
+        let at = log.trim_end_matches('\n').rfind('\n').map_or(0, |i| i + 1);
+        if log[at..].starts_with("  card ") {
+            log.truncate(at);
+        }
+    }
+    log.push_str(line);
+    log.push('\n');
+}
+
 /// install progress from the tool's own lines: "Package X, N files" then one "write"/"same" line per file
 fn progress(log: &str) -> Option<f32> {
+    // Make SD card: "  card Writing 35%"
+    if let Some(l) = log.lines().last().and_then(|l| l.strip_prefix("  card ")) {
+        return l.rsplit(' ').next()?.strip_suffix('%')?.parse::<f32>().ok().map(|p| (p / 100.0).min(1.0));
+    }
     let total: f32 = log.lines().find_map(|l| l.strip_prefix("Package ")?.rsplit_once(", ")?.1.strip_suffix(" files")?.parse().ok())?;
     let done = log.lines().filter(|l| l.starts_with("  write ") || l.starts_with("  same ")).count() as f32;
     Some((done / total.max(1.0)).min(1.0))
@@ -460,7 +478,7 @@ impl App {
                 cmd.arg("--rhd");
             }
         }
-        if action == "cic-remove" {
+        if matches!(action, "cic-remove" | "cic-update") {
             cmd.arg("--format"); // the button asked twice first
         }
         if action == "cic-stick" {
@@ -473,7 +491,10 @@ impl App {
                 cmd.args(["--key", self.cic_pkey.trim().trim_matches('"')]);
             }
         }
-        if action == "radxa-sd" {
+        if action == "radxa-make" {
+            cmd.arg("--format"); // the button asked twice first
+        }
+        if matches!(action, "radxa-sd" | "radxa-make") {
             cmd.args(["--wifi", self.wifi.trim()]).env("NBT_WIFI_PASSWORD", &self.wifi_pw);
         }
         cmd.current_dir(&self.exe_dir).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
@@ -519,7 +540,7 @@ impl App {
                 let (s, ctx) = (s.clone(), ctx.clone());
                 std::thread::spawn(move || {
                     for line in BufReader::new(r).lines().map_while(Result::ok) {
-                        s.lock().unwrap().log.push_str(&(line + "\n"));
+                        push_line(&mut s.lock().unwrap().log, &line);
                         ctx.request_repaint();
                     }
                 })
@@ -564,13 +585,7 @@ impl App {
         ui.add_enabled_ui(!running, |ui| {
             egui::Frame::group(ui.style()).inner_margin(10.0).show(ui, |ui| {
                 ui.set_width(ui.available_width());
-                step(ui, "1", "SD card into this laptop. Download both, open balenaEtcher, choose the Radxa file (no unzipping), choose the SD card, Flash: this erases the card. \
-                    Windows asks to format it? Click Cancel. Then card out and in again.");
-                ui.horizontal_wrapped(|ui| {
-                    ui.hyperlink_to("Download Radxa OS (1.4 GB, only this one works)", crate::radxa::IMAGE);
-                    ui.hyperlink_to("Download balenaEtcher", "https://etcher.balena.io");
-                });
-                step(ui, "2", "Card still in the laptop: type your home Wi-Fi (the one this laptop is on), then Prepare SD card.");
+                step(ui, "1", "SD card into this laptop, other USB sticks out. Type your home Wi-Fi (the one this laptop is on).");
                 egui::Grid::new("wifi").num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| {
                     ui.label("Wi-Fi name");
                     field(ui, &mut self.wifi, "", 240.0);
@@ -579,8 +594,33 @@ impl App {
                     secret(ui, &mut self.wifi_pw, "", 240.0, &mut self.show_wifi_pw);
                     ui.end_row();
                 });
-                if ui.add(egui::Button::new("Prepare SD card").min_size(egui::vec2(180.0, 34.0))).clicked() {
-                    self.start("radxa-sd", ctx);
+                step(ui, "2", "Make SD card: it downloads the Radxa's system (1.4 GB, once), checks it and writes it with your Wi-Fi. Windows asks \
+                    to allow the app: Yes. Windows asks to format the card: Cancel.");
+                ui.horizontal_wrapped(|ui| {
+                    let armed = self.confirm == Some("radxa-make");
+                    let text = match &self.card {
+                        Ok(name) if armed => format!("Erases {name} - click again"),
+                        _ => "Make SD card".into(),
+                    };
+                    let b = egui::Button::new(RichText::new(text).strong().color(Color32::WHITE))
+                        .fill(if armed { RED.gamma_multiply(0.6) } else { BLUE }).min_size(egui::vec2(180.0, 34.0));
+                    if ui.add(b).clicked() {
+                        // looked at on both clicks: another card since the first one asks again
+                        let now = crate::sdcard::card_name();
+                        if armed && now.is_ok() && now == self.card {
+                            self.start("radxa-make", ctx);
+                        } else {
+                            self.confirm = now.is_ok().then_some("radxa-make");
+                            self.card = now;
+                        }
+                    }
+                    if ui.add(egui::Button::new("Only add the Wi-Fi").min_size(egui::vec2(140.0, 28.0)))
+                        .on_hover_text("The card has the Radxa's system already and never started: nothing is erased.").clicked() {
+                        self.start("radxa-sd", ctx);
+                    }
+                });
+                if let Err(e) = &self.card {
+                    ui.colored_label(AMBER, e.trim_start_matches("SD card: "));
                 }
                 step(ui, "3", "Card into the Radxa, cable into its USB-C port marked OTG, other end into this laptop or a phone charger. Wait 3 minutes, then Set up Radxa.");
                 ui.horizontal(|ui| {
@@ -671,6 +711,13 @@ impl App {
             });
         });
         let cp = self.cic_carplay;
+        if cp {
+            ui.horizontal_wrapped(|ui| {
+                ui.selectable_value(&mut self.cic_update, false, "First install");
+                ui.selectable_value(&mut self.cic_update, true, "Update: CarPlay is on this CIC already");
+            });
+        }
+        let up = cp && self.cic_update;
         let step = |ui: &mut egui::Ui, n: &str, text: &str| {
             ui.horizontal_wrapped(|ui| {
                 ui.label(RichText::new(n).strong().color(BLUE).size(16.0));
@@ -690,7 +737,8 @@ impl App {
         let max = (ui.available_height() - 120.0).max(220.0); // the Details box below keeps a few lines
         egui::ScrollArea::vertical().max_height(max).auto_shrink([false, true]).show(ui, |ui| {
             ui.add_enabled_ui(!running, |ui| {
-                egui::Frame::group(ui.style()).inner_margin(10.0).show(ui, |ui| {
+                if !up {
+                    egui::Frame::group(ui.style()).inner_margin(10.0).show(ui, |ui| {
                     ui.set_width(ui.available_width());
                     ui.label(RichText::new("Before you start: 3 checks").strong().size(14.5));
                     need(ui, "CIC HIGH:", "the wide 8.8\" screen with navigation (not the small 6.5\" CIC Business).");
@@ -703,9 +751,13 @@ impl App {
                         need(ui, "Your own certificate:", "Android Auto head-unit certificate, two PEM files. Not included, and we \
                             can't get it for you. Without it the phone never connects.");
                     }
-                });
+                    });
+                }
                 egui::Frame::group(ui.style()).inner_margin(10.0).show(ui, |ui| {
                     ui.set_width(ui.available_width());
+                    if up {
+                        step(ui, "1", "Nothing to choose: your MFi files and settings stay in the car.");
+                    } else {
                     step(ui, "1", if cp { "Drop your certificate.p7b and identity.pk8 on this window:" } else { "Drop your two certificate files (PEM) on this window:" });
                     ui.horizontal(|ui| {
                         let w = (ui.available_width() - 8.0) / 2.0;
@@ -715,24 +767,27 @@ impl App {
                     if cp {
                         ui.checkbox(&mut self.cic_rhd, "Right-hand drive car");
                     }
+                    }
                     ui.horizontal_wrapped(|ui| {
                         ui.label(RichText::new("2").strong().color(BLUE).size(16.0));
-                        let armed = self.confirm == Some("cic-stick");
-                        let b = egui::Button::new(RichText::new(if armed { "Erases the stick - click again" } else { "Prepare CIC stick" }).strong().color(Color32::WHITE))
+                        let job = if up { "cic-update" } else { "cic-stick" };
+                        let armed = self.confirm == Some(job);
+                        let b = egui::Button::new(RichText::new(if armed { "Erases the stick - click again" } else if up { "Make update stick" } else { "Prepare CIC stick" }).strong().color(Color32::WHITE))
                             .fill(if armed { RED.gamma_multiply(0.6) } else { BLUE }).min_size(egui::vec2(220.0, 32.0));
                         if ui.add(b).clicked() {
                             if armed {
-                                self.start("cic-stick", ctx);
+                                self.start(job, ctx);
                             } else {
-                                self.confirm = Some("cic-stick");
+                                self.confirm = Some(job);
                             }
                         }
                         ui.label("one USB stick in this laptop, 32 GB or less: it is erased.");
                     });
-                    step(ui, "3", if cp { "Car: ignition on, wait 2 min. Stick into the GLOVEBOX USB. A menu comes up: turn the iDrive \
+                    step(ui, "3", if up { "Car: ignition on, wait 2 min. Stick into the GLOVEBOX USB. A menu comes up: turn the iDrive \
+                        knob to Update CarPlay, press. It restarts by itself. Don't pull it before." } else if cp { "Car: ignition on, wait 2 min. Stick into the GLOVEBOX USB. A menu comes up: turn the iDrive \
                         knob to Install CarPlay, press. It restarts by itself. Don't pull it before." } else { "Car: ignition on, wait until the CIC has started. Stick into \
                         the car's USB. It installs and restarts by itself. Don't pull it before." });
-                    step(ui, "4", if cp { "Stick out. CD/Multimedia > CarPlay > Connect, iPhone into the glovebox USB, allow CarPlay. \
+                    step(ui, "4", if up { "Stick out, iPhone in as before." } else if cp { "Stick out. CD/Multimedia > CarPlay > Connect, iPhone into the glovebox USB, allow CarPlay. \
                         First time: 1-2 min." } else { "Stick out, phone in with a data cable: Multimedia > Android Auto > Conectar Android Auto." });
                     ui.horizontal_wrapped(|ui| {
                         ui.label(RichText::new("5").strong().color(BLUE).size(16.0));
@@ -769,7 +824,7 @@ impl App {
                                 The T2U Nano (no B, no Bluetooth) is for the original NBT and does not work here. \
                                 Get wired CarPlay working first.");
                             qa(ui, "\"This CIC's software is not supported\"", "CarPlay knows most 2009-2012 CIC software, not all. Nothing \
-                                is broken; ask for yours on the project page below.");
+                                is broken; a newer version of this app may bring yours.");
                             qa(ui, "Take CarPlay off again", "Remove CarPlay, below: it makes the project's remove stick, no menu. Or on the install stick: Uninstall CarPlay in the menu.");
                         } else {
                             qa(ui, "Nothing happens when the stick is in", "Wait until the CIC has fully started, then plug in. Make the stick \
@@ -795,7 +850,7 @@ impl App {
                             }
                         }
                         let project = if cp { crate::cic::CPL_PROJECT } else { crate::cic::PROJECT };
-                        ui.label("Still stuck? Ask the project, with the stick's report file:");
+                        ui.label("Made by:");
                         link(ui, "project page", &format!("{project}/issues"));
                     });
                 });
@@ -1228,7 +1283,7 @@ impl eframe::App for App {
             }
             // result
             if running {
-                if action == "install" {
+                if matches!(action, "install" | "radxa-make") {
                     if let Some(p) = progress(&log) {
                         ui.add(egui::ProgressBar::new(p).show_percentage());
                     }
@@ -1239,6 +1294,7 @@ impl eframe::App for App {
                     Some(("write", rest)) => format!("Copying {}", file(rest)),
                     Some(("same", rest)) => format!("Already there: {}", file(rest)),
                     Some(("copy", rest)) => format!("Copying {}", file(rest)),
+                    Some(("card", rest)) => format!("SD card: {}", rest.to_lowercase()),
                     _ => last.to_string(),
                 };
                 ui.horizontal(|ui| {
@@ -1246,7 +1302,7 @@ impl eframe::App for App {
                     ui.label(now.as_str());
                 });
                 if self.close_warned {
-                    ui.colored_label(RED, "Please wait: closing now would leave the head unit half done.");
+                    ui.colored_label(RED, "Please wait: closing now would leave the job half done.");
                 }
             } else if let Some(c) = code {
                 let (color, text) = if c == 0 {
@@ -1256,11 +1312,12 @@ impl eframe::App for App {
                         "uninstall" => "Removed. The head unit is restarting.",
                         "reboot" => "The head unit is restarting.",
                         "logs" => "Saved: the file is named in the details below. Click Check to see what is wrong and what to do.",
-                        "radxa-sd" => "SD card ready. Put it into the Radxa and power it; Set up Radxa after 3 minutes.",
+                        "radxa-make" | "radxa-sd" => "SD card ready. Put it into the Radxa and power it; Set up Radxa after 3 minutes.",
                         "radxa-setup" => "Radxa set up: it restarts by itself as the car Wi-Fi. Then plug it into the NBT.",
                         "radxa-check" => "Radxa checked - see the details below.",
                         "ssh-stick" => "USB stick ready. Now steps 3 and 4 in the car.",
                         "cic-stick" => "CIC stick ready. Now step 3 in the car.",
+                        "cic-update" => "Update stick ready. Now step 3 in the car: Update CarPlay.",
                         "id6-installer" => "The ID6 App Installer is open: tick your apps there. Leave MStrobe and MApps off.",
                         "mynbt-apps" => "The myNBT Apps Manager is opening: Connect, pick your apps. Leave its CarPlay alone, yours stays.",
                         "bav-ssh" => "Bavarian SSH Client is open: leave Car IP blank, Enable SSH, then Check here.",
@@ -1408,9 +1465,9 @@ pub fn run(exe_dir: PathBuf) {
     let s = Arc::new(Mutex::new(Shared::default()));
     let dir = exe_dir.clone();
     let app = App { password: Some(saved_password(&exe_dir)).filter(|p| !p.is_empty()).unwrap_or_else(|| crate::DEFAULT_PASSWORD.to_string()), remember: true, host_key: std::env::var("NBT_HOST_KEY").unwrap_or_default(), radxa_key: std::env::var("NBT_RADXA_HOST_KEY").unwrap_or_default(), exe_dir, confirm: None, close_warned: false, s: s.clone(), auto: None, tab: 0, wifi: String::new(), wifi_pw: String::new(), remote_addr: String::new(), remote_code: String::new(),
-        show_wifi_pw: crate::test_hook("NBT_GUI_SHOWPW").is_some(), show_password: crate::test_hook("NBT_GUI_SHOWPW").is_some(),
+        card: Ok(String::new()), show_wifi_pw: crate::test_hook("NBT_GUI_SHOWPW").is_some(), show_password: crate::test_hook("NBT_GUI_SHOWPW").is_some(),
         shot: crate::test_hook("NBT_GUI_SHOT").map(|p| (PathBuf::from(p), crate::test_hook("NBT_GUI_SHOT_REMOTE").is_some(), std::time::Instant::now())), shot_sent: false,
-        en_carplay: crate::test_hook("NBT_GUI_CARPLAY").is_some(), evo_aa: crate::test_hook("NBT_GUI_EVOAA").is_some(), unlock_file: String::new(), cic_cert: String::new(), cic_pkey: String::new(), cic_rhd: false, cic_carplay: true, app_for: None, app_id: None, group: crate::test_hook("NBT_GUI_GROUP").and_then(|g| g.parse::<usize>().ok()).and_then(|g| Unit::ALL.get(g).copied()).unwrap_or(Unit::Nbt), seen_unit: None,
+        en_carplay: crate::test_hook("NBT_GUI_CARPLAY").is_some(), evo_aa: crate::test_hook("NBT_GUI_EVOAA").is_some(), unlock_file: String::new(), cic_cert: String::new(), cic_pkey: String::new(), cic_update: crate::test_hook("NBT_GUI_CICUP").is_some(), cic_rhd: false, cic_carplay: true, app_for: None, app_id: None, group: crate::test_hook("NBT_GUI_GROUP").and_then(|g| g.parse::<usize>().ok()).and_then(|g| Unit::ALL.get(g).copied()).unwrap_or(Unit::Nbt), seen_unit: None,
         unlock_then: crate::test_hook("NBT_GUI_UNLOCK").map(|_| &APPS[0]) };
     let mut app = app;
     app.auto = match crate::test_hook("NBT_GUI_TEST").as_deref() {
@@ -1823,6 +1880,11 @@ mod tests {
     #[test]
     fn progress_counts_files() {
         assert_eq!(super::progress("nothing"), None);
+        let mut l = String::from("SD card: X\n");
+        for p in ["  card Writing 1%", "  card Writing 50%"] {
+            super::push_line(&mut l, p);
+        }
+        assert_eq!((l.as_str(), super::progress(&l)), ("SD card: X\n  card Writing 50%\n", Some(0.5)));
         let log = "Package v1, 4 files\n  write a 1 bytes\n  same  b 2 bytes\n";
         assert_eq!(super::progress(log), Some(0.5));
         assert_eq!(super::progress("Package v1, 1 files\n  write a\n  write b\n"), Some(1.0));

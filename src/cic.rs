@@ -40,6 +40,9 @@ pub(crate) const CPL_RECOVERY: Package = Package {
     sha_hook: "NBT_TEST_CPLREC_SHA256", url_hook: "NBT_CPLREC_URL", what: "CIC CarPlay remove stick",
 };
 
+/// settings the project's installer only changes when the stick has them
+const CAR_KEEPS: [&str; 3] = ["CPLSET/drive.txt", "CPLSET/name.txt", "CPLSET/buttons.txt"];
+
 /// one plugin: its release, the names of the user's own files on the stick, and what the CIC writes back
 struct Plugin {
     name: String,
@@ -56,7 +59,7 @@ struct Plugin {
 }
 
 fn plugin(o: &Opts) -> Plugin {
-    plugin_for(&o.action, o.carplay)
+    plugin_for(&o.action, o.carplay || o.action == "cic-update")
 }
 
 fn plugin_for(action: &str, carplay: bool) -> Plugin {
@@ -171,6 +174,14 @@ fn own_cert(o: &Opts, bundled: &[Vec<u8>]) -> R<Option<(Vec<u8>, Vec<u8>)>> {
     Ok(Some((c, k)))
 }
 
+/// does this key belong to this certificate? None: not a kind this can tell (an RSA key, an odd file)
+fn same_pair(c: &[u8], k: &[u8]) -> Option<bool> {
+    use aws_lc_rs::signature::{EcdsaKeyPair, KeyPair, ECDSA_P256_SHA256_ASN1_SIGNING};
+    let pair = EcdsaKeyPair::from_pkcs8(&ECDSA_P256_SHA256_ASN1_SIGNING, k).ok()?;
+    let point = pair.public_key().as_ref();
+    Some(c.windows(point.len()).any(|w| w == point)) // the certificate holds the public half byte for byte
+}
+
 /// CarPlay's MFi identity as the plugin reads it: DER files (a PKCS#7 certificate, an unencrypted PKCS#8 key)
 fn mfi_check(c: &[u8], k: &[u8], cname: &str, kname: &str) -> R<()> {
     let der = |d: &[u8]| d.len() >= 32 && d[0] == 0x30;
@@ -183,6 +194,10 @@ fn mfi_check(c: &[u8], k: &[u8], cname: &str, kname: &str) -> R<()> {
     }
     if !der(k) {
         return Err(format!("{kname} is not an identity.pk8 (an unencrypted DER PKCS#8 key). Nothing was copied."));
+    }
+    if same_pair(c, k) == Some(false) {
+        return Err(format!("{cname} and {kname} do not belong together, so the iPhone would never connect. Choose the certificate.p7b and \
+            identity.pk8 of the same MFi identity. Nothing was copied."));
     }
     Ok(())
 }
@@ -204,7 +219,8 @@ pub(crate) fn stick(o: &Opts) -> R<()> {
     let pl = plugin(o);
     let (crt, key) = (pl.crt, pl.key);
     let rel = read_release(&release(&o.exe_dir, pl.package)?, &pl)?;
-    let cert = if pl.remove { None } else { own_cert(o, &rel.bundled)? };
+    let update = o.action == "cic-update";
+    let cert = if pl.remove || update { None } else { own_cert(o, &rel.bundled)? };
     let (root, fs) = pick_stick(o)?;
     // with --format the app makes the stick ready itself (erases it, FAT32); the GUI gets a second click first.
     // the drive is one pick_stick() returned (DRIVE_REMOVABLE), never a laptop disk.
@@ -215,10 +231,12 @@ pub(crate) fn stick(o: &Opts) -> R<()> {
     } else if !fs.eq_ignore_ascii_case("FAT32") {
         return Err(format!("The stick {root} is {fs}: the CIC reads only FAT32. Click Prepare CIC stick (it formats it for you), or format it yourself as FAT32."));
     }
-    for (name, data) in &rel.files {
+    // an update: the release's own LHD, name and button settings would replace the car's; not on the stick = the car keeps its own
+    let files: Vec<_> = rel.files.iter().filter(|(n, _)| !(update && CAR_KEEPS.contains(&n.as_str()))).collect();
+    for (name, data) in &files {
         put(&root, name, data)?;
     }
-    println!("{} copied, unchanged: {} files, read back, same bytes.", pl.name, rel.files.len());
+    println!("{} copied, unchanged: {} files, read back, same bytes.", pl.name, files.len());
     if pl.remove {
         println!("Stick ready: {root}. Take it out the safe way (Eject).");
         println!("In the car: ignition on, wait until the CIC has fully started, then put the stick into the GLOVEBOX USB port.");
@@ -226,7 +244,7 @@ pub(crate) fn stick(o: &Opts) -> R<()> {
         println!("Your coding stays as it is. Then put the stick back in this laptop and click Read CIC result.");
         return Ok(());
     }
-    if pl.carplay && o.rhd {
+    if pl.carplay && o.rhd && !update {
         put(&root, "CPLSET/drive.txt", b"1\n")?;
         println!("Right-hand drive car: set (CPLSET/drive.txt = 1).");
     }
@@ -239,6 +257,7 @@ pub(crate) fn stick(o: &Opts) -> R<()> {
         }
     }
     match cert {
+        None if update => println!("Update: your MFi files and settings (right-hand drive, name, buttons) are in the CIC already and stay there."),
         Some((c, k)) => {
             put(&root, crt, &c)?;
             put(&root, key, &k)?;
@@ -262,7 +281,7 @@ pub(crate) fn stick(o: &Opts) -> R<()> {
     let port = if pl.carplay { "the GLOVEBOX USB port" } else { "the car's USB port" };
     println!("In the car: ignition on, wait until the CIC has fully started, then put the stick into {port}.");
     if pl.carplay {
-        println!("A menu comes up on the CIC: turn the iDrive knob to Install CarPlay (or Update CarPlay) and press it.");
+        println!("A menu comes up on the CIC: turn the iDrive knob to {} and press it.", if update { "Update CarPlay" } else { "Install CarPlay (or Update CarPlay)" });
         println!("It installs, then restarts by itself: do not pull the stick before that restart.");
         println!("Then: stick out, CD/Multimedia > CarPlay > Connect, iPhone into the GLOVEBOX USB port with a data cable,");
         println!("accept the iPhone's CarPlay questions. The first connection takes 1-2 minutes.");
@@ -308,8 +327,8 @@ fn verdict(report: &str, pl: &Plugin) -> Result<String, String> {
         return Err(format!("The install stopped half way. {again}"));
     }
     if has("WARNING no MFI") {
-        return Err("Installed, but without MFi files: the iPhone cannot connect. Choose your certificate.p7b and identity.pk8 \
-            (step 1), click Prepare CIC stick, plug it in again.".into());
+        return Err("Installed, but without MFi files: the iPhone cannot connect. Pick First install, choose your certificate.p7b and \
+            identity.pk8, click Prepare CIC stick, plug it in again.".into());
     }
     if has("INSTALLED_REBOOTING") || has("INSTALLED_REBOOT_DEFERRED") || has("UP_TO_DATE_NO_REBOOT") {
         return Ok(format!("CarPlay is installed. Stick out, CD/Multimedia > CarPlay > Connect, iPhone into the glovebox USB. \
@@ -379,16 +398,16 @@ pub(crate) fn result(o: &Opts) -> R<()> {
         }
     }
     let count = |d: &str| std::fs::read_dir(dir.join(d)).map(|r| r.flatten().count()).unwrap_or(0);
-    let (project, logs) = (pl.project, count(pl.logs));
+    let logs = count(pl.logs);
     if logs > 0 {
-        println!("{}: {logs} log files from the CIC (send them with an issue at {project}/issues if it does not work).", pl.logs);
+        println!("{}: {logs} log files from the CIC.", pl.logs);
     }
     if pl.carplay && count(pl.dump) > 0 {
         println!("{}: a copy of this CIC's software. Never post its fs0.img: it holds your car's and your own data.", pl.dump);
-        println!("The project's page says which files it needs: {project}/blob/main/cpl/README.md");
+        println!("The project's page lists the CIC software it knows: {}/blob/main/cpl/README.md", pl.project);
     } else if count(pl.dump) > 0 {
-        println!("{}: this CIC's software is not known to {} yet. Its installer copied what is needed to the", pl.dump, pl.name);
-        println!("stick's {} folder: open an issue at {project}/issues and attach it. Nothing was changed in the car.", pl.dump);
+        println!("{}: this CIC's software is not known to {} yet. Nothing was changed in the car.", pl.dump, pl.name);
+        println!("A newer version of this app may bring it.");
     }
     Ok(())
 }
@@ -405,6 +424,17 @@ mod tests {
         let der = [0x30u8; 40];
         assert!(mfi_check(&der, &der, "c", "k").is_ok());
         assert!(mfi_check(b"-----BEGIN PKCS7-----", &der, "c", "k").is_err());
+        // two made-up identities: the halves of one belong together, mixed ones are refused
+        use aws_lc_rs::{rand::SystemRandom, signature::{EcdsaKeyPair, KeyPair, ECDSA_P256_SHA256_ASN1_SIGNING as ALG}};
+        let make = || {
+            let k = EcdsaKeyPair::generate_pkcs8(&ALG, &SystemRandom::new()).unwrap();
+            let mut c = vec![0x30u8; 40];
+            c.extend_from_slice(EcdsaKeyPair::from_pkcs8(&ALG, k.as_ref()).unwrap().public_key().as_ref());
+            (c, k.as_ref().to_vec())
+        };
+        let (a, b) = (make(), make());
+        assert!(mfi_check(&a.0, &a.1, "c", "k").is_ok());
+        assert!(mfi_check(&a.0, &b.1, "c", "k").unwrap_err().contains("do not belong together"));
         assert!(mfi_check(&der, b"-----BEGIN PRIVATE KEY-----\nAAAA", "c", "k").unwrap_err().contains("openssl pkcs8"));
     }
 

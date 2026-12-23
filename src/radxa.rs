@@ -75,6 +75,22 @@ fn sd_dirs() -> Vec<PathBuf> {
     ('D'..='Z').map(|c| PathBuf::from(format!("{c}:\\"))).filter(|p| p.join("config.txt").exists() && (p.join("before.txt").exists() || p.join("hw_intfc.conf").exists())).collect()
 }
 
+/// Make SD card: the Radxa's system onto the card (erases it), then the Wi-Fi like Prepare SD card
+fn make_sd(o: &Opts) -> R<()> {
+    // a Wi-Fi name that cannot work is said before anything is erased
+    wifi_ok(&o.wifi.clone().unwrap_or_default(), &std::env::var("NBT_WIFI_PASSWORD").unwrap_or_default())?;
+    crate::sdcard::make(o)?;
+    println!("Waiting for Windows to show the card...");
+    for _ in 0..60 {
+        if !sd_dirs().is_empty() {
+            return prepare_sd(o);
+        }
+        std::thread::sleep(Duration::from_secs(1));
+    }
+    Err("SD card: the system is on it, but Windows does not show the card, so your Wi-Fi is not on it yet. Take the card out, put it in again, \
+        then click Only add the Wi-Fi.".into())
+}
+
 fn prepare_sd(o: &Opts) -> R<()> {
     let ssid = o.wifi.clone().unwrap_or_default();
     let pass = std::env::var("NBT_WIFI_PASSWORD").unwrap_or_default();
@@ -82,11 +98,11 @@ fn prepare_sd(o: &Opts) -> R<()> {
     let dirs = sd_dirs();
     let dir = match dirs.as_slice() {
         [d] => d.clone(),
-        [] => return Err("No Radxa SD card found: flash Radxa OS onto the card first (balenaEtcher / Rufus), then take it out and put it back in.".into()),
+        [] => return Err("No Radxa SD card found: click Make SD card first. It is made already? Take the card out and put it in again.".into()),
         _ => return Err(format!("More than one Radxa SD card is in this laptop ({}): leave only one in.", dirs.iter().map(|d| d.display().to_string()).collect::<Vec<_>>().join(", "))),
     };
     let before = dir.join("before.txt");
-    let text = std::fs::read_to_string(&before).map_err(|_| format!("{} has no before.txt: this card already started once. Flash Radxa OS onto it again, then run this again.", dir.display()))?;
+    let text = std::fs::read_to_string(&before).map_err(|_| format!("{} has no before.txt: this card already started once. Click Make SD card.", dir.display()))?;
     std::fs::write(&before, edit_before(&text, &ssid, &pass)).map_err(|e| format!("Cannot write {}: {e} (card write-protected?)", before.display()))?;
     println!("SD card {} ready: first start joins \"{ssid}\", turns SSH on, name {NAME}.", dir.display());
     println!("Next: SD card into the Radxa, power it (laptop USB or a phone charger, USB-C port marked OTG), wait 3 minutes, then Set up Radxa.");
@@ -279,6 +295,7 @@ fn check_todo(out: &str) -> Vec<String> {
 
 pub fn run(o: &Opts) -> R<()> {
     match o.action.as_str() {
+        "radxa-make" => make_sd(o),
         "radxa-sd" => prepare_sd(o),
         "radxa-setup" => setup(o),
         _ => check(o),
