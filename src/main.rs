@@ -118,10 +118,12 @@ fn parse_cksum(out: &[u8]) -> HashMap<String, (u32, usize)> {
     String::from_utf8_lossy(out)
         .lines()
         .filter_map(|l| {
-            let mut it = l.splitn(3, char::is_whitespace);
-            let crc = it.next()?.parse().ok()?;
-            let size = it.next()?.parse().ok()?;
-            Some((it.next()?.trim().to_string(), (crc, size)))
+            // QNX pads with "%10lu %10lu %s": leading spaces and runs of spaces between fields
+            let l = l.trim_start();
+            let (crc, rest) = l.split_once(char::is_whitespace)?;
+            let rest = rest.trim_start();
+            let (size, path) = rest.split_once(char::is_whitespace)?;
+            Some((path.trim().to_string(), (crc.parse().ok()?, size.parse().ok()?)))
         })
         .collect()
 }
@@ -2545,6 +2547,10 @@ mod tests {
         let m = parse_cksum(b"930766865 9 /var/opt/x\ngarbage\n1 2\n");
         assert_eq!(m.get("/var/opt/x"), Some(&(930766865, 9)));
         assert_eq!(m.len(), 1);
+        // QNX: "%10lu %10lu %s"
+        let q = parse_cksum(b" 930766865          9 /var/opt/x\n");
+        assert_eq!(q.get("/var/opt/x"), Some(&(930766865, 9)));
+        assert_eq!(q.len(), 1);
     }
 
     #[test]
