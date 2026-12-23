@@ -82,8 +82,7 @@ pub fn detect(nbt: &Nbt) -> R<Option<String>> {
     if sys != "QNX" {
         return Ok(None);
     }
-    let odd = |seen: &str| format!("{ODD} (node {full_node}, {seen}). Nothing was written. \
-        Click Save logs and send the file to support at esysmax.com.");
+    let odd = |seen: &str| format!("{ODD} (node {full_node}, {seen}). Nothing was written.");
     match (node, id5) {
         ("hu-omap", true) => Ok(Some(String::new())),
         ("hu-jacinto", true) => Ok(Some("on -f hu-omap ".into())),
@@ -93,7 +92,7 @@ pub fn detect(nbt: &Nbt) -> R<Option<String>> {
         ("hu-jacinto", false) if omap => Err(format!("{NO_ID5} (its iDrive 5 / 6 menu folder is not there; most likely iDrive 4, software 001.xxx). \
             The NBT EVO apps here need iDrive 5 or 6, so there is nothing for this head unit yet. Nothing was written.")),
         ("hu-jacinto", false) if !intel => Err(format!("{NOT_YET} (node {full_node}: no hu-intel and no hu-omap board seen). Nothing was written. \
-            Wait until iDrive has fully started (about 2 minutes after the ignition), then try again. Still this? Click Save logs and send the file to support at esysmax.com.")),
+            Wait until iDrive has fully started (about 2 minutes after the ignition), then try again. Still this? Click Reboot head unit, wait 2 minutes, then click Check.")),
         _ => Ok(None),
     }
 }
@@ -351,13 +350,13 @@ fn check(nbt: &Nbt, on: &str, rel: &Release) -> R<()> {
     println!("NBT EVO head unit: what is installed (the project's installer, status; reads only)");
     let out = status(nbt, on, rel)?;
     if out.contains("Plugin: installed") {
-        println!("\nAll good. CarPlay Advanced Settings is installed: Media/Radio > CarPlay Advanced Settings (if it does not show, click Save logs and send the zip to support at esysmax.com).");
+        println!("\nAll good. CarPlay Advanced Settings is installed: Media/Radio > CarPlay Advanced Settings (if it does not show, click Reboot head unit once).");
     } else if out.contains("Plugin: not installed") && aa_installed(nbt, on)? {
         println!("\nTo do:\n  - CarPlay Advanced Settings is not installed. Android Auto (NBT-AAD) is: only one of them at a time (pick Android Auto to see it).");
     } else if out.contains("Plugin: not installed") {
         println!("\nTo do:\n  - CarPlay Advanced Settings is not installed: click Install. It adds to CarPlay that already works in this car (it does not activate CarPlay).");
     } else {
-        return Err("The head unit gave no status. Click Save logs and send the zip to support at esysmax.com.".into());
+        return Err("The head unit gave no status. Click Reboot head unit, wait until iDrive has started, then try again.".into());
     }
     Ok(())
 }

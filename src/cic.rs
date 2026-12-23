@@ -282,7 +282,7 @@ fn verdict(report: &str, pl: &Plugin) -> Result<String, String> {
     let again = "Make the stick again with this app and plug it in once more. Same again? Try another USB stick (USB 2, 32 GB or less).";
     if pl.remove {
         return if has("REMOVE_FAILED") || has("CPL_PLUGIN_REMOVE_FAILED") || has("REMOUNT_RW_FAIL") || has("HDD_DIR_REMOVE_FAILED") {
-            Err(format!("CarPlay was not fully removed. Plug the same stick in once more. Still like this? Ask at {}/issues with the stick's CPLRECOVERY.TXT.", pl.project))
+            Err(format!("CarPlay was not fully removed. Plug the same stick in once more. Still like this? Click Remove CarPlay here again with another USB stick (USB 2, 32 GB or less)."))
         } else if has("NOTHING_TO_REMOVE") || has("ALREADY_CLEAN") {
             Ok("CarPlay was not on this CIC: nothing to remove.".into())
         } else {
@@ -298,11 +298,10 @@ fn verdict(report: &str, pl: &Plugin) -> Result<String, String> {
     }
     if has("DSP_PATCH_FAILED_UNKNOWN_DSP_IMAGE") {
         return Err(format!("This CIC's software is not supported by CarPlay {CPL_VERSION} yet: it cannot work on this car for now. \
-            Nothing is broken. You can ask for it at {}/issues.", pl.project));
+            Nothing is broken. A newer version of this app may bring support for it."));
     }
     if has("CPL_PLUGIN_NO_SPACE") {
-        return Err(format!("There is no room left on this CIC for the plugin: nothing is broken, but trying again will not help. \
-            Ask at {}/issues with the stick's CPLINSTALL.TXT.", pl.project));
+        return Err(format!("There is no room left on this CIC for the plugin: nothing is broken, but trying again will not help."));
     }
     if ["NO_HELPER", "HELPER_BAD", "CPL_REMOUNT_RW_FAIL_NO_CHANGE", "CPL_NO_PAYLOAD", "CP_FAIL", "VERIFY_FAIL", "MV_FAIL", "FINAL_FAIL", "CPL_INSTALL_STOPPED", "CPL_PLUGIN_WRITE_FAILED", "CPL_NO_HDD_DIR"]
         .iter().any(|w| has(w)) {
@@ -334,7 +333,7 @@ fn menu_verdict(menu: &str, screen: &str, installed_before: bool) -> Option<Resu
     }
     if unknown {
         return Some(Err(format!("This CIC's software is not supported by CarPlay {CPL_VERSION} yet: the menu offers no install. \
-            Nothing was changed. You can ask for it at {CPL_PROJECT}/issues.")));
+            Nothing was changed. A newer version of this app may bring support for it.")));
     }
     if has("CHOICE cpl") || has("CHOICE both") {
         // installed, but the HMI loads no plugin without the coding

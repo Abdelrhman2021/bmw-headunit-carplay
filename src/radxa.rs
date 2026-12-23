@@ -235,7 +235,7 @@ fn check(o: &Opts) -> R<()> {
         echo '== temperature'; awk '{printf \"%.0f C\\n\", $1/1000}' /sys/class/thermal/thermal_zone0/temp 2>/dev/null; \
         echo '== boot'; systemd-analyze 2>/dev/null | head -n 1; systemctl get-default 2>/dev/null; \
         echo '== setup log'; tail -n 4 /home/rock/nbt/setup.log 2>/dev/null; \
-        echo '== bridge log'; journalctl -u nbt-bridge -n 10 --no-pager 2>/dev/null";
+        echo '== bridge log'; journalctl -b -u nbt-bridge -n 10 --no-pager 2>/dev/null";
     let out = r.read(&sudo(&pw, script))?;
     println!("Radxa at {host}\n{out}");
     let active = |s: &str| out.lines().any(|l| l.starts_with(s) && l.trim_end().ends_with(" active"));
@@ -245,7 +245,7 @@ fn check(o: &Opts) -> R<()> {
     }
     for s in ["nbt-gadget", "nbt-bridge", "bluetooth", "avahi-daemon", "NetworkManager"] {
         if out.contains("SSID=") && !active(s) {
-            todo.push(format!("{s} is not running: click Save logs and send the file to support at esysmax.com"));
+            todo.push(format!("{s} is not running: take the Radxa's power off, on again, wait 1 minute, click Check Radxa; still the same: click Set up Radxa again"));
         }
     }
     if out.contains("SSID=") && out.contains("== USB to the NBT\nnot attached") {

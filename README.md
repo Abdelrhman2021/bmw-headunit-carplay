@@ -471,6 +471,56 @@ CIC software **C1A or C16A**, with the car's speakers and the iDrive controller.
 - AAPlugin is free and under the PolyForm Noncommercial License 1.0.0: never sold or bundled with anything sold.
   Help and issues: on [its project page](https://github.com/josemalm32/bmw-cic-androidauto/issues).
 
+## Error codes
+
+Something went wrong? The window shows a code, what happened and what to do. No head unit found? The app looks at the cable, the
+car and SSH by itself and says which one it is (E11 to E15).
+
+| Code | What it means | What to do |
+|---|---|---|
+| E10 | No head unit answered | ENET cable in, ignition on, wait until iDrive has started |
+| E11 | The laptop has no ENET connection | Plug the ENET cable in at both ends, ignition on; try another cable or USB port |
+| E12 | Cable is in, the car does not answer | Ignition on; try another ENET cable or USB port |
+| E13 | Connected through a Wi-Fi adapter or router | Use a plain ENET cable |
+| E14 | The car answers, the head unit does not | Ignition off, wait until the screen is dark, on again, then Check |
+| E15 | The head unit is there, SSH is closed | NBT: the Open SSH tab. Other head units: their own SSH unlock |
+| E16 | Wrong root password | Type the password that came with your SSH unlock |
+| E17 | Another head unit than the SSH key given | Clear the SSH key field if the head unit was changed |
+| E18 | The connection dropped, or is only now ready | Ignition on, wait until iDrive has started, same button again |
+| E19 | The restart did not go through | Hold the head unit's power button about 30 seconds |
+| E20 | This head unit cannot run the NBT package | Click Check and use the apps for your head unit |
+| E21 | NBT EVO without iDrive 5 / 6 software | No app here for it |
+| E22 | A head unit this app does not know | Wait 2 minutes, Check again; otherwise no app here for it |
+| E23 | Too early to tell NBT from NBT EVO | Wait 2 minutes, try again |
+| E24 | The app is for another head unit | Click Check, take one from your head unit's list |
+| E25 | No working CarPlay in this NBT EVO | Get the car's own CarPlay working first |
+| E26 | The app does not fit this software | Pick another app; trying again will not help |
+| E27 | The head unit gave no answer to a check | Reboot head unit, then again |
+| E28 | The cable dropped, the head unit still installs by itself | **Do not restart it.** Ignition on, wait 2 minutes, click Check |
+| E29 | The app did not arrive whole | Do what the message says, mostly: same button again |
+| E30 | The head unit did not take a write | Same button again; then Reboot head unit and once more |
+| E31 | No room on the head unit | Reboot head unit; remove an add-on you do not use |
+| E32 | The app's installer stopped | Reboot head unit, Check, then Install only if it is not installed |
+| E33 | The package is missing or damaged | Laptop on the internet, same button again |
+| E34 | A step of permanent SSH was refused | Stick in, Reboot head unit, Make SSH permanent again |
+| E35 | Permanent SSH does not work here | Install with the stick in: it works on port 31 |
+| E36 | The BMW online fix was not taken | Make SSH permanent first; otherwise leave it |
+| E37 | Wireless needs CarPlay by cable first | Do the five steps the window shows |
+| E38 | Wireless needs one more step in the car | Do what the message says |
+| E39 | The button does not fit what is wrong | Click Check and follow its To do list |
+| E40 | USB stick problem | Do what the message says (FAT32, 32 GB or less, only one stick) |
+| E41 | The laptop did not let the app use a file or drive | Stick or card out and in again; unzip the whole download into a normal folder |
+| E42 | Windows did not start a program | Unzip the whole download, answer Yes when Windows asks |
+| E43 | A tool needs Python on this laptop | Do what the message says |
+| E50 | CIC stick or certificate | Do what the message says; CIC tab > Common problems and answers |
+| E60 | The Radxa was not found | Wi-Fi onto the card before its first start |
+| E61 | Wrong system on the Radxa's card | Flash the image linked in step 1 |
+| E62 | Radxa card or setup | Do what the message says |
+| E70 | Remote install | Do what the message says |
+| E99 | Not known to this app | Same button again; Reboot head unit; newest version of this app |
+
+**The head unit restarts again and again? Install nothing more.** Click Remove on what you installed last.
+
 ## Remote install
 
 You are at home; the customer is at the car with their own laptop.

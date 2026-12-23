@@ -1249,7 +1249,7 @@ impl eframe::App for App {
                         "uninstall" if log.contains("nothing to remove") => "Not installed: nothing to remove.",
                         "uninstall" => "Removed. The head unit is restarting.",
                         "reboot" => "The head unit is restarting.",
-                        "logs" => "Saved: the file is named in the details below. Send it to support at esysmax.com.",
+                        "logs" => "Saved: the file is named in the details below. Click Check to see what is wrong and what to do.",
                         "radxa-sd" => "SD card ready. Put it into the Radxa and power it; Set up Radxa after 3 minutes.",
                         "radxa-setup" => "Radxa set up: it restarts by itself as the car Wi-Fi. Then plug it into the NBT.",
                         "radxa-check" => "Radxa checked - see the details below.",
@@ -1303,7 +1303,8 @@ impl eframe::App for App {
                     }
                 } else {
                     let e = log.lines().rev().find_map(|l| l.trim().strip_prefix("ERROR: ")).unwrap_or("Something went wrong - see the details below.");
-                    (RED, e.to_string())
+                    let code = log.lines().rev().find_map(|l| l.trim().strip_prefix("ERROR CODE: ")).map(|c| format!("{c}: ")).unwrap_or_default();
+                    (RED, format!("{code}{e}"))
                 };
                 // under an error: what it means and what to do, in plain words
                 let help = (c != 0).then(|| log.lines().rev().find_map(|l| l.trim().strip_prefix("WHAT TO DO: "))).flatten();

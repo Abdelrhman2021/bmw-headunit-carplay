@@ -150,7 +150,7 @@ impl State {
     }
     pub fn todo(&self) -> Option<&'static str> {
         self.gave_up.then_some("wireless CarPlay switched itself off, because the head unit restarted twice shortly after it started: use the cable, \
-            click Save logs, and Remove it if this comes back")
+            and Remove it if this comes back")
     }
 }
 
@@ -164,7 +164,7 @@ fn place_free(nbt: &Nbt) -> R<()> {
     let out = nbt.read(&format!("test -e {run} && echo RUN; grep -q {MARK} {run} 2>/dev/null && echo OURS; test -e {} && echo AUTO", at(AUTO)?))?;
     let has = |k: &str| out.lines().any(|l| l.trim() == k);
     if (has("RUN") || has("AUTO")) && !has("OURS") {
-        return Err("Another add-on already uses the place wireless CarPlay starts from (cluster-trace.sh). Nothing was changed.".into());
+        return Err("Another add-on already uses the place wireless CarPlay starts from (cluster-trace.sh). Nothing was changed. Remove that add-on first, or use CarPlay with the cable.".into());
     }
     Ok(())
 }
@@ -387,7 +387,7 @@ pub fn start(nbt: &Nbt) -> R<()> {
     let status = nbt.read(&format!("sh {h}/wireless.sh status 2>&1"))?;
     println!("{}", hide_macs(status.trim()));
     if !status.contains("running (") {
-        return Err("Wireless CarPlay did not start: click Save logs and ask its author on its project page.".into());
+        return Err("Wireless CarPlay did not start. Take the adapter out, click Reboot head unit, wait 3 minutes, adapter in, then click Try it now. Again? Use the cable and click Remove on its row.".into());
     }
     println!("wireless started. Phone unlocked and on the car's Bluetooth: CarPlay comes up by itself, the first time in a minute or two (allow it on the phone).");
     println!("It worked? Then click Start with car. Phone on Bluetooth but nothing comes: the NBT may need BTAS_IAP = aktiv coded.");

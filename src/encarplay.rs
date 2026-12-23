@@ -104,7 +104,7 @@ fn compat_verdict(out: &str) -> R<Vec<String>> {
         }
     }
     if !any {
-        return Err(format!("The car's compatibility check gave no answer. Nothing was installed. Click Save logs and report it at {ISSUES}, or send the zip to support at esysmax.com."));
+        return Err(format!("The car's compatibility check gave no answer. Nothing was installed. Click Reboot head unit, wait until iDrive has started, then try again."));
     }
     if !blocks.is_empty() {
         return Err(format!("This car cannot run it ({}). Nothing was installed.", blocks.join("; ")));

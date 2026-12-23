@@ -140,7 +140,7 @@ fn compat_verdict(out: &str) -> R<(Vec<String>, bool)> {
         }
     }
     if !any {
-        return Err("The car's compatibility check gave no answer. Nothing was installed. Click Save logs and send the zip to support at esysmax.com.".into());
+        return Err("The car's compatibility check gave no answer. Nothing was installed. Click Reboot head unit, wait until iDrive has started, then try again.".into());
     }
     if !blocks.is_empty() {
         return Err(format!("This car cannot run it ({}). Nothing was installed. See the compatibility page: https://github.com/Jiraiya43/EntryNav2-Android-Auto/blob/v1.1.0/docs/COMPATIBILITY.md", blocks.join("; ")));
@@ -288,7 +288,7 @@ fn check(nbt: &Nbt, exe_dir: &PathBuf) -> R<()> {
     }
     println!("Service running: {}", if out.contains("EN_RUNNING") { "yes" } else { "no" });
     if out.contains("EN_DISABLED") {
-        todo.push("iDrive restarted three times with it, so it switched itself off: it comes back by itself at a start 15 minutes later; if it keeps happening, click Save logs and send the zip to support at esysmax.com".into());
+        todo.push("iDrive restarted three times with it, so it switched itself off: it comes back by itself at a start 15 minutes later; if it keeps happening, click Remove".into());
     }
     let log: Vec<&str> = out.lines().filter_map(|l| l.strip_prefix("EN_LOG ")).collect();
     if !log.is_empty() {
