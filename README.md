@@ -9,7 +9,9 @@ Fault Codes, and the mgu Store with every iDrive 7 / 8 app): [see the list](#mor
 
 Free for everyone: no licence, no account.
 
-> **New in 1.1.2:** copy and paste, a Show button for passwords, links that open, and the right SD card image for the Radxa.
+> **New in 1.1.3:** every error has a [code](#error-codes) and says what to do, and the app finds out by itself why no head unit answers.
+>
+> **Since 1.1.2:** copy and paste, a Show button for passwords, links that open, and the right SD card image for the Radxa.
 >
 > **Since 1.1.1: wireless CarPlay and Android Auto on the original NBT**, with one small USB Wi-Fi adapter
 > ([how](#wireless-on-the-original-nbt-experimental)). It is **experimental**: its author runs it in one car, we have not tried
