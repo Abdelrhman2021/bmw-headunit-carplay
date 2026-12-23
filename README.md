@@ -516,6 +516,11 @@ CIC software **C1A or C16A**, with the car's speakers and the iDrive controller.
 - AAPlugin is free and under the PolyForm Noncommercial License 1.0.0: never sold or bundled with anything sold.
   Help and issues: on [its project page](https://github.com/josemalm32/bmw-cic-androidauto/issues).
 
+## Questions
+
+Ask in our [Telegram group](https://t.me/Esysmaxchat). Say which car and head unit you have, and the error code (**E..**) if there is one.
+Never post passwords, your MFi files or a copy of the head unit's software there.
+
 ## Error codes
 
 Something went wrong? The window shows a code, what happened and what to do. No head unit found? The app looks at the cable, the

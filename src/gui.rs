@@ -41,7 +41,7 @@ const SOCIAL: [(&str, &str); 4] = [
     ("YouTube @Esysmax", "https://www.youtube.com/@Esysmax"),
     ("Instagram @esysmax", "https://www.instagram.com/esysmax/"),
     ("TikTok @esysmax", "https://www.tiktok.com/@esysmax"),
-    ("Telegram", "https://t.me/esysmax"),
+    ("Questions: Telegram group", "https://t.me/Esysmaxchat"),
 ];
 
 /// the full step-by-step film (not a Short): the big button on About
