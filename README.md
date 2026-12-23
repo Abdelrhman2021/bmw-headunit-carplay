@@ -251,7 +251,7 @@ its author's written permission.
 
 ## Wireless with a Radxa ZERO 3W, step by step
 
-A small board in the car's USB port takes the place of the iPhone's cable. **Experimental: we have not had it running in our own car yet.**
+A small board in the car's USB port takes the place of the iPhone's cable. **It works in our own car (original NBT, iPhone, first test December 2026).** Still new: one car is not every car, so keep the cable at hand.
 
 **You need**
 - a Radxa ZERO **3W** (the one with Wi-Fi), an SD card (microSD, 16 GB or more), an SD card reader and a USB-C **data** cable
