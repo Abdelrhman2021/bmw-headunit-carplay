@@ -301,6 +301,8 @@ struct App {
     remember: bool,
     confirm: Option<&'static str>, // uninstall / reboot wait for a second click
     close_warned: bool,
+    show_wifi_pw: bool,
+    show_password: bool,
     auto: Option<&'static str>, // NBT_GUI_TEST: click this button by itself, close when done (tests only)
     tab: u8, // 0 head unit, 1 wireless (Radxa)
     wifi: String,
@@ -565,10 +567,10 @@ impl App {
                 step(ui, "2", "Your home Wi-Fi, for the one-time setup. Before the Radxa's first start, and the same network this laptop is on:");
                 egui::Grid::new("wifi").num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| {
                     ui.label("Wi-Fi name");
-                    ui.add(egui::TextEdit::singleline(&mut self.wifi).desired_width(240.0));
+                    field(ui, &mut self.wifi, "", 240.0);
                     ui.end_row();
                     ui.label("Wi-Fi password");
-                    ui.add(egui::TextEdit::singleline(&mut self.wifi_pw).password(true).desired_width(240.0));
+                    secret(ui, &mut self.wifi_pw, "", 240.0, &mut self.show_wifi_pw);
                     ui.end_row();
                 });
                 if ui.add(egui::Button::new("Prepare SD card").min_size(egui::vec2(180.0, 34.0))).clicked() {
@@ -577,7 +579,7 @@ impl App {
                 step(ui, "3", "SD into the Radxa, power it (laptop USB or charger), wait 3 minutes, then:");
                 ui.horizontal(|ui| {
                     ui.label("Radxa SSH key (optional)");
-                    ui.add(egui::TextEdit::singleline(&mut self.radxa_key).hint_text("SHA256:... checked before login").desired_width(240.0));
+                    field(ui, &mut self.radxa_key, "SHA256:... checked before login", 240.0);
                 });
                 let b = egui::Button::new(RichText::new("Set up Radxa").size(17.0).strong().color(Color32::WHITE)).fill(BLUE).min_size(egui::vec2(ui.available_width(), 42.0));
                 if ui.add(b).clicked() {
@@ -615,7 +617,7 @@ impl App {
             egui::Frame::group(ui.style()).inner_margin(10.0).show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 step(ui, "1", "Unlock file: built in. Only to use your own file, drop it on this window:");
-                ui.add(egui::TextEdit::singleline(&mut self.unlock_file).hint_text("built in (HU Tool NBT-SSH)").desired_width(ui.available_width()));
+                field(ui, &mut self.unlock_file, "built in (HU Tool NBT-SSH)", ui.available_width());
                 step(ui, "2", "Put one USB stick in this laptop. Prepare USB stick erases it, formats it FAT32 and copies the file on. Leave only that one stick in.");
                 let armed = self.confirm == Some("ssh-stick");
                 let mut b = egui::Button::new(if armed { "Erases the stick - click again" } else { "Prepare USB stick" }).min_size(egui::vec2(220.0, 34.0));
@@ -701,8 +703,8 @@ impl App {
                     step(ui, "1", if cp { "Drop your certificate.p7b and identity.pk8 on this window:" } else { "Drop your two certificate files (PEM) on this window:" });
                     ui.horizontal(|ui| {
                         let w = (ui.available_width() - 8.0) / 2.0;
-                        ui.add(egui::TextEdit::singleline(&mut self.cic_cert).hint_text(if cp { "certificate.p7b" } else { "certificate (PEM)" }).desired_width(w));
-                        ui.add(egui::TextEdit::singleline(&mut self.cic_pkey).hint_text(if cp { "identity.pk8" } else { "private key (PEM)" }).desired_width(w));
+                        field(ui, &mut self.cic_cert, if cp { "certificate.p7b" } else { "certificate (PEM)" }, w);
+                        field(ui, &mut self.cic_pkey, if cp { "identity.pk8" } else { "private key (PEM)" }, w);
                     });
                     if cp {
                         ui.checkbox(&mut self.cic_rhd, "Right-hand drive car");
@@ -1156,7 +1158,7 @@ impl eframe::App for App {
             // user root, always: only its password is asked
             ui.horizontal(|ui| {
                 ui.label("Root password").on_hover_text("User root. The password that came with your SSH unlock.");
-                ui.add_enabled(!running, egui::TextEdit::singleline(&mut self.password).password(true).hint_text("from your SSH unlock").desired_width(200.0));
+                ui.add_enabled_ui(!running, |ui| secret(ui, &mut self.password, "from your SSH unlock", 200.0, &mut self.show_password));
                 ui.add_enabled(!running, egui::Checkbox::new(&mut self.remember, "Remember"));
             });
             let remote_open = self.shot.as_ref().is_some_and(|s| s.1);
@@ -1170,13 +1172,13 @@ impl eframe::App for App {
                 }
                 egui::Grid::new("remote").num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| {
                     ui.label("Customer's address");
-                    ui.add_enabled(!running, egui::TextEdit::singleline(&mut self.remote_addr).hint_text("VPN address, e.g. 100.101.102.103").desired_width(260.0));
+                    ui.add_enabled_ui(!running, |ui| field(ui, &mut self.remote_addr, "VPN address, e.g. 100.101.102.103", 260.0));
                     ui.end_row();
                     ui.label("Car link code");
-                    ui.add_enabled(!running, egui::TextEdit::singleline(&mut self.remote_code).hint_text("6 digits").desired_width(120.0));
+                    ui.add_enabled_ui(!running, |ui| field(ui, &mut self.remote_code, "6 digits", 120.0));
                     ui.end_row();
                     ui.label("Head unit SSH key");
-                    ui.add_enabled(!running, egui::TextEdit::singleline(&mut self.host_key).hint_text("optional: SHA256:... from an earlier Check").desired_width(260.0));
+                    ui.add_enabled_ui(!running, |ui| field(ui, &mut self.host_key, "optional: SHA256:... from an earlier Check", 260.0));
                     ui.end_row();
                 });
                 ui.label(RichText::new("Optional: with the key from an earlier job on that car, the app logs in only to that head unit. Every job shows the key in Details.").weak().size(12.0));
@@ -1307,17 +1309,21 @@ impl eframe::App for App {
                 let help = (c != 0).then(|| log.lines().rev().find_map(|l| l.trim().strip_prefix("WHAT TO DO: "))).flatten();
                 egui::Frame::group(ui.style()).stroke(egui::Stroke::new(1.0, color)).inner_margin(10.0).show(ui, |ui| {
                     ui.set_width(ui.available_width());
-                    ui.add(egui::Label::new(RichText::new(text).color(color).strong()).wrap());
+                    copy_menu(&ui.add(egui::Label::new(RichText::new(&text).color(color).strong()).wrap()), &text);
                     if let Some(h) = help {
                         ui.add_space(4.0);
-                        ui.add(egui::Label::new(RichText::new(format!("What to do: {h}"))).wrap());
+                        copy_menu(&ui.add(egui::Label::new(RichText::new(format!("What to do: {h}"))).wrap()), h);
                     }
                 });
             }
 
             egui::CollapsingHeader::new("Details").default_open(true).show(ui, |ui| {
+                if !log.is_empty() && ui.small_button("Copy details").clicked() {
+                    ui.ctx().copy_text(log.to_string());
+                }
                 egui::ScrollArea::vertical().stick_to_bottom(true).auto_shrink([false, false]).show(ui, |ui| {
-                    ui.add(egui::Label::new(RichText::new(if log.is_empty() { "Nothing yet." } else { log.as_str() }).monospace().size(12.0)).wrap());
+                    let r = ui.add(egui::Label::new(RichText::new(if log.is_empty() { "Nothing yet." } else { log.as_str() }).monospace().size(12.0)).wrap());
+                    copy_menu(&r, log.as_str());
                 });
             });
         });
@@ -1329,6 +1335,51 @@ impl eframe::App for App {
 extern "system" {
     fn CreateMutexW(attr: *const u8, owner: i32, name: *const u16) -> *mut u8;
     fn GetLastError() -> u32;
+}
+
+/// right-click on a text that cannot be typed in: Copy takes all of it
+fn copy_menu(r: &egui::Response, text: &str) {
+    r.context_menu(|ui| {
+        if ui.add_enabled(!text.is_empty(), egui::Button::new("Copy")).clicked() {
+            ui.ctx().copy_text(text.to_string());
+            ui.close();
+        }
+    });
+}
+
+/// a text box with a right-click menu (Ctrl+C / Ctrl+V it can by itself); hidden: a password shown as dots, never copied
+fn text_box(ui: &mut egui::Ui, text: &mut String, hint: &str, width: f32, hidden: bool) -> egui::Response {
+    let r = ui.add(egui::TextEdit::singleline(text).password(hidden).hint_text(hint).desired_width(width));
+    r.context_menu(|ui| {
+        if ui.add_enabled(!hidden && !text.is_empty(), egui::Button::new("Copy")).clicked() {
+            ui.ctx().copy_text(text.clone());
+            ui.close();
+        }
+        if ui.button("Paste").clicked() {
+            r.request_focus();
+            ui.ctx().send_viewport_cmd(egui::ViewportCommand::RequestPaste);
+            ui.close();
+        }
+        if ui.add_enabled(!text.is_empty(), egui::Button::new("Clear")).clicked() {
+            text.clear();
+            ui.close();
+        }
+    });
+    r
+}
+
+fn field(ui: &mut egui::Ui, text: &mut String, hint: &str, width: f32) {
+    text_box(ui, text, hint, width, false);
+}
+
+/// a password box with a button that shows what was typed
+fn secret(ui: &mut egui::Ui, text: &mut String, hint: &str, width: f32, show: &mut bool) {
+    ui.horizontal(|ui| {
+        text_box(ui, text, hint, width, !*show);
+        if ui.button(if *show { "Hide" } else { "Show" }).clicked() {
+            *show = !*show;
+        }
+    });
 }
 
 /// one window at a time: two installs at once would write the same files
@@ -1350,6 +1401,7 @@ pub fn run(exe_dir: PathBuf) {
     let s = Arc::new(Mutex::new(Shared::default()));
     let dir = exe_dir.clone();
     let app = App { password: Some(saved_password(&exe_dir)).filter(|p| !p.is_empty()).unwrap_or_else(|| crate::DEFAULT_PASSWORD.to_string()), remember: true, host_key: std::env::var("NBT_HOST_KEY").unwrap_or_default(), radxa_key: std::env::var("NBT_RADXA_HOST_KEY").unwrap_or_default(), exe_dir, confirm: None, close_warned: false, s: s.clone(), auto: None, tab: 0, wifi: String::new(), wifi_pw: String::new(), remote_addr: String::new(), remote_code: String::new(),
+        show_wifi_pw: crate::test_hook("NBT_GUI_SHOWPW").is_some(), show_password: crate::test_hook("NBT_GUI_SHOWPW").is_some(),
         shot: crate::test_hook("NBT_GUI_SHOT").map(|p| (PathBuf::from(p), crate::test_hook("NBT_GUI_SHOT_REMOTE").is_some(), std::time::Instant::now())), shot_sent: false,
         en_carplay: crate::test_hook("NBT_GUI_CARPLAY").is_some(), evo_aa: crate::test_hook("NBT_GUI_EVOAA").is_some(), unlock_file: String::new(), cic_cert: String::new(), cic_pkey: String::new(), cic_rhd: false, cic_carplay: true, app_for: None, app_id: None, group: crate::test_hook("NBT_GUI_GROUP").and_then(|g| g.parse::<usize>().ok()).and_then(|g| Unit::ALL.get(g).copied()).unwrap_or(Unit::Nbt), seen_unit: None,
         unlock_then: crate::test_hook("NBT_GUI_UNLOCK").map(|_| &APPS[0]) };
@@ -1668,6 +1720,58 @@ fn unit_kind(log: &str) -> Option<Unit> {
 
 #[cfg(test)]
 mod tests {
+    /// a password box in a window of its own, driven by clicks as a person does
+    #[test]
+    fn password_shows_copies_and_pastes() {
+        use super::egui::{self, Event, OutputCommand, Pos2, ViewportCommand};
+        let (ctx, mut text, mut show) = (egui::Context::default(), "abc".to_string(), false);
+        let frame = |events: Vec<Event>, text: &mut String, show: &mut bool| {
+            let input = egui::RawInput { events, screen_rect: Some(egui::Rect::from_min_size(Pos2::ZERO, egui::vec2(600.0, 400.0))), ..Default::default() };
+            #[allow(deprecated)]
+            let mut out = ctx.run_ui(input, |ui| super::secret(ui, text, "", 200.0, show));
+            out.textures_delta.clear();
+            let mut at = std::collections::HashMap::new();
+            fn walk(s: &egui::Shape, at: &mut std::collections::HashMap<String, Pos2>) {
+                match s {
+                    egui::Shape::Text(t) => { at.insert(t.galley.text().to_string(), t.pos + t.galley.size() / 2.0); }
+                    egui::Shape::Vec(v) => v.iter().for_each(|s| walk(s, at)),
+                    _ => {}
+                }
+            }
+            out.shapes.iter().for_each(|s| walk(&s.shape, &mut at));
+            let copied = out.platform_output.commands.iter().find_map(|c| if let OutputCommand::CopyText(t) = c { Some(t.clone()) } else { None });
+            let paste = out.viewport_output.values().any(|v| v.commands.contains(&ViewportCommand::RequestPaste));
+            (at, copied, paste)
+        };
+        let click = |pos: Pos2, button| [true, false].map(|pressed| vec![Event::PointerMoved(pos), Event::PointerButton { pos, button, pressed, modifiers: Default::default() }]);
+        let (left, right) = (egui::PointerButton::Primary, egui::PointerButton::Secondary);
+        frame(vec![], &mut text, &mut show);
+        let press = |label: &str, button, text: &mut String, show: &mut bool| {
+            let (at, ..) = frame(vec![], text, show);
+            let pos = *at.iter().find(|(t, _)| t.as_str() == label).unwrap_or_else(|| panic!("{label} not on screen: {:?}", at.keys())).1;
+            let (mut copied, mut paste) = (None, false);
+            for e in click(pos, button).into_iter().chain([vec![], vec![]]) {
+                let (_, c, p) = frame(e, text, show);
+                copied = copied.or(c);
+                paste |= p;
+            }
+            (copied, paste)
+        };
+        let dots = "\u{2022}".repeat(3);
+        press(&dots, right, &mut text, &mut show);
+        assert_eq!(press("Copy", left, &mut text, &mut show).0, None); // hidden: not copied
+        press("Show", left, &mut text, &mut show);
+        assert!(show);
+        press("abc", right, &mut text, &mut show);
+        assert_eq!(press("Copy", left, &mut text, &mut show).0.as_deref(), Some("abc"));
+        press("abc", right, &mut text, &mut show);
+        assert!(press("Paste", left, &mut text, &mut show).1);
+        frame(vec![Event::Paste("XY".into())], &mut text, &mut show); // what Windows sends back
+        assert!(text.contains("XY"), "{text}");
+        press("Hide", left, &mut text, &mut show);
+        assert!(!show);
+    }
+
     #[test]
     fn unlock_then_install_steps() {
         use super::unlock_step as u;
