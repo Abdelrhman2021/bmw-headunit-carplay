@@ -2287,6 +2287,12 @@ fn explain(e: &str) -> Option<&'static str> {
          Maintain Bluetooth off, restart, wait 1 minute. 4. Install at Wireless CarPlay. 5. Phone cable out, adapter in, Try it now."
     } else if has("without a cable on this head unit yet") || has("the car's own Bluetooth address yet") {
         "Do what the line above says, then click the same button again."
+    } else if e.starts_with("No Radxa found") {
+        "The Wi-Fi goes onto the card before the Radxa's first start: later it cannot be added here. Flash the image linked in step 1 \
+         again, card back in this laptop, type the Wi-Fi, Prepare SD card, then card into the Radxa. This laptop must be on the same \
+         router (a phone hotspot: connect the laptop to it too)."
+    } else if e.starts_with("Wrong Radxa OS image") {
+        "Click the image link in step 1, flash it onto the card, then do steps 2 and 3 again."
     } else if e.starts_with("No gateway answered") {
         "The laptop does not see the car: ENET cable in at both ends, ignition on, wait until iDrive has started, then click again. \
          Only wanted to restart it? Hold the head unit's power button about 30 s until the screen restarts."

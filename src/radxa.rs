@@ -12,6 +12,8 @@ use std::time::Duration;
 
 const DIR: &str = "/home/rock/nbt";
 const NAME: &str = "BMW-CarPlay";
+/// the one image the bridge was tried with; Radxa's older ones (kernel 5.10) cannot be a USB network card for the NBT
+pub const IMAGE: &str = "https://github.com/radxa-build/radxa-zero3/releases/download/rsdk-b1/radxa-zero3_bookworm_kde_b1.output_512.img.xz";
 const FILES: [(&str, &[u8]); 8] = [
     ("nbt-setup.sh", include_bytes!("../radxa/nbt-setup.sh")),
     ("nbt-net.sh", include_bytes!("../radxa/nbt-net.sh")),
@@ -170,8 +172,8 @@ fn sudo(pw: &str, cmd: &str) -> String {
 fn setup(o: &Opts) -> R<()> {
     let (r, host) = connect(o)?;
     let pw = radxa_password();
-    let info = r.read("uname -sm; tr -d '\\000' < /proc/device-tree/model 2>/dev/null; echo; . /etc/os-release 2>/dev/null; echo \"$PRETTY_NAME\"")?;
-    println!("Board: {}", info.split_whitespace().collect::<Vec<_>>().join(" "));
+    let info = r.read("uname -sm; tr -d '\\000' < /proc/device-tree/model 2>/dev/null; echo; . /etc/os-release 2>/dev/null; echo \"$PRETTY_NAME\"; zcat /proc/config.gz 2>/dev/null | grep -q '^# CONFIG_USB_CONFIGFS_NCM is not set' && echo NO-NCM; true")?;
+    println!("Board: {}", info.replace("NO-NCM", "").split_whitespace().collect::<Vec<_>>().join(" "));
     if !info.starts_with("Linux aarch64") {
         return Err("This is not a Radxa (64-bit ARM Linux): nothing changed.".into());
     }
@@ -181,6 +183,9 @@ fn setup(o: &Opts) -> R<()> {
             return Err(format!("{host} is not a Radxa ZERO 3W: nothing changed. (Sure it is the right board? Give its address with --host.)"));
         }
         println!("  note: not a ZERO 3W - tested setup is the Radxa ZERO 3W with Radxa OS bookworm");
+    }
+    if info.contains("NO-NCM") {
+        return Err(format!("Wrong Radxa OS image on the SD card: this older one cannot work as the bridge. Flash this one: {IMAGE} Nothing changed."));
     }
     r.run(&sudo(&pw, "true"), b"", true).map_err(|_| "rock cannot use sudo with this password: nothing changed.".to_string())?;
 
@@ -203,7 +208,7 @@ fn setup(o: &Opts) -> R<()> {
     )?;
     let missing: Vec<&str> = missing.lines().filter_map(|l| l.strip_prefix("MISSING ")).collect();
     if !missing.is_empty() {
-        return Err(format!("The board's system lacks: {} (use the Radxa OS bookworm image from the README). Nothing set up yet.", missing.join(", ")));
+        return Err(format!("The board's system lacks: {} (flash the Radxa OS image linked in step 1). Nothing set up yet.", missing.join(", ")));
     }
 
     println!("Making it light (no desktop, logs in RAM, fast boot) ...");

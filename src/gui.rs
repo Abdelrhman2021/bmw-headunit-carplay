@@ -560,8 +560,9 @@ impl App {
         ui.add_enabled_ui(!running, |ui| {
             egui::Frame::group(ui.style()).inner_margin(10.0).show(ui, |ui| {
                 ui.set_width(ui.available_width());
-                step(ui, "1", "Flash Radxa OS onto the SD card (balenaEtcher / Rufus), take it out and put it back in.");
-                step(ui, "2", "Your home Wi-Fi (or phone hotspot), for the one-time setup:");
+                step(ui, "1", "Flash exactly this image onto the SD card (balenaEtcher / Rufus); older ones cannot work. Then take the card out and put it back in this laptop.");
+                ui.hyperlink_to("Download Radxa OS: radxa-zero3_bookworm_kde_b1 (1.4 GB)", crate::radxa::IMAGE);
+                step(ui, "2", "Your home Wi-Fi, for the one-time setup. Before the Radxa's first start, and the same network this laptop is on:");
                 egui::Grid::new("wifi").num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| {
                     ui.label("Wi-Fi name");
                     ui.add(egui::TextEdit::singleline(&mut self.wifi).desired_width(240.0));

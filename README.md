@@ -177,7 +177,9 @@ If it helps you, give their projects a star on GitHub.
   each need a second click.
 - **Wireless CarPlay + Android Auto** (experimental) needs no extra board, only one USB Wi-Fi adapter: see
   [Wireless on the original NBT](#wireless-on-the-original-nbt-experimental).
-- **Wireless (Radxa)** prepares and sets up a Radxa ZERO 3W bridge for wireless CarPlay.
+- **Wireless (Radxa)** prepares and sets up a Radxa ZERO 3W bridge for wireless CarPlay. Flash exactly
+  [radxa-zero3_bookworm_kde_b1](https://github.com/radxa-build/radxa-zero3/releases/download/rsdk-b1/radxa-zero3_bookworm_kde_b1.output_512.img.xz)
+  onto the SD card (the older bullseye images cannot work), then **Prepare SD card** before the Radxa's first start.
 
 Experimental: use at your own risk. Keep the car parked and a charger on the battery.
 
