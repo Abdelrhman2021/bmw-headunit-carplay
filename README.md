@@ -9,7 +9,9 @@ Fault Codes, and the mgu Store with every iDrive 7 / 8 app): [see the list](#mor
 
 Free for everyone: no licence, no account.
 
-> **New in 1.1.1: wireless CarPlay and Android Auto on the original NBT**, with one small USB Wi-Fi adapter
+> **New in 1.1.2:** copy and paste, a Show button for passwords, links that open, and the right SD card image for the Radxa.
+>
+> **Since 1.1.1: wireless CarPlay and Android Auto on the original NBT**, with one small USB Wi-Fi adapter
 > ([how](#wireless-on-the-original-nbt-experimental)). It is **experimental**: its author runs it in one car, we have not tried
 > it in ours yet. Get the cable CarPlay working first. Also new: myNBT Apps, CIC CarPlay 2026.12.16, ID6 Apps 2.1.0.
 
