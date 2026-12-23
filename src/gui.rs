@@ -552,7 +552,9 @@ impl App {
     }
 
     fn radxa_ui(&mut self, ui: &mut egui::Ui, running: bool, ctx: &egui::Context) {
-        ui.label("Wireless CarPlay: a Radxa ZERO 3W on the NBT USB port (cable into its OTG port). Once set up, the iPhone pairs by Bluetooth and CarPlay comes over Wi-Fi.");
+        ui.label("Wireless CarPlay with a small board, the Radxa ZERO 3W, in the NBT's USB port. Do steps 1 to 4 at home, once. You need: the Radxa, \
+            an SD card (16 GB or more), an SD card reader, a USB-C data cable. CarPlay must already work in the car with the iPhone's cable.");
+        ui.hyperlink_to("The whole guide, step by step", "https://github.com/kdrcoding/bmw-headunit-carplay#wireless-with-a-radxa-zero-3w-step-by-step");
         let step = |ui: &mut egui::Ui, n: &str, text: &str| {
             ui.horizontal_wrapped(|ui| {
                 ui.label(RichText::new(n).strong().color(BLUE).size(16.0));
@@ -562,9 +564,13 @@ impl App {
         ui.add_enabled_ui(!running, |ui| {
             egui::Frame::group(ui.style()).inner_margin(10.0).show(ui, |ui| {
                 ui.set_width(ui.available_width());
-                step(ui, "1", "Flash exactly this image onto the SD card (balenaEtcher / Rufus); older ones cannot work. Then take the card out and put it back in this laptop.");
-                ui.hyperlink_to("Download Radxa OS: radxa-zero3_bookworm_kde_b1 (1.4 GB)", crate::radxa::IMAGE);
-                step(ui, "2", "Your home Wi-Fi, for the one-time setup. Before the Radxa's first start, and the same network this laptop is on:");
+                step(ui, "1", "SD card into this laptop. Download both, open balenaEtcher, choose the Radxa file (no unzipping), choose the SD card, Flash: this erases the card. \
+                    Windows asks to format it? Click Cancel. Then card out and in again.");
+                ui.horizontal_wrapped(|ui| {
+                    ui.hyperlink_to("Download Radxa OS (1.4 GB, only this one works)", crate::radxa::IMAGE);
+                    ui.hyperlink_to("Download balenaEtcher", "https://etcher.balena.io");
+                });
+                step(ui, "2", "Card still in the laptop: type your home Wi-Fi (the one this laptop is on), then Prepare SD card.");
                 egui::Grid::new("wifi").num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| {
                     ui.label("Wi-Fi name");
                     field(ui, &mut self.wifi, "", 240.0);
@@ -576,7 +582,7 @@ impl App {
                 if ui.add(egui::Button::new("Prepare SD card").min_size(egui::vec2(180.0, 34.0))).clicked() {
                     self.start("radxa-sd", ctx);
                 }
-                step(ui, "3", "SD into the Radxa, power it (laptop USB or charger), wait 3 minutes, then:");
+                step(ui, "3", "Card into the Radxa, cable into its USB-C port marked OTG, other end into this laptop or a phone charger. Wait 3 minutes, then Set up Radxa.");
                 ui.horizontal(|ui| {
                     ui.label("Radxa SSH key (optional)");
                     field(ui, &mut self.radxa_key, "SHA256:... checked before login", 240.0);
@@ -585,11 +591,11 @@ impl App {
                 if ui.add(b).clicked() {
                     self.start("radxa-setup", ctx);
                 }
-                step(ui, "4", "It restarts as the car Wi-Fi. Plug it into the NBT, pair the iPhone with it once (Bluetooth: BMW-CarPlay or BMW NBT; Check Radxa says which).");
+                step(ui, "4", "Wait 2 minutes, then Check Radxa. All good? In the car: Radxa into the USB port where the iPhone's cable was, ignition on, wait 1 minute. iPhone: Settings > Bluetooth > BMW-CarPlay > Pair, once.");
                 if ui.add(egui::Button::new("Check Radxa").min_size(egui::vec2(180.0, 34.0))).clicked() {
                     self.start("radxa-check", ctx);
                 }
-                ui.label(RichText::new("Check works on the home Wi-Fi before step 4, or with the Radxa's OTG port on this laptop's USB after it.").small());
+                ui.label(RichText::new("Check Radxa after the setup: the Radxa's OTG port on this laptop's USB, not on a charger.").small());
             });
         });
     }

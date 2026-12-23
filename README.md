@@ -183,7 +183,8 @@ If it helps you, give their projects a star on GitHub.
   [Wireless on the original NBT](#wireless-on-the-original-nbt-experimental).
 - **Wireless (Radxa)** prepares and sets up a Radxa ZERO 3W bridge for wireless CarPlay. Flash exactly
   [radxa-zero3_bookworm_kde_b1](https://github.com/radxa-build/radxa-zero3/releases/download/rsdk-b1/radxa-zero3_bookworm_kde_b1.output_512.img.xz)
-  onto the SD card (the older bullseye images cannot work), then **Prepare SD card** before the Radxa's first start.
+  onto the SD card (the older bullseye images cannot work), then **Prepare SD card** before the Radxa's first start:
+  [every step](#wireless-with-a-radxa-zero-3w-step-by-step).
 
 Experimental: use at your own risk. Keep the car parked and a charger on the battery.
 
@@ -247,6 +248,38 @@ files with the copy. Removing CarPlay takes wireless off too. After an update of
 
 nbt-wireless is free under the PolyForm Noncommercial License 1.0.0. Selling it, or a paid service that installs it, needs
 its author's written permission.
+
+## Wireless with a Radxa ZERO 3W, step by step
+
+A small board in the car's USB port takes the place of the iPhone's cable. **Experimental: we have not had it running in our own car yet.**
+
+**You need**
+- a Radxa ZERO **3W** (the one with Wi-Fi), an SD card (microSD, 16 GB or more), an SD card reader and a USB-C **data** cable
+- a Windows laptop with this app, and your home Wi-Fi: name and password without spaces
+- CarPlay already working in the car **with the iPhone's cable** (Install at CarPlay + Android Auto). Do that first.
+
+**At home, once** (app: the **Wireless (Radxa)** tab)
+1. Put the SD card into the **laptop**, not into the Radxa. An empty card in the Radxa does nothing.
+2. Download [the Radxa system](https://github.com/radxa-build/radxa-zero3/releases/download/rsdk-b1/radxa-zero3_bookworm_kde_b1.output_512.img.xz)
+   (1.4 GB, only this one works; do not unzip it) and [balenaEtcher](https://etcher.balena.io).
+3. In balenaEtcher: **Flash from file** = the Radxa file, **Select target** = the SD card, **Flash**. This erases the card, so check that it is
+   the right one. Windows asks to format the card afterwards? Click **Cancel**.
+4. Take the card out and put it into the laptop again.
+5. In the app: type the name and password of the Wi-Fi this laptop is on, click **Prepare SD card**. Do this before the Radxa's first start.
+6. Card into the Radxa. Cable into its USB-C port marked **OTG**, the other end into the laptop or a phone charger. Wait 3 minutes.
+7. Click **Set up Radxa** and wait until the app says it is set up. It then restarts by itself: wait 2 minutes.
+8. Radxa on the laptop's USB (OTG port), click **Check Radxa**. It must say **All good**.
+
+**In the car**
+1. Unplug the iPhone's cable. Radxa into the **same USB port**, cable into its OTG port. Ignition on, wait 1 minute.
+2. iPhone: **Settings > Bluetooth > BMW-CarPlay > Pair**, allow CarPlay if it asks, leave Wi-Fi on. Once only.
+3. CarPlay opens on the BMW's screen. Leave the Radxa plugged in: next time the iPhone connects by itself.
+
+**It does not work?**
+- "No Radxa found" (E60): the Wi-Fi was not on the card before the first start, or the laptop is on another network. Do it again from step 3.
+- "Wrong Radxa OS image" (E61): another system is on the card. Do it again from step 2.
+- No BMW-CarPlay in the iPhone's Bluetooth list: check the OTG port and the cable, then Check Radxa on the laptop.
+- Paired, but no CarPlay: test with the iPhone's cable. If that does not work either, the problem is the CarPlay on the head unit, not the Radxa.
 
 ## EntryNav2 head units: Android Auto
 
