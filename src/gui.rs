@@ -334,6 +334,7 @@ struct Shared {
     log: String,
     action: &'static str,
     running: bool,
+    stop: bool, // Stop clicked: the card is not written further
     code: Option<i32>,
     car: Option<(String, u16)>, // head unit seen on the cable
     searched: bool,             // at least one search finished
@@ -385,7 +386,8 @@ struct App {
     close_warned: bool,
     show_wifi_pw: bool,
     wifi_auto: bool, // the Radxa gets the Wi-Fi this laptop is on
-    wifi_read: Option<std::sync::mpsc::Receiver<Result<(String, String), String>>>, // being read
+    wifi_read: Option<std::sync::mpsc::Receiver<(Result<(String, String), String>, Vec<(String, String)>)>>, // being read
+    wifi_saved: Vec<(String, String)>, // the Wi-Fis Windows knows, to pick from: no typing
     wifi_note: Option<String>, // why it could not be used
     card: Result<String, String>, // the SD card the next click erases, or why there is none
     show_password: bool,
@@ -509,7 +511,7 @@ impl App {
         let (en_carplay, evo_aa) = (std::mem::take(&mut self.en_carplay), std::mem::take(&mut self.evo_aa)); // one job only too
         let radxa = action.starts_with("radxa");
         let remote = remote_target(&self.remote_addr, &self.remote_code);
-        let stick = action.starts_with("cic") || action == "ssh-stick";
+        let stick = action.starts_with("cic") || matches!(action, "ssh-stick" | "stick-normal");
         if !radxa && !stick && remote.is_none() && self.link_requested() { return; }
         let car = {
             let mut g = self.s.lock().unwrap();
@@ -519,6 +521,7 @@ impl App {
             g.log.clear();
             g.action = action;
             g.running = true;
+            g.stop = false;
             g.code = None;
             if g.remote == remote { g.car.clone() } else { None }
         };
@@ -576,7 +579,7 @@ impl App {
                 cmd.args(["--key", self.cic_pkey.trim().trim_matches('"')]);
             }
         }
-        if action == "radxa-make" {
+        if matches!(action, "radxa-make" | "stick-normal") {
             cmd.arg("--format"); // the button asked twice first
         }
         if matches!(action, "radxa-sd" | "radxa-make") {
@@ -632,9 +635,26 @@ impl App {
             };
             let a = pump(Box::new(child.stdout.take().unwrap()));
             let b = pump(Box::new(child.stderr.take().unwrap()));
-            let code = child.wait().ok().and_then(|st| st.code()).unwrap_or(1);
+            let mut stopped = false;
+            let code = loop {
+                match child.try_wait() {
+                    Ok(None) => {}
+                    end => break end.ok().flatten().and_then(|st| st.code()).unwrap_or(1),
+                }
+                if !stopped && s.lock().unwrap().stop {
+                    stopped = true;
+                    // the job and its download; the card writer (administrator) sees that the job is gone and stops by itself
+                    let _ = crate::system_cmd(r"System32\taskkill.exe").args(["/PID", &child.id().to_string(), "/T", "/F"]).stdout(Stdio::null()).stderr(Stdio::null()).status();
+                    let _ = child.kill();
+                }
+                std::thread::sleep(std::time::Duration::from_millis(100));
+            };
             let _ = (a.join(), b.join());
             let mut g = s.lock().unwrap();
+            if stopped {
+                let _ = std::fs::remove_file(crate::sdcard::notes_file(child.id())); // it can hold the Wi-Fi
+                push_line(&mut g.log, "ERROR: Stopped. The card or stick is not finished: Windows cannot read it now.\nWHAT TO DO: Use it as a normal stick: NBT Wireless (Radxa) page > Make it normal again. For the Radxa: Make SD card again.");
+            }
             g.running = false;
             g.code = Some(code);
             // every job kept on the laptop: a remote helper who lost the connection reads what happened
@@ -680,14 +700,15 @@ impl App {
                     let (tx, rx) = std::sync::mpsc::channel();
                     let ctx = ctx.clone();
                     std::thread::spawn(move || {
-                        let _ = tx.send(crate::wifi::this_laptop());
+                        let _ = tx.send((crate::wifi::this_laptop(), crate::wifi::saved()));
                         ctx.request_repaint();
                     });
                     self.wifi_read = Some(rx);
                 }
                 if let Some(Ok(r)) = self.wifi_read.as_ref().map(|rx| rx.try_recv()) {
                     self.wifi_read = None;
-                    match r {
+                    self.wifi_saved = r.1;
+                    match r.0 {
                         Ok(w) => (self.wifi, self.wifi_pw) = w,
                         Err(e) => (self.wifi_auto, self.wifi_note) = (false, Some(e)), // the boxes open: typed by hand
                     }
@@ -696,6 +717,18 @@ impl App {
                     ui.colored_label(AMBER, n);
                 }
                 egui::Grid::new("wifi").num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| {
+                    if !self.wifi_auto && !self.wifi_saved.is_empty() {
+                        ui.label("Saved on this laptop");
+                        egui::ComboBox::from_id_salt("wifi-saved").width(240.0).selected_text("Pick your home Wi-Fi").show_ui(ui, |ui| {
+                            for (name, pw) in &self.wifi_saved {
+                                if ui.selectable_label(self.wifi == *name, name).clicked() {
+                                    (self.wifi, self.wifi_pw) = (name.clone(), pw.clone());
+                                    self.wifi_note = None;
+                                }
+                            }
+                        });
+                        ui.end_row();
+                    }
                     ui.label("Wi-Fi name");
                     ui.add_enabled_ui(!self.wifi_auto, |ui| field(ui, &mut self.wifi, if self.wifi_auto { "looking..." } else { "" }, 240.0));
                     ui.end_row();
@@ -703,6 +736,9 @@ impl App {
                     secret(ui, &mut self.wifi_pw, "", 240.0, &mut self.show_wifi_pw);
                     ui.end_row();
                 });
+                if !self.wifi_auto && !self.wifi.trim().is_empty() && !self.wifi_saved.is_empty() && !self.wifi_saved.iter().any(|(n, _)| n == self.wifi.trim()) {
+                    ui.colored_label(AMBER, "This laptop does not know this Wi-Fi. It must be your real home Wi-Fi, spelled exactly, or the Radxa is not found later.");
+                }
                 step(ui, "2", "Make SD card: it downloads the Radxa's system (1.4 GB, once), checks it and writes it with your Wi-Fi. Windows asks \
                     to allow the app: Yes. Windows asks to format the card: Cancel.");
                 ui.horizontal_wrapped(|ui| {
@@ -727,9 +763,28 @@ impl App {
                         .on_hover_text("The card has the Radxa's system already and never started: nothing is erased.").clicked() {
                         self.start("radxa-sd", ctx);
                     }
+                    let armed = self.confirm == Some("stick-normal");
+                    let text = match &self.card {
+                        Ok(name) if armed => format!("Erases {name} - click again"),
+                        _ => "Make it normal again".into(),
+                    };
+                    let mut b = egui::Button::new(text).min_size(egui::vec2(150.0, 28.0));
+                    if armed {
+                        b = b.fill(RED.gamma_multiply(0.6));
+                    }
+                    if ui.add(b).on_hover_text("Any USB stick or SD card that is gone from Windows, or that Windows wants to format: a normal empty one again. Erases it.").clicked() {
+                        // looked at on both clicks here too
+                        let now = crate::sdcard::stick_name();
+                        if armed && now.is_ok() && now == self.card {
+                            self.start("stick-normal", ctx);
+                        } else {
+                            self.confirm = now.is_ok().then_some("stick-normal");
+                            self.card = now;
+                        }
+                    }
                 });
                 if let Err(e) = &self.card {
-                    ui.colored_label(AMBER, e.trim_start_matches("SD card: "));
+                    ui.colored_label(AMBER, e.trim_start_matches("SD card: ").trim_start_matches("USB stick: "));
                 }
                 step(ui, "3", "Card into the Radxa, cable into its USB-C port marked OTG, other end into this laptop or a phone charger. Wait 3 minutes, then Set up Radxa.");
                 ui.horizontal(|ui| {
@@ -997,6 +1052,7 @@ impl App {
                 if item(ui, self.tab == tab, text).clicked() {
                     self.tab = tab;
                     self.confirm = None;
+                    self.card = Ok(String::new());
                 }
             };
             tool(ui, 4, "CIC");
@@ -1490,9 +1546,12 @@ impl eframe::App for App {
                 ui.horizontal(|ui| {
                     ui.spinner();
                     ui.label(now.as_str());
+                    if action == "radxa-make" && ui.button("Stop").on_hover_text("The card is then not finished.").clicked() {
+                        self.s.lock().unwrap().stop = true;
+                    }
                 });
                 if self.close_warned {
-                    ui.colored_label(RED, "Please wait: closing now would leave the job half done.");
+                    ui.colored_label(RED, if action == "radxa-make" { "The card is still being written. Wait, or click Stop first." } else { "Please wait: closing now would leave the job half done." });
                 }
             } else if let Some(c) = code {
                 let (color, text) = if c == 0 {
@@ -1505,6 +1564,7 @@ impl eframe::App for App {
                         "radxa-make" | "radxa-sd" => "SD card ready. Put it into the Radxa and power it; Set up Radxa after 3 minutes.",
                         "radxa-setup" => "Radxa set up: it restarts by itself as the car Wi-Fi. Then plug it into the NBT.",
                         "radxa-check" => "Radxa checked - see the details below.",
+                        "stick-normal" => "Your stick is a normal empty one again.",
                         "ssh-stick" => "USB stick ready. Now steps 3 and 4 in the car.",
                         "cic-stick" => "CIC stick ready. Now step 3 in the car.",
                         "cic-update" => "Update stick ready. Now step 3 in the car: Update CarPlay.",
@@ -1659,10 +1719,16 @@ pub fn run(exe_dir: PathBuf) {
     if crate::test_hook("NBT_GUI_SHOT").is_none() && !first_instance() { // test pictures run next to an open window
         return; // the window is already open
     }
+    // left by a job that was ended by force: such a file can hold the Wi-Fi
+    for f in std::fs::read_dir(std::env::temp_dir()).into_iter().flatten().flatten() {
+        if f.file_name().to_str().is_some_and(|n| n.starts_with("nbt-sd-") && n.ends_with(".txt")) {
+            let _ = std::fs::remove_file(f.path());
+        }
+    }
     let s = Arc::new(Mutex::new(Shared::default()));
     let dir = exe_dir.clone();
     let app = App { update: Arc::new(Mutex::new(Update::UpToDate)), password: Some(saved_password(&exe_dir)).filter(|p| !p.is_empty() && p != crate::ENTRYNAV2_PASSWORD).unwrap_or_else(|| crate::DEFAULT_PASSWORD.to_string()), remember: true, host_key: std::env::var("NBT_HOST_KEY").unwrap_or_default(), radxa_key: std::env::var("NBT_RADXA_HOST_KEY").unwrap_or_default(), exe_dir, confirm: None, close_warned: false, s: s.clone(), auto: None, tab: 0, wifi: String::new(), wifi_pw: String::new(), remote_addr: String::new(), remote_code: String::new(),
-        card: Ok(String::new()), wifi_auto: true, wifi_read: None, wifi_note: None, show_wifi_pw: crate::test_hook("NBT_GUI_SHOWPW").is_some(), show_password: crate::test_hook("NBT_GUI_SHOWPW").is_some(),
+        card: Ok(String::new()), wifi_auto: true, wifi_read: None, wifi_saved: Vec::new(), wifi_note: None, show_wifi_pw: crate::test_hook("NBT_GUI_SHOWPW").is_some(), show_password: crate::test_hook("NBT_GUI_SHOWPW").is_some(),
         shot: crate::test_hook("NBT_GUI_SHOT").map(|p| (PathBuf::from(p), crate::test_hook("NBT_GUI_SHOT_REMOTE").is_some(), std::time::Instant::now())), shot_sent: false,
         en_carplay: crate::test_hook("NBT_GUI_CARPLAY").is_some(), evo_aa: crate::test_hook("NBT_GUI_EVOAA").is_some(), unlock_file: String::new(), cic_cert: String::new(), cic_pkey: String::new(), cic_update: crate::test_hook("NBT_GUI_CICUP").is_some(), cic_rhd: false, cic_carplay: true, app_for: None, app_id: None, group: crate::test_hook("NBT_GUI_GROUP").and_then(|g| g.parse::<usize>().ok()).and_then(|g| Unit::ALL.get(g).copied()).unwrap_or(Unit::Nbt), seen_unit: None,
         unlock_then: crate::test_hook("NBT_GUI_UNLOCK").map(|_| &APPS[0]) };

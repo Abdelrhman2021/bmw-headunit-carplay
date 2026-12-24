@@ -20,13 +20,37 @@ fn password(xml: &str) -> Option<String> {
 /// name and password of the Wi-Fi this laptop is on, or why the user types them
 pub(crate) fn this_laptop() -> Result<(String, String), String> {
     let (ssid, pass) = if let Some(t) = test_hook("NBT_TEST_WIFI") {
-        let (s, p) = t.split_once('|').ok_or("This laptop is not on Wi-Fi now: type your home Wi-Fi.")?;
+        let (s, p) = t.split_once('|').ok_or("This laptop is not on Wi-Fi now: pick or type your home Wi-Fi.")?;
         (s.to_string(), p.to_string())
     } else {
         read()?
     };
     crate::radxa::wifi_ok(&ssid, &pass)?;
     Ok((ssid, pass))
+}
+
+/// every Wi-Fi saved on this laptop that the Radxa can take, with its password: also when the laptop is on a cable now
+pub(crate) fn saved() -> Vec<(String, String)> {
+    let mut all: Vec<_> = if let Some(t) = test_hook("NBT_TEST_WIFI_SAVED") {
+        t.split(';').filter_map(|w| w.split_once('|')).map(|(s, p)| (s.to_string(), p.to_string())).collect()
+    } else {
+        #[cfg(windows)]
+        let found = profiles();
+        #[cfg(not(windows))]
+        let found: Vec<String> = vec![];
+        found.iter().filter_map(|x| Some((name(x)?, password(x)?))).collect()
+    };
+    all.retain(|(s, p)| crate::radxa::wifi_ok(s, p).is_ok());
+    all.sort_by_key(|(s, _)| s.to_lowercase());
+    all.dedup_by(|a, b| a.0 == b.0);
+    all
+}
+
+/// the Wi-Fi's own name in a profile (the profile's name can be another)
+fn name(xml: &str) -> Option<String> {
+    let hex = tag(xml, "hex")?;
+    let bytes = (0..hex.len() / 2).map(|i| u8::from_str_radix(hex.get(i * 2..i * 2 + 2)?, 16).ok()).collect::<Option<Vec<u8>>>()?;
+    String::from_utf8(bytes).ok()
 }
 
 #[cfg(not(windows))]
@@ -42,7 +66,7 @@ fn read() -> Result<(String, String), String> {
         %{[BitConverter]::ToString([Text.Encoding]::UTF8.GetBytes($_.WlanConnectionProfileDetails.GetConnectedSsid())).Replace('-','')}";
     let out = system_cmd(r"System32\WindowsPowerShell\v1.0\powershell.exe").args(["-NoProfile", "-NonInteractive", "-Command", ps])
         .stdin(std::process::Stdio::null()).output().map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).unwrap_or_default();
-    let hex = out.lines().map(str::trim).find(|l| !l.is_empty()).ok_or("This laptop is not on Wi-Fi now: type your home Wi-Fi.")?;
+    let hex = out.lines().map(str::trim).find(|l| !l.is_empty()).ok_or("This laptop is not on Wi-Fi now: pick or type your home Wi-Fi.")?;
     let bytes: Vec<u8> = (0..hex.len() / 2).filter_map(|i| u8::from_str_radix(hex.get(i * 2..i * 2 + 2)?, 16).ok()).collect();
     let ssid = String::from_utf8_lossy(&bytes).into_owned();
     let pass = profiles().iter().filter(|x| tag(x, "hex").is_some_and(|h| h.eq_ignore_ascii_case(hex))).find_map(|x| password(x))
@@ -129,5 +153,7 @@ mod tests {
         assert_eq!(password(&x("WPA2", "AES", "")), None); // a company login
         assert_eq!(password(&x("open", "none", "")).as_deref(), Some(""));
         assert_eq!(tag(&x("open", "none", ""), "hex").as_deref(), Some("486F6D65"));
+        assert_eq!(name(&x("open", "none", "")).as_deref(), Some("Home"));
+        assert_eq!(name("<SSID><hex>4éF</hex></SSID>"), None);
     }
 }

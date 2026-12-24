@@ -269,7 +269,7 @@ A small board in the car's USB port takes the place of the iPhone's cable. **It 
 
 **At home, once** (app: the **NBT Wireless (Radxa)** page)
 1. Put the SD card into the **laptop**, not into the Radxa. Other USB sticks out. An empty card in the Radxa does nothing.
-2. **Use this laptop's Wi-Fi** is ticked: the app fills in your home Wi-Fi. Untick it to type another one (from 1.2.0).
+2. **Use this laptop's Wi-Fi** is ticked: the app fills in your home Wi-Fi. On a network cable, or another Wi-Fi wanted? Pick it from **Saved on this laptop**: the password comes with it (after 1.2.1). It must be your real home Wi-Fi: with a made-up one the Radxa is not found in step 5.
 3. Click **Make SD card**. The button then shows the card it found: click again to erase it. Windows asks to allow the app: **Yes**.
    The app downloads Radxa's own system (1.4 GB, once), checks it, writes it, reads it all back and puts your Wi-Fi on it.
    Only memory cards and USB sticks are ever offered, never the laptop's own disk. Windows asks to format the card? Click **Cancel**.
@@ -280,6 +280,7 @@ A small board in the car's USB port takes the place of the iPhone's cable. **It 
 
 Flashed the card yourself ([this image](https://github.com/radxa-build/radxa-zero3/releases/download/rsdk-b1/radxa-zero3_bookworm_kde_b1.output_512.img.xz),
 with any flashing program)? Before its first start click **Only add the Wi-Fi** in place of Make SD card.
+Want the card or a USB stick back for normal files, or Windows does not show it any more? **Make it normal again**, next to Make SD card (after 1.2.1; erases it).
 Version 1.1.4 and 1.2.0 write the card but cannot put the Wi-Fi on it (Windows shows no drive for it): fixed in 1.2.1.
 Version 1.1.3 and older have no Make SD card yet: flash the image yourself, then **Prepare SD card**.
 

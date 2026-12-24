@@ -30,7 +30,7 @@ const BAD: [&str; 10] = ["not found", "error", "denied", "invalid", "unknown", "
 // ------------------------------------------------------------------------------------------------- the USB stick
 
 /// the removable drives of this laptop: root ("E:\") and file system ("FAT32")
-fn removable_drives() -> Vec<(String, String)> {
+pub(crate) fn removable_drives() -> Vec<(String, String)> {
     if let Some(dir) = crate::test_hook("NBT_TEST_STICK") {
         return vec![(dir, crate::test_hook("NBT_TEST_STICK_FS").unwrap_or_else(|| "FAT32".into()))];
     }
@@ -142,7 +142,7 @@ pub(crate) fn pick_stick(o: &Opts) -> R<(String, String)> {
         }
         None => match &drives[..] {
             [one] => one.clone(),
-            [] => return Err("No USB stick in this laptop. Put in an empty USB stick formatted FAT32, then try again.".into()),
+            [] => return Err("No USB stick in this laptop that Windows can read. One is in? Menu on the left > NBT Wireless (Radxa) > Make it normal again, then try again.".into()),
             // formatting erases: with two drives in (a camera SD card, a second stick) it never guesses which
             many if o.format => return Err(format!("More than one USB stick or memory card in this laptop ({}): take out all but the one for the car, then try again. Nothing was erased.", many.iter().map(|(r, _)| r.as_str()).collect::<Vec<_>>().join(", "))),
             many => {

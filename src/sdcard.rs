@@ -6,6 +6,7 @@
 //!               Linux partition, so Windows gives it no drive letter (owner's stick, 12-23)
 //!   sd-wifi     (as administrator): only that last step, on a card made before
 //!   sd-clear    (as administrator): such a card back to a normal, empty FAT32 stick for the CIC and Open SSH pages
+//!   stick-normal Make it normal: any stick or card back to a normal one, whatever is on it (sd-empty as administrator)
 //! It erases a whole disk, so only a removable USB / SD disk counts as a card, never one Windows or this app runs from,
 //! and only when there is exactly one.
 use crate::{system_cmd, test_hook, Opts, R};
@@ -62,6 +63,14 @@ mod win {
         fn FindFirstVolumeW(name: *mut u16, len: u32) -> *mut core::ffi::c_void;
         fn FindNextVolumeW(h: *mut core::ffi::c_void, name: *mut u16, len: u32) -> i32;
         fn FindVolumeClose(h: *mut core::ffi::c_void) -> i32;
+        fn OpenProcess(access: u32, inherit: i32, pid: u32) -> *mut core::ffi::c_void;
+        fn WaitForSingleObject(h: *mut core::ffi::c_void, ms: u32) -> u32;
+    }
+    /// says when that program has ended. Not allowed to look: taken as still there.
+    pub fn ended(pid: u32) -> impl Fn() -> bool {
+        let h = unsafe { OpenProcess(0x0010_0000, 0, pid) }; // SYNCHRONIZE; kept until this program ends
+        let none = h.is_null() && std::io::Error::last_os_error().raw_os_error() == Some(87); // no such program
+        move || none || (!h.is_null() && unsafe { WaitForSingleObject(h, 0) } == 0)
     }
     fn ioctl(f: &File, code: u32, input: &[u8], out: &mut [u8]) -> Option<usize> {
         let mut got = 0u32;
@@ -176,7 +185,14 @@ fn cards(need: u64) -> Vec<Card> {
 
 /// the one card in this laptop; the window shows its name before the erasing click
 pub(crate) fn the_card() -> R<Card> {
-    let all = cards(sizes().2);
+    one(cards(sizes().2))
+}
+/// the one stick or card to make normal: a small one too
+fn the_stick() -> R<Card> {
+    one(cards(1)).map_err(|e| e.replace("SD card: none found. Put the card (16 GB or more) into this laptop with a card reader",
+        "USB stick: none found. Put it into this laptop").replace("SD card: ", "USB stick: ").replace("the Radxa's card", "the one to make normal"))
+}
+fn one(all: Vec<Card>) -> R<Card> {
     match all.as_slice() {
         [c] => Ok(c.clone()),
         [] => Err("SD card: none found. Put the card (16 GB or more) into this laptop with a card reader, then click again. Nothing was erased.".into()),
@@ -187,6 +203,9 @@ pub(crate) fn the_card() -> R<Card> {
 
 pub(crate) fn card_name() -> R<String> {
     the_card().map(|c| c.text())
+}
+pub(crate) fn stick_name() -> R<String> {
+    the_stick().map(|c| c.text())
 }
 
 /// a buffer at an address the card can take directly (whole 4096-byte blocks)
@@ -364,8 +383,19 @@ pub(crate) fn elevated(args: &[String]) -> i32 {
     let Ok(mut out) = std::fs::OpenOptions::new().write(true).truncate(true).open(notes) else { return 2 };
     let r = (|| {
         let (sha, _, total) = sizes();
+        // the notes file is named after the job that asked. Stopped, or the app closed by force: nobody waits for this
+        // card any more, so writing stops too (owner, 12-23: it went on unseen for minutes)
+        #[cfg(windows)]
+        let gone = win::ended(Path::new(notes).file_stem().and_then(|n| n.to_str()?.rsplit('-').next()?.parse().ok()).unwrap_or(std::process::id()));
+        #[cfg(not(windows))]
+        let gone = || false;
+        let stop_if_gone = || if gone() {
+            let _ = std::fs::remove_file(notes);
+            std::process::exit(3);
+        };
+        stop_if_gone();
         // looked at again here: the card may have been changed while Windows asked
-        let card = the_card()?;
+        let card = if job == "sd-empty" { the_stick()? } else { the_card()? };
         if card.disk.to_string() != *disk || card.bytes.to_string() != *bytes {
             return Err("SD card: another card is in than before. Click again. Nothing was erased.".to_string());
         }
@@ -374,6 +404,10 @@ pub(crate) fn elevated(args: &[String]) -> i32 {
         let (mut f, held) = if test { (File::options().read(true).write(true).open(&card.name).map_err(|e| e.to_string())?, vec![]) } else { win::open(&card, job == "sd-write")? };
         #[cfg(not(windows))]
         let (mut f, held): (File, Vec<File>) = (File::options().read(true).write(true).open(&card.name).map_err(|e| e.to_string())?, vec![]);
+        if job == "sd-empty" {
+            drop((f, held));
+            return if test { Ok(()) } else { clear(&card) };
+        }
         if job == "sd-clear" {
             config_part(&mut f).map_err(|_| "USB stick: Windows shows no drive on it, and this app does not know what is on it. Nothing was erased. Use another stick.")?;
             drop((f, held));
@@ -387,6 +421,7 @@ pub(crate) fn elevated(args: &[String]) -> i32 {
             let mut packed = Summed(std::io::BufReader::with_capacity(1 << 20, xz), Sha256::new());
             let mut last = String::new();
             let say = |what: &str, done: u64| {
+                stop_if_gone();
                 let l = format!("  card {what} {}%", done * 100 / total);
                 if l != last {
                     let _ = writeln!(out, "{l}");
@@ -419,7 +454,7 @@ pub(crate) fn elevated(args: &[String]) -> i32 {
 /// one empty FAT32 partition with a drive letter: Windows' own diskpart (FAT32 there ends at 32 GB)
 fn clear(card: &Card) -> R<()> {
     let size = if card.bytes > 32_000_000_000 { " size=30000" } else { "" };
-    let script = format!("select disk {}\nclean\nconvert mbr\ncreate partition primary{size}\nformat fs=fat32 quick label=NBTSSH\nassign\nexit\n", card.disk);
+    let script = format!("select disk {}\nclean\nconvert mbr\ncreate partition primary{size}\nformat fs=fat32 quick label=USB\nassign\nexit\n", card.disk);
     let failed = |e: String| format!("USB stick: Windows could not make it empty ({e}). Take it out, put it in again, then click again.");
     let mut c = system_cmd(r"System32\diskpart.exe").stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::null()).spawn().map_err(|e| failed(e.to_string()))?;
     c.stdin.take().unwrap().write_all(script.as_bytes()).map_err(|e| failed(e.to_string()))?;
@@ -427,9 +462,14 @@ fn clear(card: &Card) -> R<()> {
     if end.success() { Ok(()) } else { Err(failed(end.to_string())) }
 }
 
+/// how a job and its administrator part talk: named after the job, so that part sees when the job is gone
+pub(crate) fn notes_file(job: u32) -> PathBuf {
+    std::env::temp_dir().join(format!("nbt-sd-{job}.txt"))
+}
+
 /// starts this app's own card part as administrator (Windows asks) and shows its words here
 fn as_admin(job: &str, card: &Card, wifi: &str, image: Option<&Path>) -> R<()> {
-    let notes = std::env::temp_dir().join(format!("nbt-sd-{}.txt", std::process::id()));
+    let notes = notes_file(std::process::id());
     std::fs::write(&notes, wifi).map_err(|e| format!("cannot write {}: {e}", notes.display()))?;
     let r = as_admin_with(job, card, &notes, image);
     let _ = std::fs::remove_file(&notes); // it held the Wi-Fi
@@ -484,6 +524,24 @@ fn as_admin_with(job: &str, card: &Card, notes: &Path, image: Option<&Path>) -> 
             "SD card: Windows asked to let the app make changes and got No. Click again and answer Yes. Nothing was erased.".to_string() });
     }
     Ok(())
+}
+
+/// Make it normal: any one stick or card becomes a normal, empty one, also when Windows cannot read or show it
+pub(crate) fn normal(o: &Opts) -> R<()> {
+    let card = the_stick()?;
+    if !o.format {
+        return Err(format!("USB stick: {} would be erased. Add --format to do it. Nothing was erased.", card.text()));
+    }
+    println!("USB stick: {}", card.text());
+    as_admin("sd-empty", &card, "", None)?;
+    for _ in 0..30 {
+        if let Some((root, _)) = crate::sshopen::removable_drives().into_iter().find(|(_, fs)| fs == "FAT32") {
+            println!("USB stick ready: {root} is a normal empty stick again (FAT32).");
+            return Ok(());
+        }
+        std::thread::sleep(Duration::from_secs(1));
+    }
+    Err("USB stick: Windows does not show it as a normal stick yet. Take it out, put it in again, then click again. The same again: it is worn out.".into())
 }
 
 /// Only add the Wi-Fi, on a card Windows shows no drive for

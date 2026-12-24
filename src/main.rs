@@ -7,7 +7,7 @@
 //! together, no full read-back), batched chmod/mv/mkdir, one preflight call, unchanged files never re-sent.
 //!
 //! Double-click: asks the root password, installs into the free slot (resumes by itself if the link drops), offers a
-//! reboot. CLI: NBT-CarPlay [install|check|logs|reboot|uninstall|ssh-stick|ssh-open|cic-stick|cic-update|cic-remove|cic-result|id6-installer|mynbt-apps|mgu-first-install|mgu-uninstall|mgu-status|mgu-ssh|evo-ssh|bav-ssh|online-fix|online-undo|knob-fix|knob-unfix|wireless-install|wireless-start|wireless-enable|wireless-remove|radxa-sd|radxa-setup|radxa-check] [--host IP] [--port 22] [--user root] [--password PW]
+//! reboot. CLI: NBT-CarPlay [install|check|logs|reboot|uninstall|stick-normal|ssh-stick|ssh-open|cic-stick|cic-update|cic-remove|cic-result|id6-installer|mynbt-apps|mgu-first-install|mgu-uninstall|mgu-status|mgu-ssh|evo-ssh|bav-ssh|online-fix|online-undo|knob-fix|knob-unfix|wireless-install|wireless-start|wireless-enable|wireless-remove|radxa-sd|radxa-setup|radxa-check] [--host IP] [--port 22] [--user root] [--password PW]
 //!      [--slot a|b] [--force] [--payload DIR] [--gateway IP] [--carplay (EntryNav2: Apple CarPlay, not Android Auto)]
 #![windows_subsystem = "windows"]
 mod cic;
@@ -1364,7 +1364,7 @@ fn parse(args: Vec<String>, exe_dir: PathBuf) -> R<Opts> {
     while let Some(a) = it.next() {
         let mut val = |name: &str| it.next().ok_or(format!("{name} needs a value"));
         match a.as_str() {
-            "install" | "uninstall" | "reboot" | "check" | "logs" | "radxa-make" | "radxa-sd" | "radxa-setup" | "radxa-check" | "ssh-stick" | "ssh-open" | "prefetch" | "cic-stick" | "cic-update" | "cic-remove" | "cic-result" | "online-fix" | "online-undo" | "knob-fix" | "knob-unfix" | "id6-installer" | "mynbt-apps" | "mgu-first-install" | "mgu-uninstall" | "mgu-status" | "mgu-ssh" | "evo-ssh" | "bav-ssh" | "wireless-install" | "wireless-start" | "wireless-enable" | "wireless-remove" => o.action = a,
+            "install" | "uninstall" | "reboot" | "check" | "logs" | "radxa-make" | "radxa-sd" | "radxa-setup" | "radxa-check" | "stick-normal" | "ssh-stick" | "ssh-open" | "prefetch" | "cic-stick" | "cic-update" | "cic-remove" | "cic-result" | "online-fix" | "online-undo" | "knob-fix" | "knob-unfix" | "id6-installer" | "mynbt-apps" | "mgu-first-install" | "mgu-uninstall" | "mgu-status" | "mgu-ssh" | "evo-ssh" | "bav-ssh" | "wireless-install" | "wireless-start" | "wireless-enable" | "wireless-remove" => o.action = a,
             "--file" => o.file = Some(PathBuf::from(val("--file")?)),
             "--drive" => o.drive = Some(val("--drive")?),
             "--format" => o.format = true,
@@ -1986,6 +1986,9 @@ fn run(o: &Opts) -> R<()> {
         println!("{n} of {} app packages are on this PC, checked.", ALL_PACKAGES.len());
         return if n == ALL_PACKAGES.len() { Ok(()) } else { Err("Not every app package could be downloaded (internet on?). Nothing was sent to a car.".into()) };
     }
+    if o.action == "stick-normal" {
+        return sdcard::normal(o);
+    }
     if o.action == "ssh-stick" {
         return sshopen::stick(o); // the laptop's USB stick only: no head unit needed
     }
@@ -2460,7 +2463,7 @@ fn main() {
         SetThreadExecutionState(0x8000_0000 | 0x1 | 0x2); // ES_CONTINUOUS | ES_SYSTEM_REQUIRED | ES_DISPLAY_REQUIRED
     }
     let mut args: Vec<String> = std::env::args().skip(1).collect();
-    if args.first().is_some_and(|a| matches!(a.as_str(), "sd-write" | "sd-wifi" | "sd-clear")) {
+    if args.first().is_some_and(|a| matches!(a.as_str(), "sd-write" | "sd-wifi" | "sd-clear" | "sd-empty")) {
         std::process::exit(sdcard::elevated(&args)); // the card buttons started this as administrator
     }
     if let Some(i) = args.iter().position(|a| a == "--code") {
@@ -2473,7 +2476,7 @@ fn main() {
     }
     let code = match parse(args, exe_dir) {
         Err(e) => {
-            eprintln!("{e}\nusage: NBT-CarPlay [install|check|logs|reboot|uninstall|ssh-stick|ssh-open|prefetch|cic-stick|cic-update|cic-remove|cic-result|id6-installer|mynbt-apps|mgu-first-install|mgu-uninstall|mgu-status|mgu-ssh|evo-ssh|bav-ssh|online-fix|online-undo|knob-fix|knob-unfix|wireless-install|wireless-start|wireless-enable|wireless-remove|radxa-sd|radxa-setup|radxa-check] [--host IP] [--port N] [--user U] [--host-key SHA256:...] [--password PW] [--slot a|b] [--force] [--payload DIR] [--gateway IP] [--carplay] [--android-auto] [--wifi SSID] [--file UNLOCK.bin] [--drive E:] [--format] [--cert CERT.pem --key PRIVATE.pem] [--rhd] [--for nbt|evo|entrynav2] [--code CARLINK-CODE] [--yes]");
+            eprintln!("{e}\nusage: NBT-CarPlay [install|check|logs|reboot|uninstall|stick-normal|ssh-stick|ssh-open|prefetch|cic-stick|cic-update|cic-remove|cic-result|id6-installer|mynbt-apps|mgu-first-install|mgu-uninstall|mgu-status|mgu-ssh|evo-ssh|bav-ssh|online-fix|online-undo|knob-fix|knob-unfix|wireless-install|wireless-start|wireless-enable|wireless-remove|radxa-sd|radxa-setup|radxa-check] [--host IP] [--port N] [--user U] [--host-key SHA256:...] [--password PW] [--slot a|b] [--force] [--payload DIR] [--gateway IP] [--carplay] [--android-auto] [--wifi SSID] [--file UNLOCK.bin] [--drive E:] [--format] [--cert CERT.pem --key PRIVATE.pem] [--rhd] [--for nbt|evo|entrynav2] [--code CARLINK-CODE] [--yes]");
             2
         }
         Ok(o) => {
