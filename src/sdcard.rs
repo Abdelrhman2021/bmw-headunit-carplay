@@ -1,7 +1,11 @@
 //! Make SD card: the Radxa's system onto the SD card in this laptop, without another program.
 //!   radxa-make  (the window, no special rights): finds the one card, gets and checks the image, starts sd-write as
-//!               administrator (Windows asks), then puts the home Wi-Fi on the card like radxa-sd
-//!   sd-write    (as administrator): looks at the card again, writes the image, reads every byte back
+//!               administrator (Windows asks)
+//!   sd-write    (as administrator): looks at the card again, writes the image, reads every byte back, then puts the
+//!               home Wi-Fi into its first-boot file. Straight into its FAT16 partition: the image marks that one as a
+//!               Linux partition, so Windows gives it no drive letter (owner's stick, 12-23)
+//!   sd-wifi     (as administrator): only that last step, on a card made before
+//!   sd-clear    (as administrator): such a card back to a normal, empty FAT32 stick for the CIC and Open SSH pages
 //! It erases a whole disk, so only a removable USB / SD disk counts as a card, never one Windows or this app runs from,
 //! and only when there is exactly one.
 use crate::{system_cmd, test_hook, Opts, R};
@@ -55,6 +59,9 @@ mod win {
     #[link(name = "kernel32")]
     extern "system" {
         fn DeviceIoControl(h: *mut core::ffi::c_void, code: u32, i: *const u8, il: u32, o: *mut u8, ol: u32, got: *mut u32, ov: *mut core::ffi::c_void) -> i32;
+        fn FindFirstVolumeW(name: *mut u16, len: u32) -> *mut core::ffi::c_void;
+        fn FindNextVolumeW(h: *mut core::ffi::c_void, name: *mut u16, len: u32) -> i32;
+        fn FindVolumeClose(h: *mut core::ffi::c_void) -> i32;
     }
     fn ioctl(f: &File, code: u32, input: &[u8], out: &mut [u8]) -> Option<usize> {
         let mut got = 0u32;
@@ -70,12 +77,34 @@ mod win {
     }
     /// the disk a drive letter is on
     fn disk_of(letter: char) -> Option<u32> {
+        disk_at(&format!(r"\\.\{letter}:"))
+    }
+    fn disk_at(volume: &str) -> Option<u32> {
         let mut b = [0u8; 12];
-        ioctl(&look(&format!(r"\\.\{letter}:"))?, 0x2D1080, &[], &mut b)?; // IOCTL_STORAGE_GET_DEVICE_NUMBER
+        ioctl(&look(volume)?, 0x2D1080, &[], &mut b)?; // IOCTL_STORAGE_GET_DEVICE_NUMBER
         Some(u32_at(&b, 4))
     }
-    fn letters() -> impl Iterator<Item = char> {
-        'A'..='Z'
+    /// every volume Windows knows, with a drive letter or without: \\?\Volume{...}
+    fn volumes() -> Vec<String> {
+        let (mut b, mut v) = ([0u16; 64], Vec::new());
+        unsafe {
+            let h = FindFirstVolumeW(b.as_mut_ptr(), b.len() as u32);
+            if h as isize == -1 {
+                return v;
+            }
+            loop {
+                let end = b.iter().position(|&c| c == 0).unwrap_or(b.len());
+                v.push(String::from_utf16_lossy(&b[..end]).trim_end_matches('\\').to_string());
+                if FindNextVolumeW(h, b.as_mut_ptr(), b.len() as u32) == 0 {
+                    break;
+                }
+            }
+            FindVolumeClose(h);
+        }
+        v
+    }
+    pub fn has_letter(card: &Card) -> bool {
+        ('A'..='Z').any(|l| disk_of(l) == Some(card.disk))
     }
 
     pub fn cards(need: u64) -> Vec<Card> {
@@ -105,17 +134,17 @@ mod win {
         }).collect()
     }
 
-    /// the card, open to write: its drive letters closed for everyone else first (kept so while the second value lives)
-    pub fn open(card: &Card) -> R<(File, Vec<File>)> {
+    /// the card, open to write: its volumes closed for everyone else first (kept so while the second value lives)
+    pub fn open(card: &Card, erase: bool) -> R<(File, Vec<File>)> {
         let mut held = Vec::new();
-        for l in letters().filter(|&l| disk_of(l) == Some(card.disk)) {
-            let f = std::fs::OpenOptions::new().read(true).write(true).share_mode(3).open(format!(r"\\.\{l}:")).map_err(|e| format!("SD card: cannot open {l}: ({e})."))?;
+        for v in volumes().into_iter().filter(|v| disk_at(v) == Some(card.disk)) {
+            let f = std::fs::OpenOptions::new().read(true).write(true).share_mode(3).open(&v).map_err(|e| format!("SD card: Windows did not open it ({e}). Take it out, put it in again, then click again. Nothing was erased."))?;
             let locked = (0..20).any(|i| {
                 if i > 0 { std::thread::sleep(Duration::from_millis(500)) }
                 ioctl(&f, 0x90018, &[], &mut []).is_some() // FSCTL_LOCK_VOLUME
             });
             if !locked {
-                return Err(format!("SD card: another program uses drive {l}:. Close its Explorer window, then click again. Nothing was erased."));
+                return Err("SD card: another program uses it. Close its Explorer window, then click again. Nothing was erased.".into());
             }
             let _ = ioctl(&f, 0x90020, &[], &mut []); // FSCTL_DISMOUNT_VOLUME
             held.push(f);
@@ -123,7 +152,9 @@ mod win {
         // straight to the card, nothing kept back in memory: FILE_FLAG_NO_BUFFERING | FILE_FLAG_WRITE_THROUGH
         let f = std::fs::OpenOptions::new().read(true).write(true).share_mode(3).custom_flags(0xA000_0000)
             .open(format!(r"\\.\PhysicalDrive{}", card.disk)).map_err(|e| format!("SD card: Windows did not open it for writing ({e}). Is its little lock switch on? Nothing was erased."))?;
-        let _ = ioctl(&f, 0x7C100, &[], &mut []); // IOCTL_DISK_DELETE_DRIVE_LAYOUT: its old partitions no longer guard their places
+        if erase {
+            let _ = ioctl(&f, 0x7C100, &[], &mut []); // IOCTL_DISK_DELETE_DRIVE_LAYOUT: its old partitions no longer guard their places
+        }
         Ok((f, held))
     }
 
@@ -231,6 +262,84 @@ fn write_card<C: Read + Write + Seek>(image: &mut impl Read, card: &mut C, total
     Ok(())
 }
 
+const NOT_RADXA: &str = "SD card: this is not a card with the Radxa's system. Click Make SD card first. Nothing was changed.";
+
+/// the Radxa's settings partition ("config", FAT16, partition 1 of the image): where it starts and how long it is
+fn config_part<C: Read + Seek>(card: &mut C) -> R<(u64, usize)> {
+    let bad = |e: std::io::Error| format!("SD card: cannot read it ({e}). Take it out, put it in again, then click again.");
+    let mut b = Block::new();
+    card.seek(SeekFrom::Start(0)).map_err(bad)?;
+    card.read_exact(&mut b.all()[..4096]).map_err(bad)?;
+    let n = |at: usize| u64::from_le_bytes(b.0[b.1 + at..b.1 + at + 8].try_into().unwrap());
+    let (gpt, first, last) = (b.0[b.1 + 512..].starts_with(b"EFI PART"), n(1024 + 32), n(1024 + 40));
+    let len = last.saturating_sub(first).saturating_add(1).saturating_mul(512);
+    if !gpt || first == 0 || first % 8 != 0 || first > 1 << 21 || len % 4096 != 0 || len > 64 << 20 {
+        return Err(NOT_RADXA.into());
+    }
+    card.seek(SeekFrom::Start(first * 512)).map_err(bad)?;
+    card.read_exact(&mut b.all()[..4096]).map_err(bad)?;
+    let boot = &b.0[b.1..b.1 + 512];
+    if &boot[43..54] != b"config     " || &boot[54..59] != b"FAT16" {
+        return Err(NOT_RADXA.into());
+    }
+    Ok((first * 512, len as usize))
+}
+
+/// changes before.txt (the Radxa's first-boot file) in place. The file keeps its own blocks: the Wi-Fi lines fit.
+fn edit_config<C: Read + Write + Seek>(card: &mut C, edit: impl Fn(&str) -> String) -> R<()> {
+    let bad = |e: std::io::Error| format!("SD card: writing the Wi-Fi stopped ({e}). Take it out, put it in again, then click Only add the Wi-Fi.");
+    let (at, len) = config_part(card)?;
+    let (mut b, mut p) = (Block::new(), Vec::with_capacity(len));
+    card.seek(SeekFrom::Start(at)).map_err(bad)?;
+    while p.len() < len {
+        let n = (len - p.len()).min(CHUNK);
+        card.read_exact(&mut b.all()[..n]).map_err(bad)?;
+        p.extend_from_slice(&b.all()[..n]);
+    }
+    let u16_at = |p: &[u8], i: usize| p.get(i..i + 2).map_or(0, |b| u16::from_le_bytes([b[0], b[1]]) as usize);
+    let (sector, cluster, fat) = (u16_at(&p, 11), p[13] as usize * 512, u16_at(&p, 14) * 512);
+    let root = fat + p[16] as usize * u16_at(&p, 22) * 512;
+    let data = root + u16_at(&p, 17) * 32;
+    if sector != 512 || cluster == 0 || data >= len {
+        return Err(NOT_RADXA.into());
+    }
+    let entry = (root..data).step_by(32).take_while(|&e| p[e] != 0).find(|&e| &p[e..e + 11] == b"BEFORE  TXT")
+        .ok_or("SD card: it has no before.txt: this card already started once. Click Make SD card.")?;
+    let size = u32::from_le_bytes(p[entry + 28..entry + 32].try_into().unwrap()) as usize;
+    let (mut c, mut places) = (u16_at(&p, entry + 26), Vec::new());
+    while (2..0xFFF8).contains(&c) && data + (c - 1) * cluster <= len && places.len() < 64 {
+        places.push(data + (c - 2) * cluster);
+        c = u16_at(&p, fat + c * 2);
+    }
+    let old: Vec<u8> = places.iter().flat_map(|&o| p[o..o + cluster].to_vec()).take(size).collect();
+    let mut new = edit(std::str::from_utf8(&old).map_err(|_| NOT_RADXA)?).into_bytes();
+    if old.len() != size || new.len() > places.len() * cluster {
+        return Err("SD card: its first-boot file is not the Radxa's own. Click Make SD card.".into());
+    }
+    p[entry + 28..entry + 32].copy_from_slice(&(new.len() as u32).to_le_bytes());
+    new.resize(places.len() * cluster, 0);
+    for (o, part) in places.iter().zip(new.chunks(cluster)) {
+        p[*o..o + cluster].copy_from_slice(part);
+    }
+    for back in [false, true] {
+        card.seek(SeekFrom::Start(at)).map_err(bad)?;
+        for part in p.chunks(CHUNK) {
+            let to = &mut b.all()[..part.len()];
+            if back {
+                card.read_exact(to).map_err(bad)?;
+                if to != part {
+                    return Err("SD card: it does not hold what was written to it (worn out or fake). Use another card.".into());
+                }
+            } else {
+                to.copy_from_slice(part);
+                card.write_all(to).map_err(bad)?;
+            }
+        }
+        card.flush().map_err(bad)?;
+    }
+    Ok(())
+}
+
 /// passes bytes on and adds them up
 struct Summed<R>(R, Sha256);
 impl<R: Read> Read for Summed<R> {
@@ -247,10 +356,12 @@ fn file_sum(p: &Path) -> Option<String> {
     Some(hex(&s.1.finalize()))
 }
 
-/// sd-write <disk> <bytes> <image> <notes file>: the part Windows asks for. Its words go to the notes file.
+/// sd-write | sd-wifi | sd-clear <disk> <bytes> <notes file> [image]: the part Windows asks for. The notes file brings the
+/// Wi-Fi (never in a command line) and takes its words back.
 pub(crate) fn elevated(args: &[String]) -> i32 {
-    let [disk, bytes, image, notes] = args else { return 2 };
-    let Ok(mut out) = std::fs::OpenOptions::new().append(true).open(notes) else { return 2 };
+    let (Some([job, disk, bytes, notes]), image) = (args.first_chunk::<4>(), args.get(4)) else { return 2 };
+    let wifi = std::fs::read_to_string(notes).unwrap_or_default();
+    let Ok(mut out) = std::fs::OpenOptions::new().write(true).truncate(true).open(notes) else { return 2 };
     let r = (|| {
         let (sha, _, total) = sizes();
         // looked at again here: the card may have been changed while Windows asked
@@ -258,26 +369,37 @@ pub(crate) fn elevated(args: &[String]) -> i32 {
         if card.disk.to_string() != *disk || card.bytes.to_string() != *bytes {
             return Err("SD card: another card is in than before. Click again. Nothing was erased.".to_string());
         }
-        let xz = File::open(image).map_err(|e| format!("cannot read {image}: {e}"))?;
-        let mut packed = Summed(std::io::BufReader::with_capacity(1 << 20, xz), Sha256::new());
-        let mut last = String::new();
-        let say = |what: &str, done: u64| {
-            let l = format!("  card {what} {}%", done * 100 / total);
-            if l != last {
-                let _ = writeln!(out, "{l}");
-                last = l;
-            }
-        };
         let test = test_hook("NBT_TEST_SD_FILE").is_some();
         #[cfg(windows)]
-        let (mut f, held) = if test { (File::options().read(true).write(true).open(&card.name).map_err(|e| e.to_string())?, vec![]) } else { win::open(&card)? };
+        let (mut f, held) = if test { (File::options().read(true).write(true).open(&card.name).map_err(|e| e.to_string())?, vec![]) } else { win::open(&card, job == "sd-write")? };
         #[cfg(not(windows))]
         let (mut f, held): (File, Vec<File>) = (File::options().read(true).write(true).open(&card.name).map_err(|e| e.to_string())?, vec![]);
-        write_card(&mut lzma_rust2::XzReader::new(&mut packed, false), &mut f, total, say)?;
-        std::io::copy(&mut packed, &mut std::io::sink()).map_err(|e| format!("cannot read {image}: {e}"))?;
-        if hex(&packed.1.finalize()) != sha {
-            return Err("Payload damaged: the Radxa system changed while it was written".into());
+        if job == "sd-clear" {
+            config_part(&mut f).map_err(|_| "USB stick: Windows shows no drive on it, and this app does not know what is on it. Nothing was erased. Use another stick.")?;
+            drop((f, held));
+            return if test { Ok(()) } else { clear(&card) };
         }
+        let (name, pass) = wifi.trim_end_matches('\n').split_once('\n').unwrap_or((wifi.trim_end(), ""));
+        crate::radxa::wifi_ok(name, pass)?;
+        if job == "sd-write" {
+            let image = image.ok_or("cannot read the Radxa system")?;
+            let xz = File::open(image).map_err(|e| format!("cannot read {image}: {e}"))?;
+            let mut packed = Summed(std::io::BufReader::with_capacity(1 << 20, xz), Sha256::new());
+            let mut last = String::new();
+            let say = |what: &str, done: u64| {
+                let l = format!("  card {what} {}%", done * 100 / total);
+                if l != last {
+                    let _ = writeln!(out, "{l}");
+                    last = l;
+                }
+            };
+            write_card(&mut lzma_rust2::XzReader::new(&mut packed, false), &mut f, total, say)?;
+            std::io::copy(&mut packed, &mut std::io::sink()).map_err(|e| format!("cannot read {image}: {e}"))?;
+            if hex(&packed.1.finalize()) != sha {
+                return Err("Payload damaged: the Radxa system changed while it was written".into());
+            }
+        }
+        edit_config(&mut f, |t| crate::radxa::edit_before(t, name, pass))?;
         drop(held);
         #[cfg(windows)]
         if !test {
@@ -292,6 +414,96 @@ pub(crate) fn elevated(args: &[String]) -> i32 {
             1
         }
     }
+}
+
+/// one empty FAT32 partition with a drive letter: Windows' own diskpart (FAT32 there ends at 32 GB)
+fn clear(card: &Card) -> R<()> {
+    let size = if card.bytes > 32_000_000_000 { " size=30000" } else { "" };
+    let script = format!("select disk {}\nclean\nconvert mbr\ncreate partition primary{size}\nformat fs=fat32 quick label=NBTSSH\nassign\nexit\n", card.disk);
+    let failed = |e: String| format!("USB stick: Windows could not make it empty ({e}). Take it out, put it in again, then click again.");
+    let mut c = system_cmd(r"System32\diskpart.exe").stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::null()).spawn().map_err(|e| failed(e.to_string()))?;
+    c.stdin.take().unwrap().write_all(script.as_bytes()).map_err(|e| failed(e.to_string()))?;
+    let end = c.wait().map_err(|e| failed(e.to_string()))?;
+    if end.success() { Ok(()) } else { Err(failed(end.to_string())) }
+}
+
+/// starts this app's own card part as administrator (Windows asks) and shows its words here
+fn as_admin(job: &str, card: &Card, wifi: &str, image: Option<&Path>) -> R<()> {
+    let notes = std::env::temp_dir().join(format!("nbt-sd-{}.txt", std::process::id()));
+    std::fs::write(&notes, wifi).map_err(|e| format!("cannot write {}: {e}", notes.display()))?;
+    let r = as_admin_with(job, card, &notes, image);
+    let _ = std::fs::remove_file(&notes); // it held the Wi-Fi
+    r
+}
+
+fn as_admin_with(job: &str, card: &Card, notes: &Path, image: Option<&Path>) -> R<()> {
+    println!("Windows asks to let this app make changes: Yes.");
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let (disk, bytes) = (card.disk.to_string(), card.bytes.to_string());
+    let mut c = if test_hook("NBT_TEST_SD_FILE").is_some() {
+        let mut c = std::process::Command::new(&exe);
+        c.args([job, &disk, &bytes]).arg(notes).args(image);
+        c
+    } else {
+        let q = |p: &Path| p.display().to_string().replace('\'', "''"); // a Windows path has no double quote in it
+        let image = image.map(|i| format!(" \"{}\"", q(i))).unwrap_or_default();
+        let ps = format!("$p = Start-Process -FilePath '{}' -ArgumentList '{job} {disk} {bytes} \"{}\"{image}' -Verb RunAs -WindowStyle Hidden -PassThru -Wait -ErrorAction Stop; exit $p.ExitCode",
+            q(&exe), q(notes));
+        let mut c = system_cmd(r"System32\WindowsPowerShell\v1.0\powershell.exe");
+        c.args(["-NoProfile", "-Command", &ps]).stderr(std::process::Stdio::null());
+        c
+    };
+    let mut child = c.stdin(std::process::Stdio::null()).spawn().map_err(|e| format!("could not open the card writer: {e}"))?;
+    let (mut shown, mut failed, mut started) = (0, None, false);
+    let code = loop {
+        let end = child.try_wait().ok().flatten();
+        let text = std::fs::read_to_string(notes).unwrap_or_default();
+        let whole = text.rfind('\n').map_or(0, |i| i + 1);
+        // before the other side has emptied it, the file still holds the Wi-Fi: only its own lines are shown
+        for l in text.get(shown..whole).unwrap_or("").lines() {
+            match l.strip_prefix("FAILED ") {
+                Some(e) => failed = Some(e.to_string()),
+                None if l.starts_with("  card ") => println!("{l}"),
+                None => continue,
+            }
+            started = true;
+        }
+        if started {
+            shown = whole;
+        }
+        if let Some(s) = end {
+            break s.code().unwrap_or(1);
+        }
+        std::thread::sleep(Duration::from_millis(300));
+    };
+    if let Some(e) = failed {
+        return Err(e);
+    }
+    if code != 0 {
+        return Err(if started { "SD card: writing stopped before the end. Click again.".into() } else {
+            "SD card: Windows asked to let the app make changes and got No. Click again and answer Yes. Nothing was erased.".to_string() });
+    }
+    Ok(())
+}
+
+/// Only add the Wi-Fi, on a card Windows shows no drive for
+pub(crate) fn wifi(name: &str, pass: &str) -> R<()> {
+    let card = the_card()?;
+    println!("SD card: {}", card.text());
+    as_admin("sd-wifi", &card, &format!("{name}\n{pass}\n"), None)
+}
+
+/// a stick Make SD card has written has no drive letter: made a normal empty stick again (the user clicked "erases").
+/// false: no such stick is in.
+pub(crate) fn free_stick() -> R<bool> {
+    let all = cards(sizes().2);
+    let [card] = all.as_slice() else { return Ok(false) };
+    #[cfg(windows)]
+    if test_hook("NBT_TEST_SD_FILE").is_none() && win::has_letter(card) {
+        return Ok(false);
+    }
+    println!("{}: Windows shows no drive on it (the Radxa's system?). Making it a normal empty stick again.", card.text());
+    as_admin("sd-clear", card, "", None).map(|_| true)
 }
 
 /// the image: one on this PC that is the release's, else downloaded (goes on where it stopped)
@@ -335,8 +547,8 @@ fn image(exe_dir: &Path) -> R<PathBuf> {
     Ok(dest)
 }
 
-/// everything up to the card that only needs its Wi-Fi
-pub(crate) fn make(o: &Opts) -> R<()> {
+/// the whole card, with the Wi-Fi on it
+pub(crate) fn make(o: &Opts, name: &str, pass: &str) -> R<()> {
     let card = the_card()?;
     if !o.format {
         return Err(format!("SD card: {} would be erased. Add --format to do it. Nothing was erased.", card.text()));
@@ -346,50 +558,8 @@ pub(crate) fn make(o: &Opts) -> R<()> {
     if the_card()? != card {
         return Err("SD card: another card is in than before. Click again. Nothing was erased.".into());
     }
-    let notes = std::env::temp_dir().join(format!("nbt-sd-{}.txt", std::process::id()));
-    std::fs::write(&notes, "").map_err(|e| format!("cannot write {}: {e}", notes.display()))?;
-    println!("Writing it to the card. Windows asks to let this app make changes: Yes.");
-    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-    let (disk, bytes) = (card.disk.to_string(), card.bytes.to_string());
-    let mut job = if test_hook("NBT_TEST_SD_FILE").is_some() {
-        let mut c = std::process::Command::new(&exe);
-        c.args(["sd-write", &disk, &bytes]).arg(&image).arg(&notes);
-        c
-    } else {
-        let q = |p: &Path| p.display().to_string().replace('\'', "''"); // a Windows path has no double quote in it
-        let ps = format!("$p = Start-Process -FilePath '{}' -ArgumentList 'sd-write {disk} {bytes} \"{}\" \"{}\"' -Verb RunAs -WindowStyle Hidden -PassThru -Wait -ErrorAction Stop; exit $p.ExitCode",
-            q(&exe), q(&image), q(&notes));
-        let mut c = system_cmd(r"System32\WindowsPowerShell\v1.0\powershell.exe");
-        c.args(["-NoProfile", "-Command", &ps]).stderr(std::process::Stdio::null());
-        c
-    };
-    let mut job = job.stdin(std::process::Stdio::null()).spawn().map_err(|e| format!("could not open the card writer: {e}"))?;
-    let (mut shown, mut failed, mut started) = (0, None, false);
-    let code = loop {
-        let end = job.try_wait().ok().flatten();
-        let text = std::fs::read_to_string(&notes).unwrap_or_default();
-        let whole = text.rfind('\n').map_or(0, |i| i + 1);
-        for l in text[shown..whole].lines() {
-            started = true;
-            match l.strip_prefix("FAILED ") {
-                Some(e) => failed = Some(e.to_string()),
-                None => println!("{l}"),
-            }
-        }
-        shown = whole;
-        if let Some(s) = end {
-            break s.code().unwrap_or(1);
-        }
-        std::thread::sleep(Duration::from_millis(300));
-    };
-    let _ = std::fs::remove_file(&notes);
-    if let Some(e) = failed {
-        return Err(e);
-    }
-    if code != 0 {
-        return Err(if started { "SD card: writing stopped before the end. Click again.".into() } else {
-            "SD card: Windows asked to let the app make changes and got No. Click again and answer Yes. Nothing was erased.".to_string() });
-    }
+    println!("Writing it to the card.");
+    as_admin("sd-write", &card, &format!("{name}\n{pass}\n"), Some(&image))?;
     println!("Written, and every byte read back: the same.");
     Ok(())
 }
@@ -407,6 +577,47 @@ mod tests {
         assert!(!is_card(true, 11, 32 * gb, false, BYTES) && !is_card(true, 17, 32 * gb, false, BYTES)); // SATA, NVMe
         assert!(!is_card(true, 7, 32 * gb, true, BYTES)); // Windows or this app runs from it
         assert!(!is_card(true, 7, 4 * gb, false, BYTES) && !is_card(true, 7, 2000 * gb, false, BYTES)); // too small, a backup disk
+    }
+
+    /// a small card like the Radxa's: GPT, "config" at 32 KB, 4 sectors a block, before.txt in blocks 3 and 4
+    fn little_card(text: &str) -> Vec<u8> {
+        let (mut c, at) = (vec![0u8; 512 << 10], 32 << 10);
+        c[512..520].copy_from_slice(b"EFI PART");
+        c[1056..1064].copy_from_slice(&64u64.to_le_bytes());
+        c[1064..1072].copy_from_slice(&(64u64 + 511).to_le_bytes());
+        let p = &mut c[at..at + (256 << 10)];
+        p[11..24].copy_from_slice(&[0, 2, 4, 4, 0, 2, 0, 2, 0, 2, 248, 32, 0]);
+        p[43..62].copy_from_slice(b"config     FAT16   ");
+        p[2048 + 6..2048 + 10].copy_from_slice(&[4, 0, 0xFF, 0xFF]);
+        let root = (4 + 64) * 512;
+        p[root..root + 11].copy_from_slice(b"BEFORE  TXT");
+        p[root + 26] = 3;
+        p[root + 28..root + 32].copy_from_slice(&(text.len() as u32).to_le_bytes());
+        let data = root + 512 * 32 + 2048;
+        p[data..data + text.len()].copy_from_slice(text.as_bytes());
+        c
+    }
+
+    #[test]
+    fn the_wifi_goes_into_the_first_boot_file_without_a_drive_letter() {
+        let text = "# x\n".repeat(500) + "remove_packages rsetup-config-first-boot\n"; // near the end of its first block, like the real one
+        let mut card = Cursor::new(little_card(&text));
+        edit_config(&mut card, |t| { assert_eq!(t, text); crate::radxa::edit_before(t, "Home", "secret123") }).unwrap();
+        edit_config(&mut card, |t| {
+            assert_eq!(t, crate::radxa::edit_before(&text, "Home", "secret123"));
+            crate::radxa::edit_before(t, "Other", "")
+        }).unwrap();
+        edit_config(&mut card, |t| { assert_eq!(t, crate::radxa::edit_before(&text, "Other", "")); t.into() }).unwrap();
+        // only the file and its size changed
+        let (new, old) = (card.into_inner(), little_card(&text));
+        let file = (32 << 10) + (4 + 64) * 512 + 512 * 32 + 2048;
+        assert!(new.iter().zip(&old).enumerate().all(|(i, (a, b))| a == b || (file..file + 4096).contains(&i) || i / 32 == (file - 512 * 32 - 2048) / 32));
+        // not a Radxa card, and one that has started: nothing changes
+        assert!(edit_config(&mut Cursor::new(vec![0u8; 512 << 10]), |t| t.into()).unwrap_err().contains("not a card with"));
+        let mut c = little_card(&text);
+        c[(32 << 10) + (4 + 64) * 512] = 0xE5;
+        assert!(edit_config(&mut Cursor::new(c), |t| t.into()).unwrap_err().contains("already started once"));
+        assert!(edit_config(&mut Cursor::new(little_card(&text)), |_| "x".repeat(5000)).unwrap_err().contains("not the Radxa's own"));
     }
 
     #[test]

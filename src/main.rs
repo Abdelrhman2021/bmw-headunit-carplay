@@ -2460,8 +2460,8 @@ fn main() {
         SetThreadExecutionState(0x8000_0000 | 0x1 | 0x2); // ES_CONTINUOUS | ES_SYSTEM_REQUIRED | ES_DISPLAY_REQUIRED
     }
     let mut args: Vec<String> = std::env::args().skip(1).collect();
-    if args.first().is_some_and(|a| a == "sd-write") {
-        std::process::exit(sdcard::elevated(&args[1..])); // Make SD card started this as administrator
+    if args.first().is_some_and(|a| matches!(a.as_str(), "sd-write" | "sd-wifi" | "sd-clear")) {
+        std::process::exit(sdcard::elevated(&args)); // the card buttons started this as administrator
     }
     if let Some(i) = args.iter().position(|a| a == "--code") {
         args.remove(i);

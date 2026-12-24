@@ -280,6 +280,7 @@ A small board in the car's USB port takes the place of the iPhone's cable. **It 
 
 Flashed the card yourself ([this image](https://github.com/radxa-build/radxa-zero3/releases/download/rsdk-b1/radxa-zero3_bookworm_kde_b1.output_512.img.xz),
 with any flashing program)? Before its first start click **Only add the Wi-Fi** in place of Make SD card.
+Version 1.1.4 and 1.2.0 write the card but cannot put the Wi-Fi on it (Windows shows no drive for it): fixed after 1.2.0.
 Version 1.1.3 and older have no Make SD card yet: flash the image yourself, then **Prepare SD card**.
 
 **In the car**

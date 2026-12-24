@@ -119,7 +119,21 @@ fn looks_like_unlock(data: &[u8]) -> bool {
 /// the one USB stick to use: --drive, or the only removable drive (or the only FAT32 one)
 pub(crate) fn pick_stick(o: &Opts) -> R<(String, String)> {
     // an empty card-reader slot is a removable drive with no media: never a choice, never "more than one stick"
-    let drives: Vec<_> = removable_drives().into_iter().filter(|(_, f)| f != "not ready").collect();
+    let look = || -> Vec<_> { removable_drives().into_iter().filter(|(_, f)| f != "not ready").collect() };
+    let mut drives = look();
+    // a stick with the Radxa's system on it has no drive letter: with the "erases it" click it becomes a normal one again
+    if drives.is_empty() && o.format && crate::sdcard::free_stick()? {
+        for _ in 0..30 {
+            drives = look();
+            if !drives.is_empty() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_secs(1));
+        }
+        if drives.is_empty() {
+            return Err("USB stick: Windows made it empty but does not show it yet. Take it out, put it in again, then click again.".into());
+        }
+    }
     Ok(match &o.drive {
         Some(d) => {
             let want = d.trim_end_matches(['\\', '/']).to_uppercase();

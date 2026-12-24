@@ -45,7 +45,7 @@ pub(crate) fn wifi_ok(ssid: &str, pass: &str) -> R<()> {
 }
 
 /// our block in before.txt: replaced on every run, put before the line that removes the first-boot package
-fn edit_before(text: &str, ssid: &str, pass: &str) -> String {
+pub(crate) fn edit_before(text: &str, ssid: &str, pass: &str) -> String {
     let mut lines: Vec<&str> = Vec::new();
     let mut skip = false;
     for l in text.lines() {
@@ -70,7 +70,7 @@ fn edit_before(text: &str, ssid: &str, pass: &str) -> String {
 
 fn sd_dirs() -> Vec<PathBuf> {
     if let Ok(d) = std::env::var("NBT_SD_DIR") {
-        return vec![PathBuf::from(d)];
+        return Some(PathBuf::from(d)).filter(|d| d.is_dir()).into_iter().collect();
     }
     ('D'..='Z').map(|c| PathBuf::from(format!("{c}:\\"))).filter(|p| p.join("config.txt").exists() && (p.join("before.txt").exists() || p.join("hw_intfc.conf").exists())).collect()
 }
@@ -78,17 +78,16 @@ fn sd_dirs() -> Vec<PathBuf> {
 /// Make SD card: the Radxa's system onto the card (erases it), then the Wi-Fi like Prepare SD card
 fn make_sd(o: &Opts) -> R<()> {
     // a Wi-Fi name that cannot work is said before anything is erased
-    wifi_ok(&o.wifi.clone().unwrap_or_default(), &std::env::var("NBT_WIFI_PASSWORD").unwrap_or_default())?;
-    crate::sdcard::make(o)?;
-    println!("Waiting for Windows to show the card...");
-    for _ in 0..60 {
-        if !sd_dirs().is_empty() {
-            return prepare_sd(o);
-        }
-        std::thread::sleep(Duration::from_secs(1));
-    }
-    Err("SD card: the system is on it, but Windows does not show the card, so your Wi-Fi is not on it yet. Take the card out, put it in again, \
-        then click Only add the Wi-Fi.".into())
+    let (ssid, pass) = (o.wifi.clone().unwrap_or_default(), std::env::var("NBT_WIFI_PASSWORD").unwrap_or_default());
+    wifi_ok(&ssid, &pass)?;
+    crate::sdcard::make(o, &ssid, &pass)?;
+    ready(&ssid);
+    Ok(())
+}
+
+fn ready(ssid: &str) {
+    println!("SD card ready: first start joins \"{ssid}\", turns SSH on, name {NAME}.");
+    println!("Next: SD card into the Radxa, power it (laptop USB or a phone charger, USB-C port marked OTG), wait 3 minutes, then Set up Radxa.");
 }
 
 fn prepare_sd(o: &Opts) -> R<()> {
@@ -98,14 +97,18 @@ fn prepare_sd(o: &Opts) -> R<()> {
     let dirs = sd_dirs();
     let dir = match dirs.as_slice() {
         [d] => d.clone(),
-        [] => return Err("No Radxa SD card found: click Make SD card first. It is made already? Take the card out and put it in again.".into()),
+        [] => {
+            // the usual case: Windows gives this partition no drive letter
+            crate::sdcard::wifi(&ssid, &pass)?;
+            ready(&ssid);
+            return Ok(());
+        }
         _ => return Err(format!("More than one Radxa SD card is in this laptop ({}): leave only one in.", dirs.iter().map(|d| d.display().to_string()).collect::<Vec<_>>().join(", "))),
     };
     let before = dir.join("before.txt");
     let text = std::fs::read_to_string(&before).map_err(|_| format!("{} has no before.txt: this card already started once. Click Make SD card.", dir.display()))?;
     std::fs::write(&before, edit_before(&text, &ssid, &pass)).map_err(|e| format!("Cannot write {}: {e} (card write-protected?)", before.display()))?;
-    println!("SD card {} ready: first start joins \"{ssid}\", turns SSH on, name {NAME}.", dir.display());
-    println!("Next: SD card into the Radxa, power it (laptop USB or a phone charger, USB-C port marked OTG), wait 3 minutes, then Set up Radxa.");
+    ready(&ssid);
     Ok(())
 }
 
