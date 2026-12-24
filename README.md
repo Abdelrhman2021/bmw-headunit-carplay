@@ -9,7 +9,7 @@ Fault Codes, and the mgu Store with every iDrive 7 / 8 app): [see the list](#mor
 
 Free for everyone: no licence, no account.
 
-> **New in 1.2.0:** a new window with a menu on the left (your car, then the tools), a link when a newer version is out, and **Save logs** says what is wrong and what to do.
+> **New in 1.2.1:** **Make SD card** puts your Wi-Fi on the Radxa's card also when Windows shows no drive for it. From 1.2.0: a new window with a menu on the left (your car, then the tools), a link when a newer version is out, and **Save logs** says what is wrong and what to do.
 >
 > **Since 1.1.3:** every error has a [code](#error-codes) and says what to do, and the app finds out by itself why no head unit answers.
 >
@@ -273,14 +273,14 @@ A small board in the car's USB port takes the place of the iPhone's cable. **It 
 3. Click **Make SD card**. The button then shows the card it found: click again to erase it. Windows asks to allow the app: **Yes**.
    The app downloads Radxa's own system (1.4 GB, once), checks it, writes it, reads it all back and puts your Wi-Fi on it.
    Only memory cards and USB sticks are ever offered, never the laptop's own disk. Windows asks to format the card? Click **Cancel**.
-   Not yet tried by us on a real card: check the name on the button before the second click.
+   Writing worked on a real USB stick; the Wi-Fi step is not yet tried by us on a real card: check the name on the button before the second click.
 4. Card into the Radxa. Cable into its USB-C port marked **OTG**, the other end into the laptop or a phone charger. Wait 3 minutes.
 5. Click **Set up Radxa** and wait until the app says it is set up. It then restarts by itself: wait 2 minutes.
 6. Radxa on the laptop's USB (OTG port), click **Check Radxa**. It must say **All good**.
 
 Flashed the card yourself ([this image](https://github.com/radxa-build/radxa-zero3/releases/download/rsdk-b1/radxa-zero3_bookworm_kde_b1.output_512.img.xz),
 with any flashing program)? Before its first start click **Only add the Wi-Fi** in place of Make SD card.
-Version 1.1.4 and 1.2.0 write the card but cannot put the Wi-Fi on it (Windows shows no drive for it): fixed after 1.2.0.
+Version 1.1.4 and 1.2.0 write the card but cannot put the Wi-Fi on it (Windows shows no drive for it): fixed in 1.2.1.
 Version 1.1.3 and older have no Make SD card yet: flash the image yourself, then **Prepare SD card**.
 
 **In the car**
