@@ -331,7 +331,7 @@ fn ssh_offer(addr: &std::net::SocketAddr) -> String {
         r.read_exact(&mut pkt)?;
         let mut i = 1 + 1 + 16; // padding length, message 20, cookie
         let mut lists = Vec::new();
-        for _ in 0..4 {
+        for _ in 0..5 {
             if i + 4 > pkt.len() {
                 break;
             }
@@ -340,7 +340,7 @@ fn ssh_offer(addr: &std::net::SocketAddr) -> String {
             lists.push(String::from_utf8_lossy(pkt.get(i..i + l).unwrap_or_default()).to_string());
             i += l;
         }
-        let name = ["kex", "host key", "cipher", "mac"];
+        let name = ["kex", "host key", "cipher", "cipher back", "mac"];
         Ok(format!("{}\n{}", banner.trim(), lists.iter().zip(name).map(|(l, n)| format!("  {n}: {l}")).collect::<Vec<_>>().join("\n")))
     };
     go().unwrap_or_else(|e| format!("(could not read the offer: {e})"))
@@ -2398,6 +2398,10 @@ pub(crate) fn explain(e: &str) -> (u16, &'static str) {
     } else if e.starts_with("Login failed") {
         (16, "A head unit answered, but not with this password. Type the root password that came with your SSH unlock, then try \
          again. Don't know it? Do NBT Open SSH's steps 1-3 and leave the stick in: the app then uses the stick's SSH.")
+    } else if has("No SSH settings matched") {
+        (18, "The head unit's SSH answers but closes every connection. Restart the head unit: hold the volume knob until iDrive goes off and \
+         starts again, wait 2 minutes, then click again. SSH from the USB stick (port 31)? Make the stick again on the NBT Open SSH page and \
+         do its steps 3 and 4 once more.")
     } else if e.starts_with(LINK) || e.starts_with("SSH handshake") {
         (18, "The connection to the head unit dropped (cable moved, laptop asleep, ignition off, or the head unit restarted). \
          Keep the ignition on, wait until iDrive has started, then click the same button again: what was written already is kept.")

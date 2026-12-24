@@ -382,6 +382,7 @@ struct App {
     host_key: String,
     radxa_key: String,
     remember: bool,
+    stick: (String, u32), // the stick an erase button named on its first click
     confirm: Option<&'static str>, // uninstall / reboot wait for a second click
     close_warned: bool,
     show_wifi_pw: bool,
@@ -506,6 +507,7 @@ fn watch_car(s: Arc<Mutex<Shared>>, ctx: egui::Context) {
 
 impl App {
     fn start(&mut self, action: &'static str, ctx: &egui::Context) {
+        self.card = Ok(String::new());
         self.confirm = None;
         let app_for = self.app_for.take(); // one job only: a later Check or Reboot is for any head unit
         let app_id = self.app_id.take();
@@ -657,7 +659,8 @@ impl App {
             let mut g = s.lock().unwrap();
             if stopped {
                 let _ = std::fs::remove_file(crate::sdcard::notes_file(child.id())); // it can hold the Wi-Fi
-                push_line(&mut g.log, "ERROR: Stopped. The card or stick is not finished: Windows cannot read it now.\nWHAT TO DO: Use it as a normal stick: NBT Wireless (Radxa) page > Make it normal again. For the Radxa: Make SD card again.");
+                let begun = g.log.lines().any(|l| l.starts_with("  card Writing") || l.starts_with("  card Checking"));
+                push_line(&mut g.log, if !begun { "ERROR: Stopped. Nothing was erased.\nWHAT TO DO: Nothing: the card is as it was. Make SD card starts again; what was downloaded is kept." } else { "ERROR: Stopped. The card or stick is not finished: Windows cannot read it now.\nWHAT TO DO: Use it as a normal stick: NBT Wireless (Radxa) page > Make it normal again. For the Radxa: Make SD card again." });
             }
             g.running = false;
             g.code = Some(code);
@@ -675,6 +678,21 @@ impl App {
             }
             ctx.request_repaint();
         });
+    }
+
+    fn erases(&self) -> String {
+        format!("Erases {} - click again", self.stick.0)
+    }
+
+    /// looked at on both clicks: another stick since the first one asks again
+    fn erase_click(&mut self, action: &'static str, ctx: &egui::Context) {
+        let now = crate::sshopen::stick_now();
+        if self.confirm == Some(action) && now == self.stick {
+            self.start(action, ctx);
+        } else {
+            self.confirm = Some(action);
+            self.stick = now;
+        }
     }
 
     fn link_requested(&self) -> bool {
@@ -696,7 +714,7 @@ impl App {
                 ui.set_width(ui.available_width());
                 step(ui, "1", "SD card into this laptop, other USB sticks out. The Radxa needs your home Wi-Fi once, for its setup. The car's Wi-Fi it makes by itself.");
                 if ui.checkbox(&mut self.wifi_auto, "Use this laptop's Wi-Fi").changed() {
-                    (self.wifi_read, self.wifi_note) = (None, None);
+                    self.wifi_note = None;
                     self.wifi.clear();
                     self.wifi_pw.clear();
                 }
@@ -713,6 +731,7 @@ impl App {
                     self.wifi_read = None;
                     self.wifi_saved = r.1;
                     match r.0 {
+                        _ if !self.wifi_auto => {} // unticked meanwhile: only the list
                         Ok(w) => (self.wifi, self.wifi_pw) = w,
                         Err(e) => (self.wifi_auto, self.wifi_note) = (false, Some(e)), // the boxes open: typed by hand
                     }
@@ -746,6 +765,7 @@ impl App {
                 step(ui, "2", "Make SD card: it downloads the Radxa's system (1.4 GB, once), checks it and writes it with your Wi-Fi. Windows asks \
                     to allow the app: Yes. Windows asks to format the card: Cancel.");
                 ui.horizontal_wrapped(|ui| {
+                    let known = !self.wifi_auto || self.wifi_read.is_none(); // not while the Wi-Fi is still looked up
                     let armed = self.confirm == Some("radxa-make");
                     let text = match &self.card {
                         Ok(name) if armed => format!("Erases {name} - click again"),
@@ -753,7 +773,7 @@ impl App {
                     };
                     let b = egui::Button::new(RichText::new(text).strong().color(Color32::WHITE))
                         .fill(if armed { RED.gamma_multiply(0.6) } else { BLUE }).min_size(egui::vec2(180.0, 34.0));
-                    if ui.add(b).clicked() {
+                    if ui.add_enabled(known, b).clicked() {
                         // looked at on both clicks: another card since the first one asks again
                         let now = crate::sdcard::card_name();
                         if armed && now.is_ok() && now == self.card {
@@ -763,7 +783,7 @@ impl App {
                             self.card = now;
                         }
                     }
-                    if ui.add(egui::Button::new("Only add the Wi-Fi").min_size(egui::vec2(140.0, 28.0)))
+                    if ui.add_enabled(known, egui::Button::new("Only add the Wi-Fi").min_size(egui::vec2(140.0, 28.0)))
                         .on_hover_text("The card has the Radxa's system already and never started: nothing is erased.").clicked() {
                         self.start("radxa-sd", ctx);
                     }
@@ -834,16 +854,12 @@ impl App {
                 field(ui, &mut self.unlock_file, "built in (HU Tool NBT-SSH)", ui.available_width());
                 step(ui, "2", "Put one USB stick in this laptop. Prepare USB stick erases it, formats it FAT32 and copies the file on. Leave only that one stick in.");
                 let armed = self.confirm == Some("ssh-stick");
-                let mut b = egui::Button::new(if armed { "Erases the stick - click again" } else { "Prepare USB stick" }).min_size(egui::vec2(220.0, 34.0));
+                let mut b = egui::Button::new(if armed { self.erases() } else { "Prepare USB stick".into() }).min_size(egui::vec2(220.0, 34.0));
                 if armed {
                     b = b.fill(RED.gamma_multiply(0.35));
                 }
                 if ui.horizontal(|ui| ui.add(b)).inner.clicked() {
-                    if armed {
-                        self.start("ssh-stick", ctx);
-                    } else {
-                        self.confirm = Some("ssh-stick");
-                    }
+                    self.erase_click("ssh-stick", ctx);
                 }
                 step(ui, "3", "In the car: ignition on, ENET cable in, stick into the NBT's USB port (armrest), iDrive > Settings > \
                     Software update > Update software. iDrive then says \"Operation currently not available\" (or another error): normal. \
@@ -871,6 +887,7 @@ impl App {
     /// from a USB stick. Laid out so a user gets through it alone: the three checks first, then the stick, the car,
     /// and the answers to the usual problems (Read CIC result turns the CIC's own report into one line).
     fn cic_ui(&mut self, ui: &mut egui::Ui, running: bool, below: f32, ctx: &egui::Context) {
+        let before = (self.cic_carplay, self.cic_update, self.cic_new);
         ui.add_enabled_ui(!running, |ui| {
             ui.horizontal_wrapped(|ui| {
                 ui.selectable_value(&mut self.cic_carplay, true, RichText::new("Apple CarPlay").size(15.0));
@@ -890,13 +907,16 @@ impl App {
                     ui.selectable_value(&mut self.cic_new, false, format!("Version {}", crate::cic::VERSION));
                     ui.selectable_value(&mut self.cic_new, true, format!("Newest: {}", crate::cic::NEW_VERSION));
                     if self.cic_new {
-                        ui.label(RichText::new("Knows more CIC versions, 720p. Known bug: the picture can stop updating.").color(AMBER).size(12.0));
+                        ui.label(RichText::new("More CIC versions, 720p. Known bugs: picture can freeze; on some cars no menu, sound or iDrive knob.").color(AMBER).size(12.0));
                     }
                 });
             });
         }
         let up = cp && self.cic_update;
         let new = self.cic_new;
+        if before != (self.cic_carplay, self.cic_update, self.cic_new) {
+            self.confirm = None; // the first click was for something else
+        }
         let step = |ui: &mut egui::Ui, n: &str, text: &str| {
             ui.horizontal_wrapped(|ui| {
                 ui.label(RichText::new(n).strong().color(BLUE).size(16.0));
@@ -952,14 +972,10 @@ impl App {
                         ui.label(RichText::new("2").strong().color(BLUE).size(16.0));
                         let job = if up { "cic-update" } else { "cic-stick" };
                         let armed = self.confirm == Some(job);
-                        let b = egui::Button::new(RichText::new(if armed { "Erases the stick - click again" } else if up { "Make update stick" } else { "Prepare CIC stick" }).strong().color(Color32::WHITE))
+                        let b = egui::Button::new(RichText::new(if armed { self.erases() } else if up { "Make update stick".into() } else { "Prepare CIC stick".into() }).strong().color(Color32::WHITE))
                             .fill(if armed { RED.gamma_multiply(0.6) } else { BLUE }).min_size(egui::vec2(220.0, 32.0));
                         if ui.add(b).clicked() {
-                            if armed {
-                                self.start(job, ctx);
-                            } else {
-                                self.confirm = Some(job);
-                            }
+                            self.erase_click(job, ctx);
                         }
                         ui.label("one USB stick in this laptop, 32 GB or less: it is erased.");
                     });
@@ -1019,16 +1035,12 @@ impl App {
                     ui.horizontal_wrapped(|ui| {
                         if cp {
                             let armed = self.confirm == Some("cic-remove");
-                            let mut b = egui::Button::new(if armed { "Erases the stick - click again" } else { "Remove CarPlay" }).min_size(egui::vec2(160.0, 28.0));
+                            let mut b = egui::Button::new(if armed { self.erases() } else { "Remove CarPlay".into() }).min_size(egui::vec2(160.0, 28.0));
                             if armed {
                                 b = b.fill(RED.gamma_multiply(0.35));
                             }
                             if ui.add(b).clicked() {
-                                if armed {
-                                    self.start("cic-remove", ctx);
-                                } else {
-                                    self.confirm = Some("cic-remove");
-                                }
+                                self.erase_click("cic-remove", ctx);
                             }
                         }
                         let project = if cp { crate::cic::CPL_PROJECT } else { crate::cic::PROJECT };
@@ -1748,7 +1760,7 @@ pub fn run(exe_dir: PathBuf) {
     let app = App { update: Arc::new(Mutex::new(Update::UpToDate)), password: Some(saved_password(&exe_dir)).filter(|p| !p.is_empty() && p != crate::ENTRYNAV2_PASSWORD).unwrap_or_else(|| crate::DEFAULT_PASSWORD.to_string()), remember: true, host_key: std::env::var("NBT_HOST_KEY").unwrap_or_default(), radxa_key: std::env::var("NBT_RADXA_HOST_KEY").unwrap_or_default(), exe_dir, confirm: None, close_warned: false, s: s.clone(), auto: None, tab: 0, wifi: String::new(), wifi_pw: String::new(), remote_addr: String::new(), remote_code: String::new(),
         card: Ok(String::new()), wifi_auto: true, wifi_read: None, wifi_saved: Vec::new(), wifi_note: None, show_wifi_pw: crate::test_hook("NBT_GUI_SHOWPW").is_some(), show_password: crate::test_hook("NBT_GUI_SHOWPW").is_some(),
         shot: crate::test_hook("NBT_GUI_SHOT").map(|p| (PathBuf::from(p), crate::test_hook("NBT_GUI_SHOT_REMOTE").is_some(), std::time::Instant::now())), shot_sent: false,
-        en_carplay: crate::test_hook("NBT_GUI_CARPLAY").is_some(), evo_aa: crate::test_hook("NBT_GUI_EVOAA").is_some(), unlock_file: String::new(), cic_cert: String::new(), cic_pkey: String::new(), cic_update: crate::test_hook("NBT_GUI_CICUP").is_some(), cic_rhd: false, cic_new: crate::test_hook("NBT_GUI_CICNEW").is_some(), cic_carplay: crate::test_hook("NBT_GUI_CICAA").is_none(), app_for: None, app_id: None, group: crate::test_hook("NBT_GUI_GROUP").and_then(|g| g.parse::<usize>().ok()).and_then(|g| Unit::ALL.get(g).copied()).unwrap_or(Unit::Nbt), seen_unit: None,
+        en_carplay: crate::test_hook("NBT_GUI_CARPLAY").is_some(), evo_aa: crate::test_hook("NBT_GUI_EVOAA").is_some(), stick: Default::default(), unlock_file: String::new(), cic_cert: String::new(), cic_pkey: String::new(), cic_update: crate::test_hook("NBT_GUI_CICUP").is_some(), cic_rhd: false, cic_new: crate::test_hook("NBT_GUI_CICNEW").is_some(), cic_carplay: crate::test_hook("NBT_GUI_CICAA").is_none(), app_for: None, app_id: None, group: crate::test_hook("NBT_GUI_GROUP").and_then(|g| g.parse::<usize>().ok()).and_then(|g| Unit::ALL.get(g).copied()).unwrap_or(Unit::Nbt), seen_unit: None,
         unlock_then: crate::test_hook("NBT_GUI_UNLOCK").map(|_| &APPS[0]) };
     let mut app = app;
     app.auto = match crate::test_hook("NBT_GUI_TEST").as_deref() {

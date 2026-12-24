@@ -156,6 +156,26 @@ pub(crate) fn pick_stick(o: &Opts) -> R<(String, String)> {
     })
 }
 
+/// the one stick an erase button would erase, by name, and what tells it from another one (looked at on both clicks)
+pub(crate) fn stick_now() -> (String, u32) {
+    let drives: Vec<_> = removable_drives().into_iter().filter(|(_, f)| f != "not ready").collect();
+    let [(root, _)] = &drives[..] else { return ("the stick".into(), 0) }; // none or several: the job says what to do
+    #[allow(unused_mut)]
+    let (mut label, mut serial) = ([0u16; 34], 0u32);
+    #[cfg(windows)]
+    {
+        #[link(name = "kernel32")]
+        extern "system" {
+            fn GetVolumeInformationW(root: *const u16, name: *mut u16, name_len: u32, serial: *mut u32, max_len: *mut u32, flags: *mut u32, fs: *mut u16, fs_len: u32) -> i32;
+        }
+        let w: Vec<u16> = root.encode_utf16().chain([0]).collect();
+        let none = std::ptr::null_mut;
+        unsafe { GetVolumeInformationW(w.as_ptr(), label.as_mut_ptr(), label.len() as u32, &mut serial, none(), none(), std::ptr::null_mut(), 0) };
+    }
+    let label = String::from_utf16_lossy(&label[..label.iter().position(|&c| c == 0).unwrap_or(0)]);
+    (format!("{} {label}", root.trim_end_matches('\\')).trim_end().to_string(), serial)
+}
+
 /// the files on the stick (Windows' own System Volume Information left out)
 pub(crate) fn stick_files(root: &str) -> R<Vec<String>> {
     Ok(std::fs::read_dir(root)

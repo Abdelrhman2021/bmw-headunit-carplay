@@ -91,7 +91,7 @@ mod win {
     fn disk_at(volume: &str) -> Option<u32> {
         let mut b = [0u8; 12];
         ioctl(&look(volume)?, 0x2D1080, &[], &mut b)?; // IOCTL_STORAGE_GET_DEVICE_NUMBER
-        Some(u32_at(&b, 4))
+        (u32_at(&b, 0) == 7).then(|| u32_at(&b, 4)) // FILE_DEVICE_DISK: CD drives are numbered on their own, from 0 too
     }
     /// every volume Windows knows, with a drive letter or without: \\?\Volume{...}
     fn volumes() -> Vec<String> {
@@ -400,6 +400,9 @@ pub(crate) fn elevated(args: &[String]) -> i32 {
             return Err("SD card: another card is in than before. Click again. Nothing was erased.".to_string());
         }
         let test = test_hook("NBT_TEST_SD_FILE").is_some();
+        if job == "sd-write" {
+            let _ = writeln!(out, "  card Writing 0%"); // from here on the card is no longer what it was (the Stop button's words)
+        }
         #[cfg(windows)]
         let (mut f, held) = if test { (File::options().read(true).write(true).open(&card.name).map_err(|e| e.to_string())?, vec![]) } else { win::open(&card, job == "sd-write")? };
         #[cfg(not(windows))]
@@ -485,7 +488,8 @@ fn as_admin_with(job: &str, card: &Card, notes: &Path, image: Option<&Path>) -> 
         c.args([job, &disk, &bytes]).arg(notes).args(image);
         c
     } else {
-        let q = |p: &Path| p.display().to_string().replace('\'', "''"); // a Windows path has no double quote in it
+        // PowerShell takes the curly ones as quotes too; a Windows path has no double quote in it
+        let q = |p: &Path| p.display().to_string().chars().flat_map(|c| std::iter::repeat_n(c, if "'\u{2018}\u{2019}\u{201a}\u{201b}".contains(c) { 2 } else { 1 })).collect::<String>();
         let image = image.map(|i| format!(" \"{}\"", q(i))).unwrap_or_default();
         let ps = format!("$p = Start-Process -FilePath '{}' -ArgumentList '{job} {disk} {bytes} \"{}\"{image}' -Verb RunAs -WindowStyle Hidden -PassThru -Wait -ErrorAction Stop; exit $p.ExitCode",
             q(&exe), q(notes));
@@ -535,13 +539,14 @@ pub(crate) fn normal(o: &Opts) -> R<()> {
     println!("USB stick: {}", card.text());
     as_admin("sd-empty", &card, "", None)?;
     for _ in 0..30 {
-        if let Some((root, _)) = crate::sshopen::removable_drives().into_iter().find(|(_, fs)| fs == "FAT32") {
-            println!("USB stick ready: {root} is a normal empty stick again (FAT32).");
+        // empty too: diskpart goes on after an error, and a stick that takes no writes still shows its old files
+        if let Some((root, _)) = crate::sshopen::removable_drives().into_iter().find(|(root, fs)| fs == "FAT32" && crate::sshopen::stick_files(root).is_ok_and(|f| f.is_empty())) {
+            println!("USB stick ready: {root} is a normal empty stick again (FAT32{}).", if card.bytes > 32_000_000_000 { ", 30 GB of it: Windows makes no bigger FAT32" } else { "" });
             return Ok(());
         }
         std::thread::sleep(Duration::from_secs(1));
     }
-    Err("USB stick: Windows does not show it as a normal stick yet. Take it out, put it in again, then click again. The same again: it is worn out.".into())
+    Err("USB stick: it is not a normal empty stick yet. Take it out, look for a little lock switch on it (off), put it in again, then click again. The same again: it is worn out.".into())
 }
 
 /// Only add the Wi-Fi, on a card Windows shows no drive for

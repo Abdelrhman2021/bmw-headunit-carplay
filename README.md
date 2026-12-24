@@ -9,15 +9,15 @@ Fault Codes, and the mgu Store with every iDrive 7 / 8 app): [see the list](#mor
 
 Free for everyone: no licence, no account.
 
-> **New in 1.2.2:** on the Radxa page you pick your home Wi-Fi from a list, **Make it normal again** brings back a USB stick or SD card, and **Stop** ends the writing. From 1.2.1: **Make SD card** puts your Wi-Fi on the Radxa's card also when Windows shows no drive for it. From 1.2.0: a new window with a menu on the left (your car, then the tools), a link when a newer version is out, and **Save logs** says what is wrong and what to do.
+> **New in 1.2.3:** wireless on the original NBT installs without the false "Read-back mismatch" error, and Android Auto on CIC can also be the newest AAPlugin 1.1.3, for many more CIC versions. From 1.2.2: on the Radxa page you pick your home Wi-Fi from a list, **Make it normal again** brings back a USB stick or SD card, and **Stop** ends the writing. From 1.2.1: **Make SD card** puts your Wi-Fi on the Radxa's card also when Windows shows no drive for it. From 1.2.0: a new window with a menu on the left (your car, then the tools), a link when a newer version is out, and **Save logs** says what is wrong and what to do.
 >
 > **Since 1.1.3:** every error has a [code](#error-codes) and says what to do, and the app finds out by itself why no head unit answers.
 >
 > **Since 1.1.2:** copy and paste, a Show button for passwords, links that open, and the right SD card image for the Radxa.
 >
 > **Since 1.1.1: wireless CarPlay and Android Auto on the original NBT**, with one small USB Wi-Fi adapter
-> ([how](#wireless-on-the-original-nbt-experimental)). It is **experimental**: its author runs it in one car, we have not tried
-> it in ours yet. Get the cable CarPlay working first. Also new: myNBT Apps, CIC CarPlay 2026.12.16, ID6 Apps 2.1.0.
+> ([how](#wireless-on-the-original-nbt-experimental)). It is **experimental**: its author counts more than 10 cars where it works,
+> we have not tried it in ours yet. Get the cable CarPlay working first. Also new: myNBT Apps, CIC CarPlay 2026.12.16, ID6 Apps 2.1.0.
 
 > **Early access: not yet tested on iDrive 6/7** (NBT EVO, EntryNav2, iDrive 7 / 8). Every app for those head units is its author's
 > official release, but this app's steps for them were never proven on a real car of that kind. Only the original NBT
@@ -520,7 +520,8 @@ CIC software **C1A or C16A** (1.1.3: [many more](https://github.com/josemalm32/b
 - Drop your two files on the CIC page, put one USB stick in, click **Prepare CIC stick** (it formats the stick FAT32).
   The official release (sha256 checked) is downloaded and every other file copied unchanged, read back.
 - **Two versions to choose from:** 1.1.2 (C1A and C16A only), or **Newest: 1.1.3**, which knows many more CIC versions and
-  shows 720p, but has a known bug: the picture can stop updating (its author says the next version fixes it).
+  shows 720p, but has known bugs: the picture can stop updating (its author says the next version fixes it), and some owners report
+  no Android Auto menu, no sound or no iDrive knob in Android Auto. 1.1.2 works on your CIC? Stay on it.
   To go back, use the project's own `AAPlugin-Uninstaller` stick first.
 - In the car: wait until the CIC has fully started, put the stick in, and leave it until the CIC restarts by itself.
   Then: stick out, phone in with a data cable, Multimedia > Android Auto > Conectar Android Auto (1.1.3: Connect).

@@ -350,6 +350,9 @@ fn verdict(report: &str, pl: &Plugin) -> Result<String, String> {
             return Ok("Android Auto is installed. Stick out, phone in with a data cable, Multimedia > Android Auto. Not in that menu? \
                 Turn the CIC's split screen off and look again.".into());
         }
+        if pl.package.file == NEW_PACKAGE.file {
+            return Err(format!("The installer did not finish (the CIC was switched off or the stick pulled too early?). {again}"));
+        }
         return Ok("The CIC ran the installer: its report is below. On CIC software C1A or C16A: Multimedia > Android Auto.".into());
     }
     if has("DSP_PATCH_FAILED_UNKNOWN_DSP_IMAGE") {
@@ -485,6 +488,7 @@ mod tests {
         let e = verdict("IMAGE unknown (2021600 bytes)\nDSP_PATCH_FAILED_UNKNOWN_DSP_IMAGE\nROLLBACK_START\nROLLBACK_OK\nINSTALL_ERROR rc=83\n", &aa).unwrap_err();
         assert!(e.contains("AAPlugin 1.1.3") && e.contains("not supported") && e.contains("put everything back"));
         assert!(!verdict("CP_FAIL\nINSTALL_ERROR rc=5\n", &aa).unwrap_err().contains("put everything back"));
+        assert!(verdict("AAPlugin installer 1.1.3\nSPLASH_STARTED\n", &aa).unwrap_err().contains("did not finish"));
         assert!(verdict("REMOTE_HMI=nicht_aktiv\n", &aa).unwrap_err().contains("coding is missing"));
         assert!(verdict("AAPlugin 1.1.2\nreboot\n", &plugin_for("cic-stick", false)).unwrap().contains("report is below"));
         let cp = plugin_for("cic-stick", true);
