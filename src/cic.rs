@@ -22,6 +22,16 @@ pub(crate) const PACKAGE: Package = Package {
     sha256: "a313910725e2f279836c92a078ebedb55bd27a686c1a494a8ebc86f9ba64c9bc",
     sha_hook: "NBT_TEST_CIC_SHA256", url_hook: "NBT_CIC_URL", what: "CIC Android Auto package",
 };
+/// the newest release, only when it is asked for (--newest): it knows many more CIC versions, but its author has confirmed a
+/// picture bug (issue 182).
+/// shortcut: two versions side by side, back to one when the release after 1.1.3 is out
+pub(crate) const NEW_VERSION: &str = "1.1.3";
+pub(crate) const NEW_PACKAGE: Package = Package {
+    prefix: "aaplugin-", ext: ".zip", file: "AAPlugin-1.1.3.zip",
+    url: "https://github.com/josemalm32/bmw-cic-androidauto/releases/download/1.1.3/AAPlugin-1.1.3.zip",
+    sha256: "aa186519c56946203c95786815c6e589d07cbd34d2d445f24f9f47b7a801dc9e",
+    sha_hook: "NBT_TEST_CICNEW_SHA256", url_hook: "NBT_CICNEW_URL", what: "CIC Android Auto package",
+};
 pub(crate) const CPL_VERSION: &str = "2026.12.16";
 pub(crate) const CPL_PROJECT: &str = "https://github.com/wdijahah/bmw-cic-mmi";
 pub(crate) const CPL_PACKAGE: Package = Package {
@@ -59,7 +69,13 @@ struct Plugin {
 }
 
 fn plugin(o: &Opts) -> Plugin {
-    plugin_for(&o.action, o.carplay || o.action == "cic-update")
+    let pl = plugin_for(&o.action, o.carplay || o.action == "cic-update");
+    if o.newest && !pl.carplay { newest(pl) } else { pl }
+}
+
+fn newest(pl: Plugin) -> Plugin {
+    Plugin { name: format!("AAPlugin {NEW_VERSION} by josemalm32"), package: &NEW_PACKAGE,
+        needs: &["copie_scr.sh", "AAP/AAPlugin.so", "AAP/libaahmi.so"], ..pl }
 }
 
 fn plugin_for(action: &str, carplay: bool) -> Plugin {
@@ -288,8 +304,12 @@ pub(crate) fn stick(o: &Opts) -> R<()> {
         println!("Needs CIC HIGH (Professional) and REMOTE_HMI = aktiv (SVS = aktiv for calls and Siri) in CIC / HU_CIC coding.");
     } else {
         println!("The CIC shows the installer, then restarts by itself: do not pull the stick before that restart.");
-        println!("Then: stick out, phone in with a data cable, Multimedia > Android Auto > Conectar Android Auto.");
-        println!("Only CIC HIGH with CIC software C1A or C16A: on any other the plugin changes nothing (\"HmiMain distinto\").");
+        println!("Then: stick out, phone in with a data cable, Multimedia > Android Auto > {}.", if o.newest { "Connect" } else { "Conectar Android Auto" });
+        if o.newest {
+            println!("Only CIC HIGH. The installer checks the CIC software first and puts everything back when it does not know it.");
+        } else {
+            println!("Only CIC HIGH with CIC software C1A or C16A: on any other the plugin changes nothing (\"HmiMain distinto\").");
+        }
     }
     println!("Put the stick back in this laptop and click Read CIC result to see what the CIC did.");
     Ok(())
@@ -312,6 +332,23 @@ fn verdict(report: &str, pl: &Plugin) -> Result<String, String> {
         // the plugin's own words when the CIC software is not C1A / C16A: it changed nothing
         if report.contains("HmiMain distinto") {
             return Err("This CIC's software is not C1A or C16A: Android Auto cannot work on it, and nothing was changed.".into());
+        }
+        // since 1.1.3 the report says how it ended
+        let back = if has("ROLLBACK_OK") { " The installer put everything back as it was." } else { "" };
+        if has("DSP_PATCH_FAILED_UNKNOWN_DSP_IMAGE") {
+            return Err(format!("This CIC's software is not supported by {} yet: Android Auto cannot work on this car for now.{back} \
+                A newer version of this app may bring support for it.", pl.name));
+        }
+        if has("INSTALL_ERROR") {
+            return Err(format!("The install failed.{back} {again}"));
+        }
+        if has("REMOTE_HMI=nicht") {
+            return Err("Installed, but the coding is missing: set REMOTE_HMI = aktiv in CIC / HU_CIC. Without it there is no Android Auto \
+                in the Multimedia menu.".into());
+        }
+        if has("RESULT OK") {
+            return Ok("Android Auto is installed. Stick out, phone in with a data cable, Multimedia > Android Auto. Not in that menu? \
+                Turn the CIC's split screen off and look again.".into());
         }
         return Ok("The CIC ran the installer: its report is below. On CIC software C1A or C16A: Multimedia > Android Auto.".into());
     }
@@ -374,7 +411,10 @@ pub(crate) fn result(o: &Opts) -> R<()> {
     let is = |p: &str| dir.join(p).exists();
     let removing = is("CPLRECOVERY.TXT") || (is("copie_scr.sh") && !is("CPL") && !is("AAP") && !is("CPLINSTALL.TXT"));
     let carplay = removing || is("CPL") || is("CPLINSTALL.TXT") || (o.carplay && !is("AAP"));
-    let pl = plugin_for(if removing { "cic-remove" } else { "cic-result" }, carplay);
+    let mut pl = plugin_for(if removing { "cic-remove" } else { "cic-result" }, carplay);
+    if !carplay && is("AAP/libaahmi.so") {
+        pl = newest(pl);
+    }
     let text = |n: &str| std::fs::read(dir.join(n)).ok().map(|d| String::from_utf8_lossy(&d).into_owned());
     let menu = if pl.carplay && !pl.remove { text("INSTALL.TXT") } else { None };
     let own = text(pl.report);
@@ -440,6 +480,13 @@ mod tests {
 
     #[test]
     fn verdicts() {
+        let aa = newest(plugin_for("cic-stick", false));
+        assert!(verdict("AAPlugin installer 1.1.3\nREMOTE_HMI=aktiv\nRESULT OK: Android Auto menu enabled\n", &aa).unwrap().contains("is installed"));
+        let e = verdict("IMAGE unknown (2021600 bytes)\nDSP_PATCH_FAILED_UNKNOWN_DSP_IMAGE\nROLLBACK_START\nROLLBACK_OK\nINSTALL_ERROR rc=83\n", &aa).unwrap_err();
+        assert!(e.contains("AAPlugin 1.1.3") && e.contains("not supported") && e.contains("put everything back"));
+        assert!(!verdict("CP_FAIL\nINSTALL_ERROR rc=5\n", &aa).unwrap_err().contains("put everything back"));
+        assert!(verdict("REMOTE_HMI=nicht_aktiv\n", &aa).unwrap_err().contains("coding is missing"));
+        assert!(verdict("AAPlugin 1.1.2\nreboot\n", &plugin_for("cic-stick", false)).unwrap().contains("report is below"));
         let cp = plugin_for("cic-stick", true);
         assert!(verdict("CarPlay installer 2026.12.15\nINSTALLED CPL/x\nINSTALLED_REBOOTING\n", &cp).unwrap().contains("CarPlay is installed"));
         assert!(verdict("x\nWARNING no MFI/ on the stick and none installed: CarPlay will not connect\nINSTALLED_REBOOTING", &cp).unwrap_err().contains("MFi"));

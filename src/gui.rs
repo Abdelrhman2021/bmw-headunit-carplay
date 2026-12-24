@@ -269,13 +269,13 @@ fn about(ui: &mut egui::Ui, update: &Arc<Mutex<Update>>) {
             link(ui, NBTAAD, NBTAAD);
         });
         egui::CollapsingHeader::new("CIC head units: Android Auto").id_salt("lic-4").show(ui, |ui| {
-            ui.label(format!("The CIC page puts AAPlugin {} by josemalm32 on a USB stick: the project's official release zip, downloaded \
+            ui.label(format!("The CIC page puts AAPlugin {} or {} by josemalm32 on a USB stick: the project's official release zip, downloaded \
                 from its GitHub release and checked against its sha256, every file copied unchanged; the CIC installs it by itself. \
                 The certificate and key inside that zip are not the project's and not ours: they are never copied, kept or used. \
                 Android Auto needs the user's own head-unit certificate. AAPlugin is under the PolyForm Noncommercial License 1.0.0: \
                 free for any noncommercial use; selling it, or devices or installation services with it, needs josemalm32's written \
                 permission. It includes mbed TLS (Apache License 2.0).\n\
-                Required Notice: Copyright (c) 2026 josemalm32 (https://github.com/josemalm32)", crate::cic::VERSION));
+                Required Notice: Copyright (c) 2026 josemalm32 (https://github.com/josemalm32)", crate::cic::VERSION, crate::cic::NEW_VERSION));
             link(ui, crate::cic::PROJECT, crate::cic::PROJECT);
         });
         egui::CollapsingHeader::new("CIC head units: Apple CarPlay").id_salt("lic-5").show(ui, |ui| {
@@ -407,6 +407,7 @@ struct App {
     cic_pkey: String, // CIC: its private key (PEM)
     cic_update: bool, // CIC: CarPlay is on the car already
     cic_rhd: bool, // CIC CarPlay: a right-hand-drive car
+    cic_new: bool, // CIC Android Auto: AAPlugin's newest release
     cic_carplay: bool, // CIC: Apple CarPlay (bmw-cic-mmi, the user's MFi identity) instead of Android Auto
     app_for: Option<Unit>, // the Apps list: the next install / uninstall is for this kind of head unit only
     app_id: Option<&'static str>, // the Apps list: one of the more apps (extras.rs) for the next install / uninstall
@@ -565,6 +566,9 @@ impl App {
             if action == "cic-stick" && self.cic_rhd {
                 cmd.arg("--rhd");
             }
+        }
+        if action == "cic-stick" && !self.cic_carplay && self.cic_new {
+            cmd.arg("--newest");
         }
         if matches!(action, "cic-remove" | "cic-update") {
             cmd.arg("--format"); // the button asked twice first
@@ -880,8 +884,19 @@ impl App {
                 ui.selectable_value(&mut self.cic_update, false, "First install");
                 ui.selectable_value(&mut self.cic_update, true, "Update: CarPlay is on this CIC already");
             });
+        } else {
+            ui.add_enabled_ui(!running, |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    ui.selectable_value(&mut self.cic_new, false, format!("Version {}", crate::cic::VERSION));
+                    ui.selectable_value(&mut self.cic_new, true, format!("Newest: {}", crate::cic::NEW_VERSION));
+                    if self.cic_new {
+                        ui.label(RichText::new("Knows more CIC versions, 720p. Known bug: the picture can stop updating.").color(AMBER).size(12.0));
+                    }
+                });
+            });
         }
         let up = cp && self.cic_update;
+        let new = self.cic_new;
         let step = |ui: &mut egui::Ui, n: &str, text: &str| {
             ui.horizontal_wrapped(|ui| {
                 ui.label(RichText::new(n).strong().color(BLUE).size(16.0));
@@ -911,7 +926,8 @@ impl App {
                         need(ui, "Your own MFi files:", "certificate.p7b + identity.pk8. Not included, and we can't get them for you. \
                             Without them the iPhone never connects.");
                     } else {
-                        need(ui, "Coding, once:", "CIC / HU_CIC: REMOTE_HMI = aktiv. CIC software C1A or C16A only.");
+                        need(ui, "Coding, once:", if new { "CIC / HU_CIC: REMOTE_HMI = aktiv. The installer checks your CIC software itself." }
+                            else { "CIC / HU_CIC: REMOTE_HMI = aktiv. CIC software C1A or C16A only." });
                         need(ui, "Your own certificate:", "Android Auto head-unit certificate, two PEM files. Not included, and we \
                             can't get it for you. Without it the phone never connects.");
                     }
@@ -952,7 +968,7 @@ impl App {
                         knob to Install CarPlay, press. It restarts by itself. Don't pull it before." } else { "Car: ignition on, wait until the CIC has started. Stick into \
                         the car's USB. It installs and restarts by itself. Don't pull it before." });
                     step(ui, "4", if up { "Stick out, iPhone in as before." } else if cp { "Stick out. CD/Multimedia > CarPlay > Connect, iPhone into the glovebox USB, allow CarPlay. \
-                        First time: 1-2 min." } else { "Stick out, phone in with a data cable: Multimedia > Android Auto > Conectar Android Auto." });
+                        First time: 1-2 min." } else if new { "Stick out, phone in with a data cable: Multimedia > Android Auto > Connect." } else { "Stick out, phone in with a data cable: Multimedia > Android Auto > Conectar Android Auto." });
                     ui.horizontal_wrapped(|ui| {
                         ui.label(RichText::new("5").strong().color(BLUE).size(16.0));
                         if ui.add(egui::Button::new("Read CIC result").min_size(egui::vec2(160.0, 28.0))).clicked() {
@@ -993,8 +1009,10 @@ impl App {
                         } else {
                             qa(ui, "Nothing happens when the stick is in", "Wait until the CIC has fully started, then plug in. Make the stick \
                                 again with this app; try another stick.");
-                            qa(ui, "No Android Auto in the Multimedia menu", "The coding is missing (REMOTE_HMI = aktiv), or the CIC software \
-                                is not C1A or C16A: Read CIC result shows the CIC's own report.");
+                            qa(ui, "No Android Auto in the Multimedia menu", "The coding is missing (REMOTE_HMI = aktiv), the CIC's split screen \
+                                is on (turn it off), or the CIC software is not supported: Read CIC result tells you which.");
+                            qa(ui, "Take Android Auto off, or go back to the older version", "The project page, below: Releases > \
+                                AAPlugin-Uninstaller. Unpack it on an empty FAT32 stick and plug it into the car.");
                             qa(ui, "The phone does not connect", "Your own head-unit certificate must be on the stick, and a data cable.");
                         }
                     });
@@ -1730,7 +1748,7 @@ pub fn run(exe_dir: PathBuf) {
     let app = App { update: Arc::new(Mutex::new(Update::UpToDate)), password: Some(saved_password(&exe_dir)).filter(|p| !p.is_empty() && p != crate::ENTRYNAV2_PASSWORD).unwrap_or_else(|| crate::DEFAULT_PASSWORD.to_string()), remember: true, host_key: std::env::var("NBT_HOST_KEY").unwrap_or_default(), radxa_key: std::env::var("NBT_RADXA_HOST_KEY").unwrap_or_default(), exe_dir, confirm: None, close_warned: false, s: s.clone(), auto: None, tab: 0, wifi: String::new(), wifi_pw: String::new(), remote_addr: String::new(), remote_code: String::new(),
         card: Ok(String::new()), wifi_auto: true, wifi_read: None, wifi_saved: Vec::new(), wifi_note: None, show_wifi_pw: crate::test_hook("NBT_GUI_SHOWPW").is_some(), show_password: crate::test_hook("NBT_GUI_SHOWPW").is_some(),
         shot: crate::test_hook("NBT_GUI_SHOT").map(|p| (PathBuf::from(p), crate::test_hook("NBT_GUI_SHOT_REMOTE").is_some(), std::time::Instant::now())), shot_sent: false,
-        en_carplay: crate::test_hook("NBT_GUI_CARPLAY").is_some(), evo_aa: crate::test_hook("NBT_GUI_EVOAA").is_some(), unlock_file: String::new(), cic_cert: String::new(), cic_pkey: String::new(), cic_update: crate::test_hook("NBT_GUI_CICUP").is_some(), cic_rhd: false, cic_carplay: true, app_for: None, app_id: None, group: crate::test_hook("NBT_GUI_GROUP").and_then(|g| g.parse::<usize>().ok()).and_then(|g| Unit::ALL.get(g).copied()).unwrap_or(Unit::Nbt), seen_unit: None,
+        en_carplay: crate::test_hook("NBT_GUI_CARPLAY").is_some(), evo_aa: crate::test_hook("NBT_GUI_EVOAA").is_some(), unlock_file: String::new(), cic_cert: String::new(), cic_pkey: String::new(), cic_update: crate::test_hook("NBT_GUI_CICUP").is_some(), cic_rhd: false, cic_new: crate::test_hook("NBT_GUI_CICNEW").is_some(), cic_carplay: crate::test_hook("NBT_GUI_CICAA").is_none(), app_for: None, app_id: None, group: crate::test_hook("NBT_GUI_GROUP").and_then(|g| g.parse::<usize>().ok()).and_then(|g| Unit::ALL.get(g).copied()).unwrap_or(Unit::Nbt), seen_unit: None,
         unlock_then: crate::test_hook("NBT_GUI_UNLOCK").map(|_| &APPS[0]) };
     let mut app = app;
     app.auto = match crate::test_hook("NBT_GUI_TEST").as_deref() {

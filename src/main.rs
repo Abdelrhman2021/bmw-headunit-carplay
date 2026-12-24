@@ -1349,6 +1349,7 @@ pub(crate) struct Opts {
     pub(crate) cert: Option<PathBuf>, // cic-stick: the user's own Android Auto head-unit certificate (PEM)
     pub(crate) cert_key: Option<PathBuf>, // cic-stick: its private key (PEM)
     pub(crate) rhd: bool, // cic-stick --carplay: a right-hand-drive car (CPLSET/drive.txt = 1)
+    pub(crate) newest: bool, // cic-stick, Android Auto: the project's newest release instead of the one before
     pub(crate) for_unit: Option<String>, // install / uninstall from the Apps list: nbt, evo or entrynav2 only
     pub(crate) app: Option<String>, // install / uninstall of one more app (extras.rs): hudplus, boostdeck, shiftdeck, engine-codes
 }
@@ -1358,7 +1359,7 @@ fn parse(args: Vec<String>, exe_dir: PathBuf) -> R<Opts> {
         host_key: std::env::var("NBT_HOST_KEY").unwrap_or_default(),
         port_given: false, host_given: false, exe_dir: exe_dir.clone(), action: "install".into(), host: DEFAULT_HOST.into(),
         port: 22, user: "root".into(), password: std::env::var("NBT_PASSWORD").ok(), slot: None, force: false,
-        payload: exe_dir.join("payload"), gateway: None, yes: false, wifi: None, carplay: false, android_auto: false, file: None, drive: None, format: false, cert: None, cert_key: None, rhd: false, for_unit: None, app: None,
+        payload: exe_dir.join("payload"), gateway: None, yes: false, wifi: None, carplay: false, android_auto: false, file: None, drive: None, format: false, cert: None, cert_key: None, rhd: false, newest: false, for_unit: None, app: None,
     };
     let mut it = args.into_iter();
     while let Some(a) = it.next() {
@@ -1396,6 +1397,7 @@ fn parse(args: Vec<String>, exe_dir: PathBuf) -> R<Opts> {
             "--gateway" => o.gateway = Some(val("--gateway")?),
             "--force" => o.force = true,
             "--carplay" => o.carplay = true,
+            "--newest" => o.newest = true,
             "--android-auto" => o.android_auto = true,
             "--yes" | "-y" => o.yes = true,
             _ => return Err(format!("unknown option {a}")),
