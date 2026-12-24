@@ -11,7 +11,7 @@ use std::path::PathBuf;
 
 pub const VERSION: &str = "0.4.2";
 /// where its author wants feedback and bug reports
-pub const ISSUES: &str = "https://github.com/oguzkarcan/EntryNav2-CarPlay/issues/new/choose";
+pub const PROJECT: &str = "https://github.com/oguzkarcan/EntryNav2-CarPlay";
 pub const PACKAGE: Package = Package {
     prefix: "entrynav2-carplay-v",
     ext: ".tar.gz",

@@ -17,7 +17,7 @@ const TITLE: &str = "NBT CarPlay";
 const ESYSMAX: &str = "https://esysmax.com";
 const UPSTREAM: &str = "https://github.com/JayJay3071/nbt-android-auto";
 const BASED_ON: &str = "Based on nbt-android-auto by JayJay3071, Valentin Radu, nanaisu";
-/// The upstream notices, shown in full and unmodified on the About tab (the permission's condition 3).
+/// The upstream notices, shown in full and unmodified on the About page (the permission's condition 3).
 const REQUIRED_NOTICES: &str = "Required Notice: Copyright (c) 2026 the NBT Android Auto contributors\n\n\
 Required Notice: Copyright (c) 2026 Valentin Radu <valentin.radu@valinet.ro>\n\n\
 Required Notice: Copyright (c) 2026 JayJay3071 and the NBT Android Auto contributors\n\n\
@@ -61,6 +61,35 @@ fn link(ui: &mut egui::Ui, text: &str, url: &str) {
     }
 }
 
+const UNCHANGED: &str = "Nothing was changed.";
+const LIGHT_BLUE: Color32 = Color32::from_rgb(91, 156, 240); // text: readable on the dark page
+
+/// Windows' own Segoe UI Semibold (set in `look`); the built-in font where it is missing
+fn bold(text: &str, size: f32) -> RichText {
+    RichText::new(text).size(size).strong().family(egui::FontFamily::Name("bold".into()))
+}
+
+/// the look of the window: dark always, Windows' own font, grey text that can be read
+fn look(ctx: &egui::Context) {
+    ctx.set_theme(egui::Theme::Dark);
+    ctx.all_styles_mut(|s| {
+        s.visuals.weak_text_color = Some(Color32::from_gray(168));
+        s.text_styles.insert(egui::TextStyle::Small, egui::FontId::proportional(12.0));
+    });
+    let mut fonts = egui::FontDefinitions::default();
+    let builtin = fonts.families[&egui::FontFamily::Proportional].clone(); // behind it: signs Segoe UI lacks
+    let dir = PathBuf::from(std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into())).join("Fonts");
+    for (family, file) in [(egui::FontFamily::Proportional, "segoeui.ttf"), (egui::FontFamily::Name("bold".into()), "seguisb.ttf")] {
+        let mut names = builtin.clone();
+        if let Ok(data) = std::fs::read(dir.join(file)) {
+            fonts.font_data.insert(file.into(), Arc::new(egui::FontData::from_owned(data)));
+            names.insert(0, file.into());
+        }
+        fonts.families.insert(family, names);
+    }
+    ctx.set_fonts(fonts);
+}
+
 /// where the newest version is: GitHub sends this address on to .../releases/tag/v1.2.3
 const LATEST: &str = "https://github.com/kdrcoding/bmw-headunit-carplay/releases/latest";
 
@@ -76,6 +105,23 @@ fn update_from(address: &str, mine: &str) -> Update {
         (Some(_), Some(_)) => Update::UpToDate,
         _ => Update::NoAnswer,
     }
+}
+
+/// Check for updates, and what came out of it
+fn update_ui(ui: &mut egui::Ui, update: &Arc<Mutex<Update>>) {
+    let now = update.lock().unwrap().clone();
+    if let Update::New(v) = &now {
+        link(ui, &format!("Version {v} is out: download it"), LATEST);
+        return;
+    }
+    if ui.add_enabled(now != Update::Looking, egui::Button::new("Check for updates")).clicked() {
+        look_for_update(update, ui.ctx());
+    }
+    ui.label(RichText::new(match now {
+        Update::Looking => "Looking...",
+        Update::NoAnswer => "No answer from GitHub: internet on?",
+        _ => "You have the newest version.",
+    }).weak().size(12.0));
 }
 
 /// asks GitHub in the background; only the page is asked for, nothing about this PC or the car is sent
@@ -107,16 +153,7 @@ fn about(ui: &mut egui::Ui, update: &Arc<Mutex<Update>>) {
                 }
             });
             ui.horizontal_wrapped(|ui| {
-                let now = update.lock().unwrap().clone();
-                if ui.add_enabled(now != Update::Looking, egui::Button::new("Check for updates")).clicked() {
-                    look_for_update(update, ui.ctx());
-                }
-                match now {
-                    Update::Looking => { ui.label("Looking..."); }
-                    Update::UpToDate => { ui.label("You have the newest version."); }
-                    Update::New(v) => link(ui, &format!("Version {v} is out: download it"), LATEST),
-                    Update::NoAnswer => { ui.label("No answer from GitHub: internet on?"); }
-                }
+                update_ui(ui, update);
             });
             ui.horizontal_wrapped(|ui| {
                 let watch = egui::Button::new(RichText::new("Watch the full how-to video").strong().color(Color32::WHITE)).fill(BLUE).min_size(egui::vec2(220.0, 34.0));
@@ -232,7 +269,7 @@ fn about(ui: &mut egui::Ui, update: &Arc<Mutex<Update>>) {
             link(ui, NBTAAD, NBTAAD);
         });
         egui::CollapsingHeader::new("CIC head units: Android Auto").id_salt("lic-4").show(ui, |ui| {
-            ui.label(format!("The CIC tab puts AAPlugin {} by josemalm32 on a USB stick: the project's official release zip, downloaded \
+            ui.label(format!("The CIC page puts AAPlugin {} by josemalm32 on a USB stick: the project's official release zip, downloaded \
                 from its GitHub release and checked against its sha256, every file copied unchanged; the CIC installs it by itself. \
                 The certificate and key inside that zip are not the project's and not ours: they are never copied, kept or used. \
                 Android Auto needs the user's own head-unit certificate. AAPlugin is under the PolyForm Noncommercial License 1.0.0: \
@@ -242,7 +279,7 @@ fn about(ui: &mut egui::Ui, update: &Arc<Mutex<Update>>) {
             link(ui, crate::cic::PROJECT, crate::cic::PROJECT);
         });
         egui::CollapsingHeader::new("CIC head units: Apple CarPlay").id_salt("lic-5").show(ui, |ui| {
-            ui.label(format!("With Apple CarPlay picked, the CIC tab puts CarPlay {} from bmw-cic-mmi on the USB stick: the project's \
+            ui.label(format!("With Apple CarPlay picked, the CIC page puts CarPlay {} from bmw-cic-mmi on the USB stick: the project's \
                 official release zip, downloaded from its GitHub release and checked against its sha256, every file copied unchanged. \
                 CarPlay needs the user's own MFi identity; this app has none and never gives one. CPPlugin, libcicplay and the c64avc \
                 decoder are under the GNU GPL v3.0; its cicaalive and dspload come from AAPlugin and stay under the PolyForm \
@@ -353,7 +390,7 @@ struct App {
     card: Result<String, String>, // the SD card the next click erases, or why there is none
     show_password: bool,
     auto: Option<&'static str>, // NBT_GUI_TEST: click this button by itself, close when done (tests only)
-    tab: u8, // 0 head unit, 1 wireless (Radxa)
+    tab: u8, // the page: 0 the head unit in `group`, 1 NBT Wireless (Radxa), 2 About, 3 NBT Open SSH, 4 CIC, 5 Install for someone
     wifi: String,
     wifi_pw: String,
     remote_addr: String, // remote install: the customer's VPN address and the code their car-link window shows
@@ -578,7 +615,7 @@ impl App {
                 Ok(c) => c,
                 Err(e) => {
                     let mut g = s.lock().unwrap();
-                    g.log.push_str(&format!("ERROR: could not start ({e})\n"));
+                    g.log.push_str(&format!("ERROR: could not start ({e})\nWHAT TO DO: Close this app. Unzip the whole download into a normal folder (Desktop or Documents), start NBT-CarPlay.exe from there and click again.\n"));
                     g.running = false;
                     g.code = Some(1);
                     return;
@@ -700,11 +737,11 @@ impl App {
                     field(ui, &mut self.radxa_key, "SHA256:... checked before login", 240.0);
                 });
                 let b = egui::Button::new(RichText::new("Set up Radxa").size(17.0).strong().color(Color32::WHITE)).fill(BLUE).min_size(egui::vec2(ui.available_width(), 42.0));
-                if ui.add(b).clicked() {
+                if ui.horizontal(|ui| ui.add(b)).inner.clicked() {
                     self.start("radxa-setup", ctx);
                 }
                 step(ui, "4", "Wait 2 minutes, then Check Radxa. All good? In the car: Radxa into the USB port where the iPhone's cable was, ignition on, wait 1 minute. iPhone: Settings > Bluetooth > BMW-CarPlay > Pair, once.");
-                if ui.add(egui::Button::new("Check Radxa").min_size(egui::vec2(180.0, 34.0))).clicked() {
+                if ui.horizontal(|ui| ui.add(egui::Button::new("Check Radxa").min_size(egui::vec2(180.0, 34.0)))).inner.clicked() {
                     self.start("radxa-check", ctx);
                 }
                 ui.label(RichText::new("Check Radxa after the setup: the Radxa's OTG port on this laptop's USB, not on a charger.").small());
@@ -742,7 +779,7 @@ impl App {
                 if armed {
                     b = b.fill(RED.gamma_multiply(0.35));
                 }
-                if ui.add(b).clicked() {
+                if ui.horizontal(|ui| ui.add(b)).inner.clicked() {
                     if armed {
                         self.start("ssh-stick", ctx);
                     } else {
@@ -757,16 +794,16 @@ impl App {
                 step(ui, "4", "The line under the button says ready (port 31). Then make it permanent, so the stick is not needed again:");
                 let on31 = car.as_ref().is_some_and(|(_, p)| *p == 31);
                 let b = egui::Button::new(RichText::new("Make SSH permanent").size(17.0).strong().color(Color32::WHITE)).fill(BLUE).min_size(egui::vec2(ui.available_width(), 42.0));
-                if ui.add_enabled(on31 || crate::test_hook("NBT_TEST_STICK_SSH").is_some(), b).clicked() {
+                if ui.horizontal(|ui| ui.add_enabled(on31 || crate::test_hook("NBT_TEST_STICK_SSH").is_some(), b)).inner.clicked() {
                     self.start("ssh-open", ctx);
                 }
                 ui.label(RichText::new(match car {
                     Some((_, 31)) => "Head unit found on port 31 (the stick's SSH): ready.",
-                    Some((_, 22)) => "SSH already answers on port 22: it is open for good. Go to the Head unit tab and Install.",
+                    Some((_, 22)) => "SSH already answers on port 22: it is open for good. Go to NBT in the menu and click Install.",
                     _ => "Waiting for the head unit on port 31 (steps 3 and 4).",
                 }).small());
-                step(ui, "5", "Install CarPlay on the Head unit tab (the stick may stay in). Later: stick out, lock the car and let it sleep; \
-                    from then on SSH answers on port 22 without the stick. My BMW or remote lock stopped? Apps for NBT > BMW online services > Fix.");
+                step(ui, "5", "Install CarPlay on the NBT page (the stick may stay in). Later: stick out, lock the car and let it sleep; \
+                    from then on SSH answers on port 22 without the stick. My BMW or remote lock stopped? NBT page > Fixes > BMW online services > Fix.");
             });
         });
     }
@@ -774,12 +811,12 @@ impl App {
     /// CIC (iDrive 3): Apple CarPlay (bmw-cic-mmi) or Android Auto (josemalm32's AAPlugin), installed by the CIC itself
     /// from a USB stick. Laid out so a user gets through it alone: the three checks first, then the stick, the car,
     /// and the answers to the usual problems (Read CIC result turns the CIC's own report into one line).
-    fn cic_ui(&mut self, ui: &mut egui::Ui, running: bool, ctx: &egui::Context) {
+    fn cic_ui(&mut self, ui: &mut egui::Ui, running: bool, below: f32, ctx: &egui::Context) {
         ui.add_enabled_ui(!running, |ui| {
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 ui.selectable_value(&mut self.cic_carplay, true, RichText::new("Apple CarPlay").size(15.0));
                 ui.selectable_value(&mut self.cic_carplay, false, RichText::new("Android Auto").size(15.0));
-                ui.label(RichText::new("BMW 2009-2013 with CIC (iDrive 3). Free, at your own risk, car parked.").weak().size(12.0));
+                ui.label(RichText::new("Free, at your own risk, car parked.").weak().size(12.0));
             });
         });
         let cp = self.cic_carplay;
@@ -806,7 +843,7 @@ impl App {
                 ui.label(why);
             });
         };
-        let max = (ui.available_height() - 120.0).max(220.0); // the Details box below keeps a few lines
+        let max = (ui.available_height() - below).max(220.0); // the result and Details keep their place
         egui::ScrollArea::vertical().max_height(max).auto_shrink([false, true]).show(ui, |ui| {
             ui.add_enabled_ui(!running, |ui| {
                 if !up {
@@ -923,38 +960,103 @@ impl App {
                         }
                         let project = if cp { crate::cic::CPL_PROJECT } else { crate::cic::PROJECT };
                         ui.label("Made by:");
-                        link(ui, "project page", &format!("{project}/issues"));
+                        link(ui, "project page", project);
                     });
                 });
             });
         });
     }
 
-    /// the Apps list: your head unit's add-ons first; the others folded away (before a Check: all of them)
-    fn apps_ui(&mut self, ui: &mut egui::Ui, unit: Option<Unit>, ctx: &egui::Context) {
-        let before = self.group;
-        // a Check that found the head unit shows its apps; the user can still look at any other
-        if unit.is_some() && unit != self.seen_unit {
-            self.seen_unit = unit;
-            self.group = unit.unwrap_or(Unit::Nbt);
-        }
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing.x = 4.0;
-            ui.label(RichText::new("Apps for").strong().size(15.0));
-            for g in Unit::ALL {
-                let text = if unit == Some(g) { format!("{} (yours)", g.short()) } else { g.short().to_string() };
-                ui.selectable_value(&mut self.group, g, RichText::new(text).size(13.5)).on_hover_text(g.note());
-            }
+    /// the menu on the left: every head unit, then the tools, then the version
+    fn menu_ui(&mut self, ui: &mut egui::Ui, unit: Option<Unit>) {
+        ui.visuals_mut().selection.bg_fill = BLUE;
+        ui.visuals_mut().selection.stroke.color = Color32::WHITE;
+        ui.spacing_mut().item_spacing.y = 3.0;
+        ui.add_space(10.0);
+        ui.horizontal(|ui| {
+            ui.label(bold("NBT CarPlay", 19.0));
+            // the version big: a phone photo of this window shows at once which one the user has
+            ui.label(bold(concat!("v", env!("CARGO_PKG_VERSION")), 15.0).color(LIGHT_BLUE));
         });
-        let g = self.group;
-        if g != before {
+        let item = |ui: &mut egui::Ui, on: bool, text: &str| {
+            ui.add(egui::Button::selectable(on, RichText::new(text).size(14.0)).min_size(egui::vec2(ui.available_width(), 32.0)))
+        };
+        ui.with_layout(egui::Layout::top_down_justified(egui::Align::LEFT), |ui| {
+            ui.add_space(10.0);
+            ui.label(RichText::new("YOUR CAR").size(12.0).weak());
+            for g in Unit::ALL {
+                let b = item(ui, self.tab == 0 && self.group == g, g.short()).on_hover_text(g.years());
+                if unit == Some(g) {
+                    ui.painter().circle_filled(egui::pos2(b.rect.right() - 14.0, b.rect.center().y), 5.0, GREEN); // the one on the cable
+                }
+                if b.clicked() {
+                    self.show_unit(g);
+                }
+            }
+            let mut tool = |ui: &mut egui::Ui, tab: u8, text: &str| {
+                if item(ui, self.tab == tab, text).clicked() {
+                    self.tab = tab;
+                    self.confirm = None;
+                }
+            };
+            tool(ui, 4, "CIC");
+            ui.add_space(12.0);
+            ui.label(RichText::new("TOOLS").size(12.0).weak());
+            tool(ui, 3, "NBT Open SSH");
+            tool(ui, 1, "NBT Wireless (Radxa)");
+            tool(ui, 5, "Install for someone");
+            ui.add_space(12.0);
+            tool(ui, 2, "About");
+        });
+        ui.with_layout(egui::Layout::bottom_up(egui::Align::LEFT), |ui| {
+            ui.add_space(8.0);
+            link(ui, "esysmax.com", ESYSMAX);
+            update_ui(ui, &self.update);
+        });
+    }
+
+    /// a head unit's own page, with its default password
+    fn show_unit(&mut self, g: Unit) {
+        self.tab = 0;
+        self.confirm = None;
+        if g != self.group {
+            self.group = g;
             if let Some(p) = default_for(g, &self.password) {
                 self.password = p.into();
             }
         }
-        ui.add(egui::Label::new(RichText::new(g.note()).weak().size(12.0)).wrap());
-        if unit.is_none() && matches!(g, Unit::Nbt | Unit::Evo | Unit::EntryNav2) {
-            ui.label(RichText::new("Not sure which head unit? Click Check: the app finds out and shows its apps.").weak().size(12.0));
+    }
+
+    /// Install for someone: the car is somewhere else, reached through car-link.exe and a VPN
+    fn remote_ui(&mut self, ui: &mut egui::Ui, running: bool) {
+        for t in [
+            "1. The customer: laptop with the ENET cable in the car and any VPN app on; your PC on the same VPN.",
+            "2. The customer runs car-link.exe (from this folder, send them only that file) and reads you its code and VPN address.",
+            "3. Type them here. The line above turns green: then open their head unit in the menu, Check and Install as usual.",
+        ] {
+            ui.label(t);
+        }
+        egui::Grid::new("remote").num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| {
+            ui.label("Customer's address");
+            ui.add_enabled_ui(!running, |ui| field(ui, &mut self.remote_addr, "VPN address, e.g. 100.101.102.103", 260.0));
+            ui.end_row();
+            ui.label("Car link code");
+            ui.add_enabled_ui(!running, |ui| field(ui, &mut self.remote_code, "6 digits", 120.0));
+            ui.end_row();
+            ui.label("Head unit SSH key");
+            ui.add_enabled_ui(!running, |ui| field(ui, &mut self.host_key, "optional: SHA256:... from an earlier Check", 260.0));
+            ui.end_row();
+        });
+        ui.label("Leave address and code empty for a car on your own cable.");
+        ui.label(RichText::new("Optional: with the key from an earlier job on that car, the app logs in only to that head unit. Every job shows the key in Details.").weak().size(12.5));
+        ui.label(RichText::new("Any remote-desktop app the customer already has works too: they share the code, you connect.").weak().size(12.5));
+    }
+
+    /// the Apps list of the head unit picked in the menu
+    fn apps_ui(&mut self, ui: &mut egui::Ui, connected: bool, log: &str, ctx: &egui::Context) {
+        let g = self.group;
+        if APPS.iter().any(|a| a.unit == g && a.early()) {
+            ui.label(RichText::new(EARLY).size(12.5).color(ORANGE)); // once for the whole list
         }
         let total = crate::ALL_PACKAGES.len();
         let packages = self.s.lock().unwrap().packages; // None: still looking (a few seconds): no line yet
@@ -974,20 +1076,33 @@ impl App {
         egui::Frame::group(ui.style()).inner_margin(6.0).show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.spacing_mut().item_spacing.y = 2.0;
-            let rows: Vec<&'static AppEntry> = APPS.iter().filter(|a| a.unit == g).collect();
+            let rows: Vec<&'static AppEntry> = APPS.iter().filter(|a| a.unit == g && !a.is_fix()).collect();
+            // one blue button: the usual next click (SSH open already: the first app itself)
+            let first = rows.iter().position(|a| connected && a.btn == Btn::App).unwrap_or(0);
             for (i, a) in rows.iter().enumerate() {
                 if i > 0 {
                     ui.separator();
                 }
-                self.app_row(ui, a, ctx);
+                self.app_row(ui, a, i == first, ctx);
             }
         });
+        let fixes: Vec<&'static AppEntry> = APPS.iter().filter(|a| a.unit == g && a.is_fix()).collect();
+        if !fixes.is_empty() {
+            // a Check that names the fix opens the list
+            let open = (log.contains("click Fix iDrive controller") || crate::test_hook("NBT_GUI_FIXES").is_some()).then_some(true);
+            egui::CollapsingHeader::new("Fixes: only if something does not work").open(open).show(ui, |ui| {
+                for a in fixes {
+                    self.app_row(ui, a, false, ctx);
+                    ui.separator();
+                }
+            });
+        }
     }
 
     /// one app: name and buttons, what it does in one line, and what it does in the car on a click
-    fn app_row(&mut self, ui: &mut egui::Ui, a: &'static AppEntry, ctx: &egui::Context) {
+    fn app_row(&mut self, ui: &mut egui::Ui, a: &'static AppEntry, main: bool, ctx: &egui::Context) {
         ui.horizontal(|ui| {
-            ui.label(RichText::new(a.name).strong().size(14.5));
+            ui.label(bold(a.name, 14.5));
             // who made it, next to the name (a click opens the project); cut short, or left out, so the buttons always fit
             let width = ui.available_width() - if a.btn == Btn::InStore { 130.0 } else { 255.0 };
             if !a.url.is_empty() && width > 50.0 {
@@ -1008,7 +1123,7 @@ impl App {
                 }
                 Btn::Open(action, label) => {
                     // its author's installer, on this laptop: it connects, installs and removes by itself
-                    if ui.add(Self::blue(label, 186.0)).clicked() {
+                    if ui.add(Self::go(label, 186.0, main)).clicked() {
                         self.start(action, ctx);
                     }
                 }
@@ -1018,14 +1133,14 @@ impl App {
                     if sure {
                         let key = first;
                         let armed = self.confirm == Some(key);
-                        let mut b = Self::blue(if armed { "Sure?" } else { first_label }, 96.0);
+                        let mut b = Self::go(if armed { "Sure?" } else { first_label }, 96.0, main);
                         if armed {
                             b = b.fill(RED.gamma_multiply(0.6));
                         }
                         if ui.add(b).clicked() {
                             if armed { self.start(first, ctx) } else { self.confirm = Some(key) }
                         }
-                    } else if ui.add(Self::blue(first_label, 96.0)).clicked() {
+                    } else if ui.add(Self::go(first_label, 96.0, main)).clicked() {
                         self.start(first, ctx);
                     }
                 }
@@ -1034,7 +1149,7 @@ impl App {
                         self.pick(a);
                         self.start("uninstall", ctx);
                     }
-                    if ui.add(Self::blue("Install", 96.0)).clicked() {
+                    if ui.add(Self::go("Install", 96.0, main)).clicked() {
                         let no_ssh = { let g = self.s.lock().unwrap(); g.car.is_none() && g.searched && g.cable } && remote_target(&self.remote_addr, &self.remote_code).is_none();
                         if a.unit == Unit::Nbt && no_ssh {
                             // SSH closed (a stock NBT): the stick steps first, then the app goes on by itself
@@ -1042,7 +1157,7 @@ impl App {
                             {
                                 let mut g = self.s.lock().unwrap();
                                 g.action = ""; // only the Make SSH permanent of this flow leads on
-                                g.code = None; // no old result box on the Open SSH tab
+                                g.code = None; // no old result box on the NBT Open SSH page
                                 g.log.clear();
                             }
                             self.tab = 3;
@@ -1054,15 +1169,12 @@ impl App {
                 }
             });
         });
-        if a.early() {
-            ui.label(RichText::new(EARLY).size(12.0).color(ORANGE));
-        }
-        ui.add(egui::Label::new(RichText::new(a.what).weak().size(12.0)).wrap());
+        ui.add(egui::Label::new(RichText::new(a.what).weak().size(12.5)).wrap());
         if let Some((label, url)) = a.buy {
             ui.hyperlink_to(RichText::new(label).size(12.0), url);
         }
-        if let Some(url) = a.feedback {
-            ui.hyperlink_to(RichText::new("Feedback / report a problem").size(12.0), url);
+        if let Some(url) = a.page {
+            ui.hyperlink_to(RichText::new("Project page").size(12.0), url);
         }
         egui::CollapsingHeader::new(RichText::new("In the car").size(12.0)).id_salt(a.id).default_open(crate::test_hook("NBT_GUI_INCAR").as_deref() == Some(a.id)).show(ui, |ui| {
             ui.add(egui::Label::new(RichText::new(a.car).size(12.5)).wrap());
@@ -1098,8 +1210,10 @@ impl App {
         false
     }
 
-    fn blue(label: &str, width: f32) -> egui::Button<'static> {
-        egui::Button::new(RichText::new(label).strong().color(Color32::WHITE)).fill(BLUE).min_size(egui::vec2(width, 26.0))
+    /// a row's own button; blue on one row only
+    fn go(label: &str, width: f32, main: bool) -> egui::Button<'static> {
+        let b = egui::Button::new(RichText::new(label).strong().color(Color32::WHITE)).min_size(egui::vec2(width, 28.0));
+        if main { b.fill(BLUE) } else { b }
     }
 
     /// what the next install / uninstall is: the app's own choices, and its head unit kind only
@@ -1205,7 +1319,7 @@ impl eframe::App for App {
         }
         let dropped: Vec<PathBuf> = ctx.input(|i| i.raw.dropped_files.iter().map(|f| f.path().to_path_buf()).collect());
         if self.tab == 4 {
-            // the CIC tab: both files may come at once; a certificate or its key, told apart by what the file says
+            // the CIC page: both files may come at once; a certificate or its key, told apart by what the file says
             for p in &dropped {
                 let head = std::fs::read(p).map(|d| String::from_utf8_lossy(&d[..d.len().min(4096)]).into_owned()).unwrap_or_default();
                 let pk8 = p.extension().is_some_and(|e| e.eq_ignore_ascii_case("pk8"));
@@ -1214,46 +1328,38 @@ impl eframe::App for App {
         } else if let Some(p) = dropped.first().filter(|_| self.tab == 3) {
             self.unlock_file = p.display().to_string();
         }
-        // the only mark of who made it: a small link at the bottom
-        egui::Panel::bottom("footer").show(ui, |ui| {
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui.add(egui::Label::new(RichText::new("esysmax.com").small().weak()).sense(egui::Sense::click())).on_hover_text(ESYSMAX).clicked() {
-                    let _ = crate::system_cmd("explorer.exe").arg(ESYSMAX).spawn();
-                }
-            });
-        });
+        let mut side = egui::Frame::side_top_panel(ui.style());
+        side.fill = Color32::from_gray(21);
+        egui::Panel::left("menu").exact_size(212.0).resizable(false).frame(side).show(ui, |ui| self.menu_ui(ui, unit));
         egui::CentralPanel::default().show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 8.0;
-            // the version big: a phone photo of this window shows at once which one the user has
+            ui.add_space(4.0);
+            // a Check that found the head unit opens its page once; the user can still look at any other
+            if self.tab == 0 && unit.is_some() && unit != self.seen_unit {
+                self.seen_unit = unit;
+                self.show_unit(unit.unwrap_or(Unit::Nbt));
+            }
+            let g = self.group;
+            let (title, about_it) = match self.tab {
+                1 => ("NBT Wireless (Radxa)", "Only for the original NBT, iDrive 4"),
+                2 => ("About", ""),
+                3 => ("NBT Open SSH", "Only for the original NBT, iDrive 4"),
+                4 => ("CIC", "iDrive 3, 2009 to 2013"),
+                5 => ("Install for someone", "The car is somewhere else"),
+                _ => (g.short(), g.years()),
+            };
             ui.horizontal(|ui| {
-                ui.heading(RichText::new("NBT CarPlay").size(26.0).strong());
-                ui.label(RichText::new(concat!("v", env!("CARGO_PKG_VERSION"))).size(26.0).strong().color(BLUE));
-                if let Update::New(v) = self.update.lock().unwrap().clone() {
-                    link(ui, &format!("Version {v} is out: download it"), LATEST);
-                }
+                ui.label(bold(title, 22.0));
+                ui.label(RichText::new(about_it).weak().size(14.0));
             });
-
-            ui.horizontal(|ui| {
-                ui.selectable_value(&mut self.tab, 0, RichText::new("Head unit").size(15.0));
-                ui.selectable_value(&mut self.tab, 3, RichText::new("Open SSH").size(15.0));
-                ui.selectable_value(&mut self.tab, 1, RichText::new("Wireless (Radxa)").size(15.0));
-                ui.selectable_value(&mut self.tab, 4, RichText::new("CIC").size(15.0));
-                ui.selectable_value(&mut self.tab, 2, RichText::new("About").size(15.0));
-            });
+            // what stays free under a page for the job's result and its details
+            let below = if running || code.is_some() { 230.0 } else { 0.0 };
             if self.tab == 2 {
                 about(ui, &self.update);
                 return;
             }
-            if self.tab == 1 {
-                self.radxa_ui(ui, running, &ctx);
-            } else if self.tab == 3 {
-                self.ssh_ui(ui, running, &car, &ctx);
-            } else if self.tab == 4 {
-                self.cic_ui(ui, running, &ctx);
-            } else {
             // car status
-            egui::Frame::group(ui.style()).inner_margin(10.0).show(ui, |ui| {
-                ui.set_width(ui.available_width());
+            let status = |ui: &mut egui::Ui| {
                 ui.horizontal(|ui| match (&car, searched, running) {
                     _ if incomplete_link => {
                         ui.label("Enter the remote address and six-digit code, or clear both fields to use the local cable.");
@@ -1287,7 +1393,7 @@ impl eframe::App for App {
                     (None, true, _) if cable => {
                         dot(ui, Color32::from_rgb(230, 170, 60));
                         ui.add(egui::Label::new("The car answers on the ENET cable, but no head unit opens SSH (port 22 or 31). SSH is closed: \
-                            NBT - just click Install (it opens SSH with a USB stick: the Open SSH tab) or FeatureInstaller (FC); NBT EVO / EntryNav2 - their own SSH unlock. Just restarted? \
+                            NBT - just click Install (it opens SSH with a USB stick: the NBT Open SSH page) or FeatureInstaller (FC); NBT EVO / EntryNav2 - their own SSH unlock. Just restarted? \
                             The head unit can take another address for a few minutes: it keeps looking.").wrap());
                     }
                     (None, true, _) => {
@@ -1295,72 +1401,75 @@ impl eframe::App for App {
                         ui.label("No head unit yet: ENET cable in, ignition on, wait until iDrive has started.");
                     }
                 });
-            });
-
-            // user root, always: only its password is asked
-            ui.horizontal(|ui| {
-                ui.label("Root password").on_hover_text("User root. The password that came with your SSH unlock.");
-                ui.add_enabled_ui(!running, |ui| secret(ui, &mut self.password, "from your SSH unlock", 200.0, &mut self.show_password));
-                ui.add_enabled(!running, egui::Checkbox::new(&mut self.remember, "Remember"));
-            });
-            let remote_open = self.shot.as_ref().is_some_and(|s| s.1);
-            egui::CollapsingHeader::new("Remote install (the car is somewhere else)").default_open(remote_open).show(ui, |ui| {
-                for t in [
-                    "1. The customer: laptop with the ENET cable in the car and any VPN app on; your PC on the same VPN.",
-                    "2. The customer runs car-link.exe (from this folder, send them only that file) and reads you its code and VPN address.",
-                    "3. Type them here. The status above turns green, then Check and Install work as usual. Leave both empty for a car on your own cable.",
-                ] {
-                    ui.label(t);
+            };
+            let page = |ui: &mut egui::Ui, add: &mut dyn FnMut(&mut egui::Ui)| {
+                let max = (ui.available_height() - below).max(200.0);
+                egui::ScrollArea::vertical().id_salt("page").max_height(max).auto_shrink([false, true]).show(ui, |ui| add(ui));
+            };
+            match self.tab {
+                1 => page(ui, &mut |ui| self.radxa_ui(ui, running, &ctx)),
+                3 => page(ui, &mut |ui| self.ssh_ui(ui, running, &car, &ctx)),
+                4 => self.cic_ui(ui, running, below, &ctx),
+                5 => {
+                    egui::Frame::group(ui.style()).inner_margin(10.0).show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        status(ui);
+                    });
+                    page(ui, &mut |ui| self.remote_ui(ui, running));
                 }
-                egui::Grid::new("remote").num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| {
-                    ui.label("Customer's address");
-                    ui.add_enabled_ui(!running, |ui| field(ui, &mut self.remote_addr, "VPN address, e.g. 100.101.102.103", 260.0));
-                    ui.end_row();
-                    ui.label("Car link code");
-                    ui.add_enabled_ui(!running, |ui| field(ui, &mut self.remote_code, "6 digits", 120.0));
-                    ui.end_row();
-                    ui.label("Head unit SSH key");
-                    ui.add_enabled_ui(!running, |ui| field(ui, &mut self.host_key, "optional: SHA256:... from an earlier Check", 260.0));
-                    ui.end_row();
-                });
-                ui.label(RichText::new("Optional: with the key from an earlier job on that car, the app logs in only to that head unit. Every job shows the key in Details.").weak().size(12.0));
-            });
-            ui.collapsing("Before you start (read it to the customer on a remote install)", |ui| {
-                for t in [
-                    "1. Windows laptop on its charger, ENET cable from the laptop to the car's OBD port.",
-                    "2. Car battery good (or a charger on it), ignition ON, iDrive fully started.",
-                    "3. SSH open on the NBT: the Open SSH tab (HU Tool unlock file on a USB stick in the NBT's USB port, armrest), or FeatureInstaller (FC).",
-                    "4. Coding: REMOTE_HMI on in HU_NBT (E-Sys; save the old coding first). TERMINAL_UI too if your NBT has it: some work without it. Never force it.",
-                    "5. Click Check first, then Install on your app in the Apps list. Keep the ignition on 2 minutes after the restart.",
-                    "6. Stick out, iPhone in (unlocked), tap Trust. First connection up to 3 minutes.",
-                    "EntryNav2 (iDrive 6 'Entry' unit, F and G series): Android Auto and Apple CarPlay are separate apps in the Apps list (both can be on the car). Its SSH must already be open: the app tries EntryNav2's default password by itself, or type yours above. If Android Auto runs, stop it first in iDrive (Media > Android Auto).",
-                    "NBT EVO (iDrive 5 / 6): only for cars where CarPlay ALREADY works - this does NOT activate CarPlay. Two apps in the Apps list: CarPlay Advanced (full-screen CarPlay, knob, directions in the cluster and HUD) or Android Auto (NBT-AAD, runs on CarPlay's Wi-Fi). One of them at a time: to change, click Remove on the one that is on first. Its SSH must already be open: type that root password.",
-                    "Remote: any remote-desktop app the customer already has (or likes) works - they share the code, you connect.",
-                ] {
-                    ui.label(t);
-                }
-                ui.horizontal(|ui| {
-                    if ui.button("Open history").clicked() {
-                        let _ = crate::system_cmd(r"System32\notepad.exe").arg(self.exe_dir.join("nbt-aa-history.txt")).spawn();
+                _ => {
+                    ui.add(egui::Label::new(RichText::new(g.note()).weak()).wrap());
+                    // iDrive 7 / 8: its installers open in windows of their own and find the car themselves
+                    let ours = g != Unit::Mgu;
+                    if ours {
+                        egui::Frame::group(ui.style()).inner_margin(10.0).show(ui, |ui| {
+                            ui.set_width(ui.available_width());
+                            status(ui);
+                            // user root, always: only its password is asked
+                            ui.horizontal(|ui| {
+                                ui.label("Root password").on_hover_text("User root. The password that came with your SSH unlock.");
+                                ui.add_enabled_ui(!running, |ui| secret(ui, &mut self.password, "from your SSH unlock", 200.0, &mut self.show_password));
+                                ui.add_enabled(!running, egui::Checkbox::new(&mut self.remember, "Remember"));
+                            });
+                        });
+                        if !running && code.is_none() {
+                            let next = if car.is_some() {
+                                "Next: click Check. It reads your head unit and says what to do."
+                            } else {
+                                "Not sure which head unit you have? Cable in, then click Check: the app finds out and opens its page."
+                            };
+                            egui::Frame::group(ui.style()).stroke(egui::Stroke::new(1.0, AMBER)).inner_margin(10.0).show(ui, |ui| {
+                                ui.set_width(ui.available_width());
+                                ui.colored_label(AMBER, next);
+                            });
+                        }
                     }
-                });
-                ui.label(RichText::new("The laptop does not sleep or lock while a job runs. Every job is saved in nbt-aa-history.txt.").small());
-            });
-
-            let target_ready = !self.link_requested() || remote_target(&self.remote_addr, &self.remote_code).is_some();
-            ui.add_enabled_ui(!running && target_ready, |ui| {
-                ui.horizontal_wrapped(|ui| {
-                    self.button(ui, "check", "Check", false, &ctx);
-                    self.button(ui, "logs", "Save logs", false, &ctx);
-                    self.button(ui, "reboot", "Reboot head unit", true, &ctx);
-                });
-                // every add-on on its own row: Install / Remove; a click works with no head unit found too (the job says why)
-                // its own scroll: the result and Details below always keep a few lines
-                let max = (ui.available_height() - 130.0).max(200.0);
-                egui::ScrollArea::vertical().id_salt("apps").max_height(max).auto_shrink([false, true]).show(ui, |ui| {
-                    self.apps_ui(ui, unit, &ctx);
-                });
-            });
+                    let target_ready = !self.link_requested() || remote.is_some();
+                    ui.add_enabled_ui(!running && target_ready, |ui| {
+                        // every add-on on its own row: Install / Remove; a click works with no head unit found too (the job says why)
+                        // its own scroll: the buttons, the result and Details below always stay in view
+                        let max = (ui.available_height() - below - if ours { 46.0 } else { 0.0 }).max(130.0);
+                        egui::ScrollArea::vertical().id_salt(("apps", g.arg())).max_height(max).auto_shrink([false, true]).show(ui, |ui| {
+                            self.apps_ui(ui, car.is_some(), &log, &ctx);
+                            egui::CollapsingHeader::new("Before you start").id_salt(("before", g.arg())).show(ui, |ui| {
+                                for t in g.before() {
+                                    ui.label(*t);
+                                }
+                                ui.label(RichText::new("The laptop does not sleep or lock while a job runs. Every job is saved in nbt-aa-history.txt.").weak());
+                                if ui.button("Open history").clicked() {
+                                    let _ = crate::system_cmd(r"System32\notepad.exe").arg(self.exe_dir.join("nbt-aa-history.txt")).spawn();
+                                }
+                            });
+                        });
+                        if ours {
+                            ui.horizontal_wrapped(|ui| {
+                                self.button(ui, "check", "Check", false, &ctx);
+                                self.button(ui, "reboot", "Reboot head unit", true, &ctx);
+                                self.button(ui, "logs", "Save logs", false, &ctx);
+                            });
+                        }
+                    });
+                }
             }
             // result
             if running {
@@ -1392,7 +1501,7 @@ impl eframe::App for App {
                         "uninstall" if log.contains("nothing to remove") => "Not installed: nothing to remove.",
                         "uninstall" => "Removed. The head unit is restarting.",
                         "reboot" => "The head unit is restarting.",
-                        "logs" => "Saved: the file is named in the details below. Click Check to see what is wrong and what to do.",
+                        "logs" => "Logs saved: the file is named in the details below.",
                         "radxa-make" | "radxa-sd" => "SD card ready. Put it into the Radxa and power it; Set up Radxa after 3 minutes.",
                         "radxa-setup" => "Radxa set up: it restarts by itself as the car Wi-Fi. Then plug it into the NBT.",
                         "radxa-check" => "Radxa checked - see the details below.",
@@ -1417,7 +1526,7 @@ impl eframe::App for App {
                         "wireless-remove" => "Wireless removed. CarPlay with the cable stays.",
                         "online-fix" if log.contains("online fix done") => "Fixed. The head unit is restarting: My BMW and remote lock should come back after a few minutes.",
                         "online-undo" if log.contains("fix undone") => "Undone. The head unit is restarting.",
-                        "online-fix" | "online-undo" | "knob-fix" | "knob-unfix" => "Nothing was changed: the reason is in the details below.",
+                        "online-fix" | "online-undo" | "knob-fix" | "knob-unfix" => UNCHANGED,
                         "ssh-open" => "SSH set for good. Install CarPlay now; later let the car sleep: SSH then answers on port 22.",
                         _ => "Done.",
                     };
@@ -1428,7 +1537,11 @@ impl eframe::App for App {
                     });
                     // installed or removed, but the restart did not happen: say so, with what to do
                     let by_hand = log.lines().map(str::trim).find(|l| l.contains("it yourself:"));
+                    // a fix that changed nothing says why in its last line
+                    let why = log.lines().rev().map(str::trim).find(|l| !l.is_empty()).unwrap_or(t);
                     match (action, verdict) {
+                        ("logs", Some(v)) => (if v.starts_with("To do") { AMBER } else { GREEN }, format!("Logs saved. {v}")),
+                        ("online-fix" | "online-undo" | "knob-fix" | "knob-unfix", _) if t == UNCHANGED => (GREEN, why.to_string()),
                         ("install" | "uninstall", _) if by_hand.is_some() => {
                             (AMBER, format!("{} But the automatic restart did not work. {}", if action == "install" { "Installed." } else { "Removed." }, by_hand.unwrap_or("")))
                         }
@@ -1446,12 +1559,12 @@ impl eframe::App for App {
                         _ => (GREEN, t.to_string()),
                     }
                 } else {
-                    let e = log.lines().rev().find_map(|l| l.trim().strip_prefix("ERROR: ")).unwrap_or("Something went wrong - see the details below.");
+                    let e = log.lines().rev().find_map(|l| l.trim().strip_prefix("ERROR: ")).unwrap_or("The job stopped before it was done.");
                     let code = log.lines().rev().find_map(|l| l.trim().strip_prefix("ERROR CODE: ")).map(|c| format!("{c}: ")).unwrap_or_default();
                     (RED, format!("{code}{e}"))
                 };
                 // under an error: what it means and what to do, in plain words
-                let help = (c != 0).then(|| log.lines().rev().find_map(|l| l.trim().strip_prefix("WHAT TO DO: "))).flatten();
+                let help = (c != 0).then(|| log.lines().rev().find_map(|l| l.trim().strip_prefix("WHAT TO DO: ")).unwrap_or(crate::STUCK));
                 egui::Frame::group(ui.style()).stroke(egui::Stroke::new(1.0, color)).inner_margin(10.0).show(ui, |ui| {
                     ui.set_width(ui.available_width());
                     copy_menu(&ui.add(egui::Label::new(RichText::new(&text).color(color).strong()).wrap()), &text);
@@ -1462,12 +1575,15 @@ impl eframe::App for App {
                 });
             }
 
+            if log.is_empty() {
+                return;
+            }
             egui::CollapsingHeader::new("Details").default_open(true).show(ui, |ui| {
-                if !log.is_empty() && ui.small_button("Copy details").clicked() {
+                if ui.small_button("Copy details").clicked() {
                     ui.ctx().copy_text(log.to_string());
                 }
                 egui::ScrollArea::vertical().stick_to_bottom(true).auto_shrink([false, false]).show(ui, |ui| {
-                    let r = ui.add(egui::Label::new(RichText::new(if log.is_empty() { "Nothing yet." } else { log.as_str() }).monospace().size(12.0)).wrap());
+                    let r = ui.add(egui::Label::new(RichText::new(log.as_str()).monospace().size(12.0)).wrap());
                     copy_menu(&r, log.as_str());
                 });
             });
@@ -1565,8 +1681,11 @@ pub fn run(exe_dir: PathBuf) {
     if app.auto == Some("radxa-check") {
         app.tab = 1;
     }
+    if app.shot.as_ref().is_some_and(|s| s.1) {
+        app.tab = 5;
+    }
     let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default().with_inner_size([620.0, 780.0]).with_min_inner_size([480.0, 520.0]).with_title(concat!("NBT CarPlay ", env!("CARGO_PKG_VERSION"))).with_icon(icon()).with_active(!test),
+        viewport: egui::ViewportBuilder::default().with_inner_size(if crate::test_hook("NBT_GUI_SMALL").is_some() { [760.0, 560.0] } else { [900.0, 690.0] }).with_min_inner_size([760.0, 560.0]).with_title(concat!("NBT CarPlay ", env!("CARGO_PKG_VERSION"))).with_icon(icon()).with_active(!test),
         ..Default::default()
     };
     let shot = app.shot.as_ref().map(|s| s.0.with_extension("err"));
@@ -1579,6 +1698,7 @@ pub fn run(exe_dir: PathBuf) {
             if !test || crate::test_hook("NBT_GUI_PREFETCH").is_some() {
                 keep_packages(s.clone(), cc.egui_ctx.clone(), dir);
             }
+            look(&cc.egui_ctx);
             watch_car(s, cc.egui_ctx.clone());
             if !test || crate::test_hook("NBT_TEST_LATEST").is_some() {
                 look_for_update(&app.update, &cc.egui_ctx);
@@ -1641,7 +1761,7 @@ struct AppEntry {
     app: Option<&'static str>, // one of the more apps (extras.rs)
     btn: Btn,
     buy: Option<(&'static str, &'static str)>, // the one part it needs: (label, its maker's page)
-    feedback: Option<&'static str>, // where its author wants feedback and bug reports
+    page: Option<&'static str>, // its author's own page
 }
 
 macro_rules! app {
@@ -1652,8 +1772,12 @@ macro_rules! app {
 }
 
 impl AppEntry {
+    /// a repair, not an app: folded away under Fixes
+    fn is_fix(&self) -> bool {
+        matches!(self.id, "app-nbt-knob" | "app-nbt-online")
+    }
     const BASE: AppEntry = AppEntry { id: "", unit: Unit::Nbt, name: "", by: "", url: "", what: "", car: "", new: false,
-        carplay: false, android_auto: false, app: None, btn: Btn::App, buy: None, feedback: None };
+        carplay: false, android_auto: false, app: None, btn: Btn::App, buy: None, page: None };
 
     /// never proven on a real iDrive 6 / 7 head unit by us: every row but the original NBT's (owner, 2026-12-20)
     fn early(&self) -> bool {
@@ -1679,7 +1803,7 @@ static APPS: [AppEntry; 26] = [
         to 3 minutes. It adds its own program files; BMW's software stays as it is. Remove takes its files off and restarts the NBT."),
     app!("app-nbt-wireless", Nbt, "Wireless CarPlay + Android Auto", "aurimelisprojects (nbt-wireless)", WIRELESS,
         "Experimental, tried in one car. No phone cable: the NBT's own Bluetooth and a TP-Link Archer T2U Nano USB Wi-Fi adapter (only this one).",
-        "SSH must work without the unlock stick (Open SSH tab > Make SSH permanent): the adapter needs its USB port. CarPlay must work with the cable first, and iDrive > CarPlay / Android Auto settings > \"Maintain Bluetooth\" must be off. After Install: \
+        "SSH must work without the unlock stick (NBT Open SSH page > Make SSH permanent): the adapter needs its USB port. CarPlay must work with the cable first, and iDrive > CarPlay / Android Auto settings > \"Maintain Bluetooth\" must be off. After Install: \
         phone paired with the car's Bluetooth, phone cable out, the adapter straight into that USB port (no hub). The cable still works when it is plugged in instead. \
         It runs its own programs on the NBT: a fault can restart it, also while driving. Free, noncommercial use only. Remove takes it off again; CarPlay stays.",
         new: true, buy: Some(("Get the adapter: TP-Link Archer T2U Nano (AC600, the one without Bluetooth)", ADAPTER)),
@@ -1752,7 +1876,7 @@ static APPS: [AppEntry; 26] = [
         "Apple CarPlay on the EntryNav2 screen. Still being tested by its author.",
         "Plug the iPhone into the car's USB port (unlocked, tap Trust). Can sit next to Android Auto. Remove takes its files \
         off and restarts the unit.",
-        new: true, carplay: true, feedback: Some(crate::encarplay::ISSUES)),
+        new: true, carplay: true, page: Some(crate::encarplay::PROJECT)),
     app!("app-en-boost", EntryNav2, "BoostDeck", "CallMeLewis (EntryNav-Apps)", ENAPPS,
         "Eight live engine readings: boost, air-fuel ratio, temperatures. Made on a B58 engine.",
         "Its own check runs first: if it says no (for example: restart the unit first), nothing is installed and you see why. \
@@ -1829,16 +1953,47 @@ impl Unit {
     }
     fn note(self) -> &'static str {
         match self {
-            Unit::Nbt => "NBT: BMW and MINI 2013-2016, iDrive 4. ENET cable. SSH closed? Install opens it with a USB stick.",
-            Unit::Evo => "NBT EVO: iDrive 5 and 6, 2016-2019. ENET cable. SSH closed? One of the first two rows turns it on; \
-                SSH already open: its root password above.",
-            Unit::EntryNav2 => "EntryNav2: the iDrive 6 'Entry' unit, F and G series. ENET cable. SSH must already be open. The app logs in by itself with EntryNav2's default password; another one (from BMW or your SSH unlock): type it above.",
-            Unit::Mgu => "iDrive 7 / 8 (MGU head unit), most G series from 2019. Two steps: turn SSH on once (first row), \
+            Unit::Nbt => "BMW and MINI. ENET cable. SSH closed? Install opens it with a USB stick.",
+            Unit::Evo => "ENET cable. SSH closed? One of the first two rows turns it on; \
+                SSH already open: its root password below.",
+            Unit::EntryNav2 => "ENET cable. SSH must already be open. The app logs in by itself with EntryNav2's default password; another one (from BMW or your SSH unlock): type it below.",
+            Unit::Mgu => "MGU head unit. Two steps: turn SSH on once (first row), \
                 then the mgu Store: every app is picked on the car's screen.",
         }
     }
+    fn years(self) -> &'static str {
+        match self {
+            Unit::Nbt => "iDrive 4, 2013 to 2016", Unit::Evo => "iDrive 5 and 6, 2016 to 2019",
+            Unit::EntryNav2 => "iDrive 6 Entry, F and G series", Unit::Mgu => "most G series from 2019",
+        }
+    }
+    /// what must be right before the first Install
+    fn before(self) -> &'static [&'static str] {
+        match self {
+            Unit::Nbt => &[
+                "1. Windows laptop on its charger, ENET cable from the laptop to the car's OBD port.",
+                "2. Car battery good (or a charger on it), ignition ON, iDrive fully started.",
+                "3. SSH open: the NBT Open SSH page (HU Tool unlock file on a USB stick in the NBT's USB port, armrest), or FeatureInstaller (FC).",
+                "4. Coding: REMOTE_HMI on in HU_NBT (E-Sys; save the old coding first). TERMINAL_UI too if your NBT has it: some work without it. Never force it.",
+                "5. Click Check first, then Install on your app. Keep the ignition on 2 minutes after the restart.",
+                "6. Stick out, iPhone in (unlocked), tap Trust. First connection up to 3 minutes.",
+            ],
+            Unit::Evo => &[
+                "1. Windows laptop on its charger, ENET cable to the car's OBD port. Car battery good, ignition ON, iDrive fully started.",
+                "2. Only for cars where CarPlay ALREADY works: this does NOT activate CarPlay.",
+                "3. CarPlay Advanced Settings or Android Auto, one of them at a time: to change, click Remove on the one that is on first.",
+                "4. SSH must be open: the first two rows turn it on; then type its root password above.",
+            ],
+            Unit::EntryNav2 => &[
+                "1. Windows laptop on its charger, ENET cable to the car's OBD port. Car battery good, ignition ON, iDrive fully started.",
+                "2. Its SSH must already be open: the app tries EntryNav2's default password by itself, or type yours above.",
+                "3. Android Auto and Apple CarPlay are separate apps, both can be on the car. If Android Auto runs, stop it first in iDrive (Media > Android Auto).",
+            ],
+            Unit::Mgu => &["Each button opens its author's own installer in a window of its own: it finds the car and asks its questions there."],
+        }
+    }
     fn short(self) -> &'static str {
-        match self { Unit::Nbt => "NBT", Unit::Evo => "NBT EVO", Unit::EntryNav2 => "EntryNav2", Unit::Mgu => "iDrive 7/8" }
+        match self { Unit::Nbt => "NBT", Unit::Evo => "NBT EVO", Unit::EntryNav2 => "EntryNav2", Unit::Mgu => "iDrive 7 / 8" }
     }
 }
 

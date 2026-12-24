@@ -421,7 +421,7 @@ impl Nbt {
                 }
             }
             if !ok {
-return Err("Login failed: the head unit did not accept this root password. The app also tried the public NBT default (ts&SK412): this unit uses its own password - the one that came with its SSH unlock (NBT: HU Tool / FeatureInstaller; EntryNav2: the unlock service). Saved a wrong one? Delete password.txt next to the exe. No password? Do the Open SSH tab's steps 1-3 and leave the stick in: the app then uses the stick's SSH.".to_string());
+return Err("Login failed: the head unit did not accept this root password. The app also tried the public NBT default (ts&SK412): this unit uses its own password - the one that came with its SSH unlock (NBT: HU Tool / FeatureInstaller; EntryNav2: the unlock service). Saved a wrong one? Delete password.txt next to the exe. No password? Do NBT Open SSH's steps 1-3 and leave the stick in: the app then uses the stick's SSH.".to_string());
             }
             Ok(h)
         })?;
@@ -950,7 +950,7 @@ fn check(nbt: &Nbt, on_stick: bool) -> R<()> {
     let warnings = preflight(nbt, false)?;
     // the unlock file of the Open SSH step, still starting with the head unit: it takes BMW's online services down
     let online = sshopen::online_blocked(nbt)?.then_some(if on_stick {
-        "My BMW, remote lock or the automatic clock not working? The SSH unlock file blocks BMW's online connection. Click Make SSH permanent (Open SSH tab), let the car sleep once, then click Fix at BMW online services"
+        "My BMW, remote lock or the automatic clock not working? The SSH unlock file blocks BMW's online connection. Click Make SSH permanent (NBT Open SSH page), let the car sleep once, then click Fix at BMW online services"
     } else {
         "My BMW, remote lock or the automatic clock not working? The SSH unlock file blocks BMW's online connection, and SSH no longer needs it: click Fix at BMW online services"
     });
@@ -1049,7 +1049,7 @@ fn check(nbt: &Nbt, on_stick: bool) -> R<()> {
         if !android && wireless.is_none() {
             println!("iPhone: never seen on USB since the last start (CarPlay here works by USB cable only, not through iDrive's Bluetooth / Mobile devices)");
             if !procs.is_empty() {
-                todo.push("iPhone not seen: CarPlay here works by USB cable only (do not pair it in iDrive's Bluetooth / Mobile devices menu). HU Tool USB stick still in? It takes the NBT's only USB port: click Make SSH permanent first (Open SSH tab), then stick out (CarPlay runs without it), iPhone in. NBT's own USB port (armrest, not the 12 V socket adapter), a data cable, no hub; iPhone unlocked; Settings > Screen Time > Content & Privacy > Allowed Apps: CarPlay on".into());
+                todo.push("iPhone not seen: CarPlay here works by USB cable only (do not pair it in iDrive's Bluetooth / Mobile devices menu). HU Tool USB stick still in? It takes the NBT's only USB port: click Make SSH permanent first (NBT Open SSH page), then stick out (CarPlay runs without it), iPhone in. NBT's own USB port (armrest, not the 12 V socket adapter), a data cable, no hub; iPhone unlocked; Settings > Screen Time > Content & Privacy > Allowed Apps: CarPlay on".into());
             }
         }
     } else {
@@ -1589,12 +1589,33 @@ pub(crate) fn car_networks() -> Vec<(Ipv4Addr, Ipv4Addr)> {
 /// Save logs when no head unit could be read: a text file of the cable, every address it tried with ports 22 and 31,
 /// and what that means. No user, PC or other network names in it.
 fn connection_report(o: &Opts, error: &str) -> R<()> {
-    let (r, _, _) = diagnose_connection(o, error);
+    let (r, _, todo) = diagnose_connection(o, error);
     let name = format!("nbt-connection-report-{}.txt", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0));
     let path = std::env::current_dir().unwrap_or_default().join(&name);
     std::fs::write(&path, &r).map_err(|e| format!("cannot save {}: {e}", path.display()))?;
     println!("No head unit to read, so this is a report of the connection:\n\n{r}\nSaved: {}", path.display());
+    say_todo(&todo);
     Ok(())
+}
+
+static TODO_SAID: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// the last lines of Save logs when a Check could read nothing more: what is wrong and what to do (the window shows it)
+pub(crate) fn say_todo(text: &str) {
+    TODO_SAID.store(true, std::sync::atomic::Ordering::Relaxed);
+    println!("\nTo do:\n  - {}", text.split_whitespace().collect::<Vec<_>>().join(" "));
+}
+
+/// Save logs also says what is wrong: the same reading Check does, on the head unit just read
+fn check_after_logs(mut o: Opts) {
+    if TODO_SAID.load(std::sync::atomic::Ordering::Relaxed) {
+        return;
+    }
+    println!("\nThe logs are saved. What is wrong, and what to do (a Check, reads only):");
+    o.action = "check".into();
+    if let Err(e) = run(&o) {
+        say_todo(&format!("{e} {}", explain(&e).1));
+    }
 }
 
 /// What is wrong with the connection, found out here: (the report, the error code, what it means and what to do)
@@ -1638,7 +1659,7 @@ fn diagnose_connection(o: &Opts, error: &str) -> (String, u16, String) {
     } else if let Some((h, p, _)) = ssh {
         (16, format!("A head unit opens SSH at {h}:{p}, but the login failed: check the root password (the one from the SSH unlock)."))
     } else if let Some((h, _, _)) = refused.filter(|s| !gateways.contains(&s.0)) {
-        (15, format!("The head unit is at {h}, but SSH is closed (port 22 and 31). NBT: the Open SSH tab: 1. Prepare USB stick, 2. stick in the NBT's own USB port \
+        (15, format!("The head unit is at {h}, but SSH is closed (port 22 and 31). NBT: the NBT Open SSH page: 1. Prepare USB stick, 2. stick in the NBT's own USB port \
                  (not a hub, phone out), ignition on, iDrive fully started, 3. Software update: 'Operation currently not available' is normal, \
                  wait 30 s, restart iDrive (hold the volume knob), stick stays in, then Check. Still closed? Some NBT software does not take the \
                  stick: then FeatureInstaller with a feature code. NBT EVO / EntryNav2: their own SSH unlock."))
@@ -1649,10 +1670,10 @@ fn diagnose_connection(o: &Opts, error: &str) -> (String, u16, String) {
         (13, format!("The car answers through a Wi-Fi ENET adapter or a router (the laptop got {l} from it; a plain cable gives 169.254.x.x). \
                  Coding works that way, but the head unit's SSH usually does not, and none answered on that network. Use a plain ENET cable: \
                  the laptop's network port straight to the car's OBD port, ignition on, wait until iDrive has started, then Check. \
-                 Still nothing? SSH is not open yet (NBT: the Open SSH tab)."))
+                 Still nothing? SSH is not open yet (NBT: the NBT Open SSH page)."))
     } else if arp_cable(&arp) || !cars.is_empty() {
         (14, "The car answers on the cable, but no head unit at its usual address. Turn the ignition off, wait until the screen is dark, \
-         on again, wait until iDrive has started, then Check. If it still fails, SSH is not open yet (NBT: FeatureInstaller with a feature code, or the Open SSH tab's USB stick)."
+         on again, wait until iDrive has started, then Check. If it still fails, SSH is not open yet (NBT: FeatureInstaller with a feature code, or NBT Open SSH's USB stick)."
             .to_string())
     } else {
         (12, "The laptop has an ENET address but nothing answers on the cable: ignition on? Try another ENET cable or USB port.".to_string())
@@ -2107,7 +2128,7 @@ fn run(o: &Opts) -> R<()> {
     }
     if port == stick {
         // USB mode: the unlock stick's SSH; every job works, only with the stick in
-        println!("SSH: USB stick mode (port 31). Keep the stick in the NBT for every job, or click Make SSH permanent (Open SSH tab).");
+        println!("SSH: USB stick mode (port 31). Keep the stick in the NBT for every job, or click Make SSH permanent (NBT Open SSH page).");
     }
     // an app picked in the Apps list says which head unit it is for: another kind gets nothing
     let for_unit = |is: &str| -> R<()> {
@@ -2223,7 +2244,7 @@ fn run(o: &Opts) -> R<()> {
             }
             if port == stick {
                 // SSH lives only on the stick until Make SSH permanent stored it: pulling the stick first locks the user out
-                println!("SSH is not permanent yet (USB stick mode): click Make SSH permanent on the Open SSH tab NOW, with the stick in.");
+                println!("SSH is not permanent yet (USB stick mode): click Make SSH permanent on the NBT Open SSH page NOW, with the stick in.");
                 println!("Without it, Check, Save logs and Uninstall cannot reach the head unit once the stick is out.");
                 println!("Then: stick out, lock the car and let it sleep about 15 minutes, then iPhone cable in.");
             } else {
@@ -2256,7 +2277,7 @@ fn run(o: &Opts) -> R<()> {
                 }
                 if o.action == "online-fix" {
                     println!("Then give the car a few minutes with the ignition on: My BMW, remote lock and the clock should come back by themselves.");
-                    println!("SSH gone afterwards? The Open SSH tab's stick opens it again.");
+                    println!("SSH gone afterwards? The NBT Open SSH page's stick opens it again.");
                 }
             }
             Ok(())
@@ -2287,13 +2308,13 @@ extern "system" {
 }
 
 const AS_SAID: &str = "Do what the line above says, then click the same button again.";
-const STUCK: &str = "Do this in order, and stop when it works. 1. Click the same button again. 2. Click Reboot head unit, wait until iDrive has \
+pub(crate) const STUCK: &str = "Do this in order, and stop when it works. 1. Click the same button again. 2. Click Reboot head unit, wait until iDrive has \
     started, try again. 3. Restart this laptop, get the newest version of this app, try again. The head unit restarts again and \
     again? Install nothing more: click Remove on what you installed last.";
 
 /// The error's code (README, "Error codes") and what to do next (printed under it; the window shows both).
 /// The app answers by itself: never send the person to someone.
-fn explain(e: &str) -> (u16, &'static str) {
+pub(crate) fn explain(e: &str) -> (u16, &'static str) {
     let has = |k: &str| e.contains(k);
     let starts = |k: &str| e.starts_with(k);
     // first of all: an installer that still runs on the head unit must not be disturbed
@@ -2309,7 +2330,7 @@ fn explain(e: &str) -> (u16, &'static str) {
         || has("CarPlay file on the head unit is damaged") || has("is not completely installed") {
         (29, AS_SAID)
     } else if has("CarPlay is not installed yet") || has("Wireless CarPlay is not installed") {
-        (37, "Do it in this order. 1. SSH on port 31 (USB stick)? Open SSH tab > Make SSH permanent, stick out, let the car sleep: the \
+        (37, "Do it in this order. 1. SSH on port 31 (USB stick)? NBT Open SSH page > Make SSH permanent, stick out, let the car sleep: the \
          Wi-Fi adapter needs that USB port. 2. Install at CarPlay + Android Auto and use it with the cable once. 3. In its settings \
          Maintain Bluetooth off, restart, wait 1 minute. 4. Install at Wireless CarPlay. 5. Phone cable out, adapter in, Try it now.")
     } else if has("without a cable on this head unit yet") || has("the car's own Bluetooth address yet") {
@@ -2326,8 +2347,8 @@ fn explain(e: &str) -> (u16, &'static str) {
         (19, "The laptop does not see the car: ENET cable in at both ends, ignition on, wait until iDrive has started, then click again. \
          Only wanted to restart it? Hold the head unit's power button about 30 s until the screen restarts.")
     } else if has("CIC") || starts("CarPlay was not fully removed") || has("PEM private key") || has("Install CarPlay was not chosen") || has("MFi") || has("certificate") || has("identity.pk8") {
-        // the CIC tab: the line above says what to do; no "send logs" (the user fixes it himself)
-        (50, "Do what the line above says. More answers: CIC tab > Common problems and answers.")
+        // the CIC page: the line above says what to do; no "send logs" (the user fixes it himself)
+        (50, "Do what the line above says. More answers: CIC page > Common problems and answers.")
     } else if has("has no CarPlay part") {
         (25, "This car's head unit has no working CarPlay, and this package only adds to CarPlay that works. Nothing on this \
          head unit changed. Once CarPlay works in the car (iPhone by cable or wireless), come back and click Install.")
@@ -2337,7 +2358,7 @@ fn explain(e: &str) -> (u16, &'static str) {
         (36, "Nothing is broken by it. Click Reboot head unit, wait until iDrive has started, then click Fix once more. The same answer? \
          This head unit does not take the fix: leave it as it is, CarPlay works without it.")
     } else if e.starts_with(sshopen::ONLINE) {
-        (36, "First make SSH work without the unlock file: Open SSH tab > Make SSH permanent, then stick out, lock the car and let \
+        (36, "First make SSH work without the unlock file: NBT Open SSH page > Make SSH permanent, then stick out, lock the car and let \
          it sleep about 15 minutes. When the status above says port 22, click Fix again.")
     } else if e.starts_with(nbtevo::NO_ID5) {
         (21, "Nothing is wrong with the car or the cable. iDrive only just started? Wait 2 minutes and click Check again. The same \
@@ -2354,10 +2375,10 @@ fn explain(e: &str) -> (u16, &'static str) {
     } else if e.starts_with(WIFI_ADAPTER) {
         (13, "Coding works through a Wi-Fi ENET adapter, but the head unit's SSH usually does not. Connect a plain ENET cable \
          (no Wi-Fi box, no router), ignition on, wait until iDrive has started, then click Check. Still nothing? SSH is not \
-         open yet: the Open SSH tab.")
+         open yet: the NBT Open SSH page.")
     } else if e.starts_with("No connection") {
         (10, "No head unit opened SSH. Most often SSH was never opened on this head unit: a stock NBT has it closed. Open it once: \
-         the Open SSH tab copies the built-in unlock file to a USB stick and shows the iDrive steps (or use FeatureInstaller), \
+         the NBT Open SSH page copies the built-in unlock file to a USB stick and shows the iDrive steps (or use FeatureInstaller), \
          then try again. Already unlocked? ENET cable in, ignition on, wait until iDrive has fully started, then click Check. \
          Restart works without SSH.")
     } else if e.starts_with(sshopen::NOT_STARTED) || has("did not come back") {
@@ -2369,7 +2390,7 @@ fn explain(e: &str) -> (u16, &'static str) {
          works on port 31 with the stick in.")
     } else if e.starts_with("Login failed") {
         (16, "A head unit answered, but not with this password. Type the root password that came with your SSH unlock, then try \
-         again. Don't know it? Do the Open SSH tab's steps 1-3 and leave the stick in: the app then uses the stick's SSH.")
+         again. Don't know it? Do NBT Open SSH's steps 1-3 and leave the stick in: the app then uses the stick's SSH.")
     } else if e.starts_with(LINK) || e.starts_with("SSH handshake") {
         (18, "The connection to the head unit dropped (cable moved, laptop asleep, ignition off, or the head unit restarted). \
          Keep the ignition on, wait until iDrive has started, then click the same button again: what was written already is kept.")
@@ -2458,7 +2479,12 @@ fn main() {
         Ok(o) => {
             println!("NBT CarPlay {} (esysmax.com) - {}  (free; experimental, own risk; car parked, charger on)", env!("CARGO_PKG_VERSION"), o.action);
             match run(&o) {
-                Ok(()) => 0,
+                Ok(()) => {
+                    if o.action == "logs" {
+                        check_after_logs(o);
+                    }
+                    0
+                }
                 Err(e) => {
                     eprintln!("\nERROR: {e}");
                     let (code, todo) = explain(&e);
@@ -2694,7 +2720,7 @@ mod tests {
     fn no_error_sends_people_away_and_every_code_is_listed() {
         let src = [include_str!("main.rs"), include_str!("gui.rs"), include_str!("nbtevo.rs"), include_str!("evoaa.rs"), include_str!("entrynav2.rs"), include_str!("encarplay.rs"),
                    include_str!("extras.rs"), include_str!("wireless.rs"), include_str!("radxa.rs"), include_str!("sshopen.rs"), include_str!("cic.rs")].concat();
-        for away in [["support", " at esysmax"].concat(), ["send", " the file"].concat(), ["send", " the zip"].concat(), ["Ask", " at {}"].concat()] {
+        for away in [["support", " at esysmax"].concat(), ["send", " the file"].concat(), ["send", " the zip"].concat(), ["Ask", " at {}"].concat(), ["ask for", " yours"].concat()] {
             assert!(!src.contains(&away), "{away}");
         }
         let main = include_str!("main.rs");

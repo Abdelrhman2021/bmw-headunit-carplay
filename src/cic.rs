@@ -268,13 +268,13 @@ pub(crate) fn stick(o: &Opts) -> R<()> {
         }
         None if pl.carplay => {
             println!("No MFi identity on the stick: CarPlay will NOT connect until your own is on it (MFI/certificate.p7b +");
-            println!("MFI/identity.pk8). This app has none and never gives one. Choose your two files on the CIC tab and click");
+            println!("MFI/identity.pk8). This app has none and never gives one. Choose your two files on the CIC page and click");
             println!("Prepare CIC stick again.");
         }
         None => {
             println!("No certificate on the stick: Android Auto will NOT connect until your own Android Auto head-unit");
             println!("certificate is on it ({crt} + {key}, PEM). This app has none and never gives one. Choose your two files");
-            println!("on the CIC tab and click Prepare CIC stick again.");
+            println!("on the CIC page and click Prepare CIC stick again.");
         }
     }
     println!("Stick ready: {root}. Take it out the safe way (Eject).");

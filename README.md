@@ -9,7 +9,7 @@ Fault Codes, and the mgu Store with every iDrive 7 / 8 app): [see the list](#mor
 
 Free for everyone: no licence, no account.
 
-> **New in 1.1.4:** the app makes the Radxa's SD card itself (**Make SD card**), CIC cars get an update stick, and the app checks that your two CIC files belong together.
+> **New in 1.2.0:** a new window with a menu on the left (your car, then the tools), a link when a newer version is out, and **Save logs** says what is wrong and what to do.
 >
 > **Since 1.1.3:** every error has a [code](#error-codes) and says what to do, and the app finds out by itself why no head unit answers.
 >
@@ -39,11 +39,15 @@ Free for everyone: no licence, no account.
 > list says "Ready for the car without internet" when all are there. Only HUD Plus, the **Open** buttons (other
 > authors' own programs) and the CIC stick download the first time: click them once at home. (Command line: `NBT-CarPlay.exe prefetch`.)
 
-> **Updates (after 1.1.4):** the app looks on GitHub at start and shows a link when a newer version is out (also **About** >
+> **The window (1.2.0):** a menu on the left. Under **Your car**: NBT, NBT EVO, EntryNav2, iDrive 7 / 8 and CIC, each
+> with only its own apps; a green dot marks the one on the cable. Under **Tools**: NBT Open SSH, NBT Wireless (Radxa) and
+> Install for someone. **Save logs** now also says what is wrong and what to do.
+
+> **Updates:** the app looks on GitHub at start and shows a link when a newer version is out (also **About** >
 > **Check for updates**). Nothing about your PC or car is sent, and nothing is installed by itself.
 
 > **SSH closed? Just click Install.** A stock NBT has SSH closed. On an original NBT, **Install** then opens the
-> **Open SSH** tab with the steps: the app puts the built-in HU Tool unlock file on a USB stick, you start Software update
+> **NBT Open SSH** page with the steps: the app puts the built-in HU Tool unlock file on a USB stick, you start Software update
 > in iDrive with the stick in, and as soon as the head unit answers the app makes SSH permanent and installs by itself.
 > (NBT EVO / EntryNav2: their own SSH unlock, or FeatureInstaller with a feature code.) Not sure what is missing? Click
 > **Save logs**: it saves a report that says so.
@@ -56,9 +60,9 @@ Free for everyone: no licence, no account.
 
 ### Open SSH (original NBT)
 
-![The Open SSH tab](docs/screenshot-openssh.png)
+![The NBT Open SSH page](docs/screenshot-openssh.png)
 
-This is the known, public way, in the **Open SSH** tab. The commands it sends are the standard NBT ones that enable SSH
+This is the known, public way, in the **NBT Open SSH** page. The commands it sends are the standard NBT ones that enable SSH
 and Telnet (`sysetshell` > `connect` > `login Diagnose` > `setk SYS_DEBUG=0x01` > `store`) — the same ones used over the
 debug serial port; here they run over the SSH the HU Tool stick opens, so no serial adapter and no opening the unit:
 
@@ -143,7 +147,7 @@ what runs in the car goes to them:
 - **nanaisu**: [NBT-AAD](https://github.com/Sq00ky/Supra-iDrive6-Android-Auto), Android Auto on NBT EVO
 - **josemalm32**: [AAPlugin](https://github.com/josemalm32/bmw-cic-androidauto), Android Auto on CIC HIGH
 - **bmw-cic-mmi contributors**: [CPPlugin](https://github.com/wdijahah/bmw-cic-mmi), Apple CarPlay on CIC HIGH
-- **HU Tool's author**: the NBT-SSH unlock file built into the Open SSH tab, shared with permission
+- **HU Tool's author**: the NBT-SSH unlock file built into the NBT Open SSH page, shared with permission
 
 If it helps you, give their projects a star on GitHub.
 
@@ -207,7 +211,7 @@ NBT-CarPlay install|check|logs|reboot|uninstall|radxa-sd|radxa-setup|radxa-check
 
 1. Windows laptop on its charger, ENET cable from the laptop to the car's OBD port.
 2. Car battery good (or a charger on it), ignition ON, iDrive fully started.
-3. SSH open on the NBT. A stock NBT has it closed: open it once with the **Open SSH** tab (HU Tool unlock file on a USB stick in the NBT's USB port, armrest), or with FeatureInstaller and a feature code (FC). Not sure? Click **Save logs**: with no head unit it saves a connection report that says what is missing.
+3. SSH open on the NBT. A stock NBT has it closed: open it once with the **NBT Open SSH** page (HU Tool unlock file on a USB stick in the NBT's USB port, armrest), or with FeatureInstaller and a feature code (FC). Not sure? Click **Save logs**: with no head unit it saves a connection report that says what is missing.
 4. Coding: REMOTE_HMI on in HU_NBT (E-Sys; save the old coding first). TERMINAL_UI too if your NBT has it: some don't, and CarPlay works there with REMOTE_HMI alone. If your tool refuses TERMINAL_UI, leave it: never force it.
 5. Click **Check** first, then **Install** on your app in the Apps list. Keep the ignition on 2 minutes after the restart.
 6. Stick out, iPhone in (unlocked), tap Trust. The first connection takes up to 3 minutes.
@@ -224,7 +228,7 @@ author's official release, included in our download, checked by sha256 and insta
 You need:
 
 - **CarPlay + Android Auto** from this app, already working with the cable.
-- SSH that works **without the unlock stick** (Open SSH tab > **Make SSH permanent**, stick out, let the car sleep): the
+- SSH that works **without the unlock stick** (NBT Open SSH page > **Make SSH permanent**, stick out, let the car sleep): the
   adapter needs the USB port the stick is in.
 - The USB Wi-Fi adapter [**TP-Link Archer T2U Nano (AC600)**](https://www.tp-link.com/us/home-networking/usb-adapter/archer-t2u-nano/), straight into the USB port, no hub. The only one its
   author tried. Not the look-alikes with Bluetooth (T2UB Nano, AX900): they have another chip. (A CIC is
@@ -263,13 +267,13 @@ A small board in the car's USB port takes the place of the iPhone's cable. **It 
 - a Windows laptop with this app, and your home Wi-Fi: name and password without spaces
 - CarPlay already working in the car **with the iPhone's cable** (Install at CarPlay + Android Auto). Do that first.
 
-**At home, once** (app: the **Wireless (Radxa)** tab)
+**At home, once** (app: the **NBT Wireless (Radxa)** page)
 1. Put the SD card into the **laptop**, not into the Radxa. Other USB sticks out. An empty card in the Radxa does nothing.
-2. **Use this laptop's Wi-Fi** is ticked: the app fills in your home Wi-Fi. Untick it to type another one (after 1.1.4; before that you type it).
+2. **Use this laptop's Wi-Fi** is ticked: the app fills in your home Wi-Fi. Untick it to type another one (from 1.2.0).
 3. Click **Make SD card**. The button then shows the card it found: click again to erase it. Windows asks to allow the app: **Yes**.
    The app downloads Radxa's own system (1.4 GB, once), checks it, writes it, reads it all back and puts your Wi-Fi on it.
    Only memory cards and USB sticks are ever offered, never the laptop's own disk. Windows asks to format the card? Click **Cancel**.
-   New in 1.1.4 and not yet tried by us on a real card: check the name on the button before the second click.
+   Not yet tried by us on a real card: check the name on the button before the second click.
 4. Card into the Radxa. Cable into its USB-C port marked **OTG**, the other end into the laptop or a phone charger. Wait 3 minutes.
 5. Click **Set up Radxa** and wait until the app says it is set up. It then restarts by itself: wait 2 minutes.
 6. Radxa on the laptop's USB (OTG port), click **Check Radxa**. It must say **All good**.
@@ -331,9 +335,7 @@ Uninstall.
 - **Uninstall** runs the package's own uninstaller: every file it changed is put back, then the head unit restarts.
   Another version already on the car: Uninstall first, then Install.
 - **Check**, **Save logs** (its logs only, not its settings) and **Reboot** work there too.
-- Feedback and bug reports go to the project itself:
-  [report a problem](https://github.com/oguzkarcan/EntryNav2-CarPlay/issues/new/choose) or
-  [ask a question](https://github.com/oguzkarcan/EntryNav2-CarPlay/discussions).
+- Its author's page: [EntryNav2-CarPlay](https://github.com/oguzkarcan/EntryNav2-CarPlay).
 
 ## NBT EVO head units (iDrive 5 / 6): CarPlay Advanced Settings
 
@@ -345,7 +347,7 @@ dealer); it adds to it. The open-source
 CarPlay, the iDrive knob and touchpad in CarPlay, and CarPlay's turn-by-turn directions in the cluster and the HUD.
 The same buttons do it; the app sees which head unit is on the cable.
 
-![NBT CarPlay on an NBT EVO: Check says what to do](docs/screenshot-nbtevo.png)
+![The NBT EVO page](docs/screenshot-nbtevo.png)
 
 - **iDrive 5 or 6 software only.** An NBT EVO with iDrive 4 (software 001.xxx) is recognised, and the app says that nothing
   here is for it yet. **Save logs** works there and says which software it has.
@@ -410,7 +412,7 @@ release, checked and never changed; **Install** puts it on, **Remove** takes it 
 - EntryNav2: SSH must already be open (its own SSH unlock).
 - The EntryNav2 apps run their own check first: if it says no (for example "restart the unit first"), nothing is
   installed and the app shows its reason. Remove keeps their settings.
-- Not working? Ask on the app's own project page (linked above): they made it.
+- Not working? Click **Check**, or **Save logs**: the app says what is wrong and what to do.
 
 ### iDrive 7 / 8 (MGU head unit, most G series from 2019): the mgu Store
 
@@ -447,7 +449,7 @@ The Store sends an anonymous usage count once a day; Store > Settings > **Share 
 ## CIC head units (iDrive 3): CarPlay and Android Auto
 
 BMW 2009-2013 with **CIC**. No cable to the car and no SSH: the app makes one USB stick and the CIC installs from it
-(CarPlay: from a menu on its screen). Open the **CIC** tab (or, in the Apps list, **Make USB stick** under CIC) and pick **Apple CarPlay** or
+(CarPlay: from a menu on its screen). Open the **CIC** page (or, in the Apps list, **Make USB stick** under CIC) and pick **Apple CarPlay** or
 **Android Auto** at the top.
 
 ### CarPlay on CIC
@@ -467,7 +469,7 @@ without the B has no Bluetooth and does not work on a CIC.
 
 **CarPlay is on your CIC already? Update it**
 
-1. CIC tab > **Update: CarPlay is on this CIC already**. You need no files: your MFi files and your settings (right-hand
+1. CIC page > **Update: CarPlay is on this CIC already**. You need no files: your MFi files and your settings (right-hand
    drive, name, buttons) stay in the car.
 2. One USB stick in the laptop (32 GB or less), click **Make update stick**, a second click erases the stick.
 3. Car: ignition on, wait 2 minutes. Stick into the **glovebox** USB port, turn the iDrive knob to **Update CarPlay**, press.
@@ -475,7 +477,7 @@ without the B has no Bluetooth and does not work on a CIC.
 
 **First install**
 
-1. Drop your `certificate.p7b` and `identity.pk8` on the CIC tab. Right-hand drive car? Tick **Right-hand drive car**.
+1. Drop your `certificate.p7b` and `identity.pk8` on the CIC page. Right-hand drive car? Tick **Right-hand drive car**.
 2. One USB stick in the laptop (32 GB or less), click **Prepare CIC stick** (it erases the stick, then copies the
    official release, sha256 checked, every file unchanged, plus your files). Before that the app checks that your two
    files belong together: a mixed-up pair would never connect.
@@ -498,7 +500,7 @@ without the B has no Bluetooth and does not work on a CIC.
 | CarPlay in the menu, the iPhone does not connect | MFi files missing (Read CIC result says so), iPhone not in the glovebox port, or a charge-only cable. iPhone: Settings > General > CarPlay must be allowed. |
 | No sound in calls or Siri | Code `SVS = aktiv`. |
 | "This CIC's software is not supported" | CarPlay knows most 2009-2012 CIC software, not all ([list](https://github.com/wdijahah/bmw-cic-mmi/blob/main/cpl/README.md)). Nothing is broken; a newer version of this app may bring yours. |
-| Take CarPlay off again | **Remove CarPlay** on the CIC tab makes the project's remove stick: it needs no menu and removes by itself. Or choose Uninstall CarPlay in the install stick's menu. Your coding stays. |
+| Take CarPlay off again | **Remove CarPlay** on the CIC page makes the project's remove stick: it needs no menu and removes by itself. Or choose Uninstall CarPlay in the install stick's menu. Your coding stays. |
 
 The stick's `fs0.img` holds your car's and your own data: never post it.
 CPPlugin is GPL-3.0; its `cicaalive` and `dspload` come from AAPlugin, and the install menu is by jmalm and
@@ -513,7 +515,7 @@ CIC software **C1A or C16A**, with the car's speakers and the iDrive controller.
   Without it the phone refuses the connection. This app has none and never gives one. The project's release zip
   holds a certificate and key of another company: the app never copies, keeps or uses them, and refuses that
   certificate if it is chosen.
-- Drop your two files on the CIC tab, put one USB stick in, click **Prepare CIC stick** (it formats the stick FAT32).
+- Drop your two files on the CIC page, put one USB stick in, click **Prepare CIC stick** (it formats the stick FAT32).
   The official release (1.1.2, sha256 checked) is downloaded and every other file copied unchanged, read back.
 - In the car: wait until the CIC has fully started, put the stick in, and leave it until the CIC restarts by itself.
   Then: stick out, phone in with a data cable, Multimedia > Android Auto > Conectar Android Auto.
@@ -539,7 +541,7 @@ car and SSH by itself and says which one it is (E11 to E15).
 | E12 | Cable is in, the car does not answer | Ignition on; try another ENET cable or USB port |
 | E13 | Connected through a Wi-Fi adapter or router | Use a plain ENET cable |
 | E14 | The car answers, the head unit does not | Ignition off, wait until the screen is dark, on again, then Check |
-| E15 | The head unit is there, SSH is closed | NBT: the Open SSH tab. Other head units: their own SSH unlock |
+| E15 | The head unit is there, SSH is closed | NBT: the NBT Open SSH page. Other head units: their own SSH unlock |
 | E16 | Wrong root password | Type the password that came with your SSH unlock |
 | E17 | Another head unit than the SSH key given | Clear the SSH key field if the head unit was changed |
 | E18 | The connection dropped, or is only now ready | Ignition on, wait until iDrive has started, same button again |
@@ -568,7 +570,7 @@ car and SSH by itself and says which one it is (E11 to E15).
 | E41 | The laptop did not let the app use a file or drive | Stick or card out and in again; unzip the whole download into a normal folder |
 | E42 | Windows did not start a program | Unzip the whole download, answer Yes when Windows asks |
 | E43 | A tool needs Python on this laptop | Do what the message says |
-| E50 | CIC stick or certificate | Do what the message says; CIC tab > Common problems and answers |
+| E50 | CIC stick or certificate | Do what the message says; CIC page > Common problems and answers |
 | E60 | The Radxa was not found | Wi-Fi onto the card before its first start |
 | E61 | Wrong system on the Radxa's card | Make SD card again |
 | E62 | Radxa card or setup | Do what the message says |
@@ -591,7 +593,7 @@ The customer gets only `car-link.exe`, a small link program (about 280 KB) with 
 1. Both laptops on the same VPN (any VPN app; free ones are fine). The customer: ENET cable in, ignition on.
 2. Send the customer `car-link.exe`. They run it: it finds the head unit and shows a 6-digit code and the laptop's
    addresses. They read you the code and their VPN address. (Windows may ask about network access: Allow.)
-3. On your PC: open "Remote install" in the window, type the address and the code. The status turns green ->
+3. On your PC: open **Install for someone** in the menu, type the address and the code. The status turns green ->
    **Check** -> **Install** on your app. The package (about 10 MB) goes over the internet.
 4. The code works only for that session: closing car-link ends it, 10 wrong codes stop it, and it ends by itself
    after 3 hours. If the link drops mid-install, click **Install** again: it carries on.
@@ -622,7 +624,7 @@ Windows SDK's rc.exe; without it, the exe builds without them.
 
 This installer is GPL-3.0-only ([LICENSE](LICENSE)), based on the open-source nbt-android-auto project. The CarPlay
 package is not part of this program and stays under its own licences. The upstream notices, the licences and how the
-package is checked are in [NOTICE.md](NOTICE.md) and on the app's About tab.
+package is checked are in [NOTICE.md](NOTICE.md) and on the app's About page.
 
 ---
 

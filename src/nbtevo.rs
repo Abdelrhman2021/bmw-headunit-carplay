@@ -45,7 +45,6 @@ const BACKUP_FILES: [&str; 8] = [
     "/opt/hmi/data/ro/common/widget/generated/Spec_State_Merged.pbw", "/opt/hmi/ID5/data/ro/common/widget/generated/Spec_State_Merged.pbw",
 ];
 const BACKUP_DIRS: [&str; 3] = ["/var/opt/hmi/data/rw/Plugins/CarPlayMenu", "/var/opt/hmi/data/rw/carplaymenu", "/var/opt/carplay-advanced-backups/originals"];
-const ISSUES: &str = "https://github.com/st1ng/nbtevo-carplay-advanced/issues";
 
 /// the start of the error when the head unit could not be told apart yet
 pub(crate) const NOT_YET: &str = "Could not tell yet whether this is an NBT or an NBT EVO";
@@ -64,6 +63,7 @@ pub(crate) fn save_unknown(nbt: &Nbt, error: &str) -> R<()> {
     std::fs::write(&path, format!("NBT CarPlay {} head unit report\n{error}\n\n{seen}", env!("CARGO_PKG_VERSION")))
         .map_err(|e| format!("cannot write {}: {e}", path.display()))?;
     println!("{error}\n\nWhat the head unit says about itself:\n{seen}\nSaved: {}", path.display());
+    crate::say_todo(&format!("{error} {}", crate::explain(error).1));
     Ok(())
 }
 
@@ -290,9 +290,8 @@ fn install(nbt: &Nbt, on: &str, rel: &Release) -> R<()> {
         (false, Some(s)) => println!("  ok      iDrive 5, software {s}, known to the project (checked by hash): full install"),
         (false, None) => {
             println!("  note    iDrive 5 software the project does not list yet (HmiMain3D sha256 {hmi_sum}):");
-            println!("          CarPlay directions in the cluster and HUD only, no change to the HMI program. This app does the full");
-            println!("          install only on a listed software: ask for yours at {ISSUES} with that sha256 (the project's own");
-            println!("          installer, run from a Mac or Linux computer, can scan an unlisted one).");
+            println!("          CarPlay directions in the cluster and HUD only, no change to the HMI program. Nothing for you to do: when the");
+            println!("          project lists this software, a newer version of this app does the full install.");
         }
     }
     // 2. a copy here of every file the run may replace or shadow, before anything is sent (the installer's pre_backup)
