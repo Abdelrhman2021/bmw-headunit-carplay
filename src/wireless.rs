@@ -381,7 +381,8 @@ pub fn start(nbt: &Nbt) -> R<()> {
     installed(nbt)?;
     intact(nbt)?;
     let (h, a) = (at(HOME)?, at(ANIM)?);
-    nbt.run(&format!("trap '' 1; test -x {a}/langas && test ! -f {a}/isjungta && LD_LIBRARY_PATH=/lib:/usr/lib {a}/langas {a} </dev/null >/dev/null 2>&1 & \
+    // "if", not "test && langas &": there the head unit's shell (pdksh) keeps a waiting copy of itself on the SSH channel until langas ends
+    nbt.run(&format!("trap '' 1; if test -x {a}/langas && test ! -f {a}/isjungta; then LD_LIBRARY_PATH=/lib:/usr/lib {a}/langas {a} </dev/null >/dev/null 2>&1 & fi; \
         sh {h}/wireless.sh start"), b"", true)?;
     std::thread::sleep(Duration::from_secs(3));
     let status = nbt.read(&format!("sh {h}/wireless.sh status 2>&1"))?;
