@@ -20,6 +20,11 @@ echo 'SUBSYSTEM=="net", KERNEL=="usb0", ENV{NM_UNMANAGED}="0"' > /etc/udev/rules
 udevadm control --reload
 [ -e /sys/class/net/usb0 ] && nmcli device set usb0 managed yes || true
 
+# the PC or car on the USB cable: no way to the internet through this board, so a PC keeps its own
+mkdir -p /etc/NetworkManager/dnsmasq-shared.d
+printf 'dhcp-host=02:4e:42:54:00:01,set:usb\ndhcp-option=tag:usb,3\ndhcp-option=tag:usb,6\n' \
+    > /etc/NetworkManager/dnsmasq-shared.d/nbt-usb.conf
+
 for c in nbt-br nbt-usb nbt-ap; do
     nmcli connection delete "$c" >/dev/null 2>&1 || true
 done
