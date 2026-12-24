@@ -61,9 +61,41 @@ fn link(ui: &mut egui::Ui, text: &str, url: &str) {
     }
 }
 
+/// where the newest version is: GitHub sends this address on to .../releases/tag/v1.2.3
+const LATEST: &str = "https://github.com/kdrcoding/bmw-headunit-carplay/releases/latest";
+
+#[derive(Clone, PartialEq, Debug)]
+enum Update { Looking, UpToDate, New(String), NoAnswer }
+
+/// what GitHub's answer says about this version; any other page (a hotel's Wi-Fi login) is no answer
+fn update_from(address: &str, mine: &str) -> Update {
+    let parts = |v: &str| v.split('.').map(|n| n.parse::<u32>().ok()).collect::<Option<Vec<_>>>().filter(|v| v.len() == 3);
+    let Some(tag) = address.trim().strip_prefix(LATEST.trim_end_matches("latest")).and_then(|t| t.strip_prefix("tag/v")) else { return Update::NoAnswer };
+    match (parts(tag), parts(mine)) {
+        (Some(new), Some(old)) if new > old => Update::New(tag.to_string()),
+        (Some(_), Some(_)) => Update::UpToDate,
+        _ => Update::NoAnswer,
+    }
+}
+
+/// asks GitHub in the background; only the page is asked for, nothing about this PC or the car is sent
+fn look_for_update(to: &Arc<Mutex<Update>>, ctx: &egui::Context) {
+    *to.lock().unwrap() = Update::Looking;
+    let (to, ctx) = (to.clone(), ctx.clone());
+    std::thread::spawn(move || {
+        let address = crate::test_hook("NBT_TEST_LATEST").or_else(|| {
+            let out = crate::system_cmd(r"System32\curl.exe").args(["-fsS", "-o", "NUL", "-w", "%{redirect_url}", "--connect-timeout", "8", "--max-time", "15", LATEST])
+                .stdin(Stdio::null()).output().ok()?;
+            String::from_utf8(out.stdout).ok()
+        });
+        *to.lock().unwrap() = update_from(&address.unwrap_or_default(), env!("CARGO_PKG_VERSION"));
+        ctx.request_repaint();
+    });
+}
+
 /// About: esysmax.com and where to find us first, then who made what, then the licences (nbt-android-auto's
 /// notice, permission and source link stay open: its permission asks for them in full on the About screen).
-fn about(ui: &mut egui::Ui) {
+fn about(ui: &mut egui::Ui, update: &Arc<Mutex<Update>>) {
     egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
         egui::Frame::group(ui.style()).show(ui, |ui| {
             ui.set_width(ui.available_width());
@@ -72,6 +104,18 @@ fn about(ui: &mut egui::Ui) {
                 ui.label("free installer by");
                 if ui.link(RichText::new("esysmax.com").size(16.0)).on_hover_text(ESYSMAX).clicked() {
                     let _ = crate::system_cmd("explorer.exe").arg(ESYSMAX).spawn();
+                }
+            });
+            ui.horizontal_wrapped(|ui| {
+                let now = update.lock().unwrap().clone();
+                if ui.add_enabled(now != Update::Looking, egui::Button::new("Check for updates")).clicked() {
+                    look_for_update(update, ui.ctx());
+                }
+                match now {
+                    Update::Looking => { ui.label("Looking..."); }
+                    Update::UpToDate => { ui.label("You have the newest version."); }
+                    Update::New(v) => link(ui, &format!("Version {v} is out: download it"), LATEST),
+                    Update::NoAnswer => { ui.label("No answer from GitHub: internet on?"); }
                 }
             });
             ui.horizontal_wrapped(|ui| {
@@ -294,6 +338,7 @@ fn remote_target(addr: &str, code: &str) -> Option<(String, u16, String)> {
 }
 
 struct App {
+    update: Arc<Mutex<Update>>, // is a newer version out
     exe_dir: PathBuf,
     password: String,
     host_key: String,
@@ -887,6 +932,7 @@ impl App {
 
     /// the Apps list: your head unit's add-ons first; the others folded away (before a Check: all of them)
     fn apps_ui(&mut self, ui: &mut egui::Ui, unit: Option<Unit>, ctx: &egui::Context) {
+        let before = self.group;
         // a Check that found the head unit shows its apps; the user can still look at any other
         if unit.is_some() && unit != self.seen_unit {
             self.seen_unit = unit;
@@ -901,6 +947,11 @@ impl App {
             }
         });
         let g = self.group;
+        if g != before {
+            if let Some(p) = default_for(g, &self.password) {
+                self.password = p.into();
+            }
+        }
         ui.add(egui::Label::new(RichText::new(g.note()).weak().size(12.0)).wrap());
         if unit.is_none() && matches!(g, Unit::Nbt | Unit::Evo | Unit::EntryNav2) {
             ui.label(RichText::new("Not sure which head unit? Click Check: the app finds out and shows its apps.").weak().size(12.0));
@@ -1177,6 +1228,9 @@ impl eframe::App for App {
             ui.horizontal(|ui| {
                 ui.heading(RichText::new("NBT CarPlay").size(26.0).strong());
                 ui.label(RichText::new(concat!("v", env!("CARGO_PKG_VERSION"))).size(26.0).strong().color(BLUE));
+                if let Update::New(v) = self.update.lock().unwrap().clone() {
+                    link(ui, &format!("Version {v} is out: download it"), LATEST);
+                }
             });
 
             ui.horizontal(|ui| {
@@ -1187,7 +1241,7 @@ impl eframe::App for App {
                 ui.selectable_value(&mut self.tab, 2, RichText::new("About").size(15.0));
             });
             if self.tab == 2 {
-                about(ui);
+                about(ui, &self.update);
                 return;
             }
             if self.tab == 1 {
@@ -1491,7 +1545,7 @@ pub fn run(exe_dir: PathBuf) {
     }
     let s = Arc::new(Mutex::new(Shared::default()));
     let dir = exe_dir.clone();
-    let app = App { password: Some(saved_password(&exe_dir)).filter(|p| !p.is_empty()).unwrap_or_else(|| crate::DEFAULT_PASSWORD.to_string()), remember: true, host_key: std::env::var("NBT_HOST_KEY").unwrap_or_default(), radxa_key: std::env::var("NBT_RADXA_HOST_KEY").unwrap_or_default(), exe_dir, confirm: None, close_warned: false, s: s.clone(), auto: None, tab: 0, wifi: String::new(), wifi_pw: String::new(), remote_addr: String::new(), remote_code: String::new(),
+    let app = App { update: Arc::new(Mutex::new(Update::UpToDate)), password: Some(saved_password(&exe_dir)).filter(|p| !p.is_empty() && p != crate::ENTRYNAV2_PASSWORD).unwrap_or_else(|| crate::DEFAULT_PASSWORD.to_string()), remember: true, host_key: std::env::var("NBT_HOST_KEY").unwrap_or_default(), radxa_key: std::env::var("NBT_RADXA_HOST_KEY").unwrap_or_default(), exe_dir, confirm: None, close_warned: false, s: s.clone(), auto: None, tab: 0, wifi: String::new(), wifi_pw: String::new(), remote_addr: String::new(), remote_code: String::new(),
         card: Ok(String::new()), wifi_auto: true, wifi_read: None, wifi_note: None, show_wifi_pw: crate::test_hook("NBT_GUI_SHOWPW").is_some(), show_password: crate::test_hook("NBT_GUI_SHOWPW").is_some(),
         shot: crate::test_hook("NBT_GUI_SHOT").map(|p| (PathBuf::from(p), crate::test_hook("NBT_GUI_SHOT_REMOTE").is_some(), std::time::Instant::now())), shot_sent: false,
         en_carplay: crate::test_hook("NBT_GUI_CARPLAY").is_some(), evo_aa: crate::test_hook("NBT_GUI_EVOAA").is_some(), unlock_file: String::new(), cic_cert: String::new(), cic_pkey: String::new(), cic_update: crate::test_hook("NBT_GUI_CICUP").is_some(), cic_rhd: false, cic_carplay: true, app_for: None, app_id: None, group: crate::test_hook("NBT_GUI_GROUP").and_then(|g| g.parse::<usize>().ok()).and_then(|g| Unit::ALL.get(g).copied()).unwrap_or(Unit::Nbt), seen_unit: None,
@@ -1526,6 +1580,9 @@ pub fn run(exe_dir: PathBuf) {
                 keep_packages(s.clone(), cc.egui_ctx.clone(), dir);
             }
             watch_car(s, cc.egui_ctx.clone());
+            if !test || crate::test_hook("NBT_TEST_LATEST").is_some() {
+                look_for_update(&app.update, &cc.egui_ctx);
+            }
             Ok(Box::new(app))
         }),
     );
@@ -1794,6 +1851,16 @@ impl Unit {
     }
 }
 
+/// the default password to show for the picked head unit; None: keep the box (typed, saved or left empty)
+fn default_for(g: Unit, now: &str) -> Option<&'static str> {
+    let d = match g {
+        Unit::Nbt | Unit::Evo => crate::DEFAULT_PASSWORD,
+        Unit::EntryNav2 => crate::ENTRYNAV2_PASSWORD,
+        Unit::Mgu => return None,
+    };
+    [crate::DEFAULT_PASSWORD, crate::ENTRYNAV2_PASSWORD].contains(&now).then_some(d)
+}
+
 /// which head unit the last job saw, from its own lines (None before the first job)
 fn unit_kind(log: &str) -> Option<Unit> {
     if log.contains("NBT EVO head unit") {
@@ -1882,6 +1949,30 @@ mod tests {
         assert_eq!(APPS.iter().filter(|a| a.early()).count(), 20);
         let readme = include_str!("../README.md");
         assert!(readme.matches(EARLY).count() >= 6, "the README names the early-access line at the top and in each iDrive 6/7 section");
+    }
+
+    #[test]
+    fn update_from_githubs_answer() {
+        use super::{update_from, Update};
+        let tag = |v: &str| format!("https://github.com/kdrcoding/bmw-headunit-carplay/releases/tag/v{v}");
+        assert_eq!(update_from(&tag("1.1.10"), "1.1.9"), Update::New("1.1.10".into()));
+        assert_eq!(update_from(&tag("1.1.4"), "1.1.4"), Update::UpToDate);
+        assert_eq!(update_from(&tag("1.1.4"), "1.2.0"), Update::UpToDate); // a test build
+        for bad in ["", "https://hotel.example/login", &tag("1.1"), &tag("1.1.5/../x")] {
+            assert_eq!(update_from(bad, "1.1.4"), Update::NoAnswer, "{bad}");
+        }
+    }
+
+    #[test]
+    fn password_box_follows_the_head_unit() {
+        use super::{default_for, Unit};
+        use crate::{DEFAULT_PASSWORD as NBT, ENTRYNAV2_PASSWORD as EN2};
+        assert_eq!(default_for(Unit::EntryNav2, NBT), Some(EN2));
+        assert_eq!(default_for(Unit::Nbt, EN2), Some(NBT));
+        assert_eq!(default_for(Unit::Evo, EN2), Some(NBT));
+        assert_eq!(default_for(Unit::Mgu, EN2), None);
+        assert_eq!(default_for(Unit::EntryNav2, "my own"), None); // typed or saved: never replaced
+        assert_eq!(default_for(Unit::EntryNav2, ""), None); // left empty on purpose (FeatureInstaller)
     }
 
     #[test]

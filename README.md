@@ -39,6 +39,9 @@ Free for everyone: no licence, no account.
 > list says "Ready for the car without internet" when all are there. Only HUD Plus, the **Open** buttons (other
 > authors' own programs) and the CIC stick download the first time: click them once at home. (Command line: `NBT-CarPlay.exe prefetch`.)
 
+> **Updates (after 1.1.4):** the app looks on GitHub at start and shows a link when a newer version is out (also **About** >
+> **Check for updates**). Nothing about your PC or car is sent, and nothing is installed by itself.
+
 > **SSH closed? Just click Install.** A stock NBT has SSH closed. On an original NBT, **Install** then opens the
 > **Open SSH** tab with the steps: the app puts the built-in HU Tool unlock file on a USB stick, you start Software update
 > in iDrive with the stick in, and as soon as the head unit answers the app makes SSH permanent and installs by itself.
