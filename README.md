@@ -11,7 +11,13 @@ Fault Codes, and the mgu Store with every iDrive 7 / 8 app): [see the list](#mor
 
 Free for everyone: no licence, no account.
 
-> **New in 1.2.5** (fixes by esysmax):
+> **New in 1.2.6** (fixes by esysmax):
+> - **Wireless on the original NBT installs again.** 1.2.4 and 1.2.5 stopped with E38 "Android Auto is running" although it was not.
+> - **iPhone keeps connecting and dropping on the cable:** what helped other owners, [here](#iphone-keeps-connecting-and-dropping-nbt-cable) and in the app under **Fixes**.
+> - **mgu Store (iDrive 7 / 8):** works with its author's new installer.
+> - **Newer versions:** myNBT Apps 1.3.3, ID6 Apps 2.1.2, Android Auto for NBT EVO 1.9.134 and MGU-SSH 1.4.1.
+>
+> **From 1.2.5:**
 > - **Open SSH with the USB stick:** the steps now say 10 minutes and then a restart, with a **Reboot head unit** button right there.
 > - **No sound in CarPlay or Android Auto (NBT):** what to change in the car, [here](#no-sound-in-carplay-or-android-auto-nbt) and in the app under **Fixes**.
 >
