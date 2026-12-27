@@ -1914,8 +1914,9 @@ static APPS: [AppEntry; 26] = [
         Settings > Connections > Wired. It adds its own program files; BMW's software stays as it is, and an older version stays \
         next to the new one. Remove takes its files off and restarts the NBT."),
     app!("app-nbt-wireless", Nbt, "Wireless, no phone cable", "valinet, JayJay3071, nanaisu (nbt-aacp)", UPSTREAM,
-        "Comes with CarPlay + Android Auto above. Needs a USB Wi-Fi stick: TP-Link Archer T3U, T3U Nano, T2U Nano or Mercusys MA30N (only these).",
-        "New and still being tested by owners. SSH must work without the unlock stick (NBT Open SSH page > Make SSH permanent): the Wi-Fi stick needs its USB port. \
+        "Comes with CarPlay + Android Auto above. Needs a USB Wi-Fi stick. Works: TP-Link Archer T2U Nano, T3U, T3U Nano, Mercusys MA30N. Does not work: Archer T2U, T2U Plus, T2U v3, T3U Plus, T2UB Nano.",
+        "New and still being tested by owners. Not sure which stick you have? Put it into this PC: Device Manager > the stick > Properties > Details > Hardware Ids. \
+        Right ones: VID_2357 with PID_011E (T2U Nano), PID_012D (T3U) or PID_012E (T3U Nano), or VID_2C4E with PID_010A (MA30N). SSH must work without the unlock stick (NBT Open SSH page > Make SSH permanent): the Wi-Fi stick needs its USB port. \
         1. Wi-Fi stick straight into the armrest USB port, no hub, and it stays there. 2. Pair the phone with the car's Bluetooth; Bluetooth and Wi-Fi on in the phone. \
         3. Hold BACK, press OPTION, Settings > Connections > Wireless: tick the phone. 4. Wait half a minute. From then on it connects by itself. \
         Boxes sold as \"wireless CarPlay\" do not work in the NBT. The old wireless add-on (nbt-wireless) comes off by itself when you click Install above.",
