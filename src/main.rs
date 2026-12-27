@@ -1071,7 +1071,7 @@ fn check(nbt: &Nbt, on_stick: bool) -> R<()> {
     } else if cplog.is_empty() {
         // an Android phone on USB instead: the iPhone lines would send its owner the wrong way
         if !android && wireless.as_ref().is_none_or(|w| w.usb > 0) {
-            println!("iPhone: never seen on USB since the last start (on the cable)");
+            println!("iPhone: never seen on the cable since the last start");
             if !procs.is_empty() {
                 todo.push("iPhone not seen on the cable. HU Tool USB stick still in? It takes the NBT's only USB port: click Make SSH permanent first (NBT Open SSH page), then stick out (CarPlay runs without it), iPhone in. NBT's own USB port (armrest, not the 12 V socket adapter), a data cable, no hub; iPhone unlocked; Settings > Screen Time > Content & Privacy > Allowed Apps: CarPlay on".into());
             }
