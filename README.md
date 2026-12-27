@@ -19,6 +19,17 @@ Free for everyone: no licence, no account.
 > - **Save logs is safer to share:** street names, phone names and numbers, positions, the VIN, Wi-Fi names and passwords are taken out where the app knows them. Still look through the zip before you post it.
 > - **Install stopped at the same file again and again** ([#64](../../issues/64)): after a lost link big files now go in small pieces.
 > - **Restarting:** some cars do not react to the volume knob. The app now says what to do then.
+> - **Check** no longer says "All good" when the CarPlay service is not running. It says what to do.
+>
+> **Not fixed yet in 1.3.0:**
+> - **HUD arrow cut off at the bottom** ([#67](../../issues/67)) and **no sound with some 2012 / 2013 NBT software:** the CarPlay authors have newer
+>   versions for these, still in testing. We add them when they are ready.
+> - **Wireless drops, or does not come back after you change a setting** ([#61](../../issues/61), [#69](../../issues/69)): the new CarPlay version may help, nobody has confirmed it.
+> - **iPhone keeps dropping on the cable:** the steps under **Fixes** help some cars, not all.
+> - **CarPlay does not show up after the install** ([#71](../../issues/71), [#73](../../issues/73)): often the coding, Check tells you which. Some cars are still unsolved.
+> - **CIC: CarPlay stops after 40 to 60 minutes** ([#74](../../issues/74)). **MINI F56: "No signal" for some seconds at the start** ([#65](../../issues/65)).
+> - **EntryNav2 with full storage** ([#35](../../issues/35), [#72](../../issues/72)). **SSH that no unlock opens** ([#76](../../issues/76)).
+> - **Never tried in a real car yet:** this version was tested on simulated head units only.
 >
 > **From 1.2.6** (fixes by esysmax):
 > - **Wireless on the original NBT installs again.** 1.2.4 and 1.2.5 stopped with E38 "Android Auto is running" although it was not.

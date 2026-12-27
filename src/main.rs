@@ -1058,6 +1058,10 @@ fn check(nbt: &Nbt, on_stick: bool) -> R<()> {
     if line("GUARDRAM ") == Some("blocked") {
         todo.push("the restart guard started the head unit WITHOUT CarPlay this time (3 quick restarts with the phone in): unplug the phone, click Reboot head unit, plug the phone in once iDrive has started".into());
     }
+    // "Service running: no" and then "All good" sent the owner looking at the phone and the cable
+    if running.is_some() && procs.is_empty() && line("GUARDRAM ") != Some("blocked") && !out.contains("DISABLED") {
+        todo.push("the CarPlay service is not running: wait 2 minutes after iDrive has started, then click Check again. Still not: click Reboot head unit once; still the same after that: click Install again".into());
+    }
     if out.contains("DISABLED") {
         todo.push("the project is switched off (file 'disabled'): run install to switch it on".into());
     }
