@@ -865,7 +865,7 @@ impl App {
                 }
                 step(ui, "3", "In the car: ignition on, ENET cable in, stick into the NBT's USB port (armrest), iDrive > Settings > \
                     Software update > Update software. iDrive then says \"Operation currently not available\" (or another error): normal. \
-                    Leave the stick in for 10 minutes, ignition on. Then, stick still in, click Reboot head unit (or hold the volume knob about 30 seconds) and wait 2 minutes. \
+                    Leave the stick in for 10 minutes, ignition on. Then, stick still in, click Reboot head unit (or hold the volume knob about 30 seconds; some cars do not react to that) and wait 2 minutes. \
                     Not \"ready\" under step 4 after 5 minutes: do step 3 again. Still not: 30 minutes with the ignition on, no reboot \
                     (one owner's NBT needed that). Some NBT software does not take the stick.");
                 self.button(ui, "reboot", "Reboot head unit", true, ctx);
@@ -1931,7 +1931,8 @@ static APPS: [AppEntry; 26] = [
     app!("app-nbt-off", Nbt, "NBT restarts again and again", "esysmax", ESYSMAX,
         "First take the phone and the Wi-Fi stick out. Still restarting? Make this USB stick: with it in, iDrive starts without CarPlay.",
         "A FAT32 USB stick into this laptop, then the button: it adds one small file (disable_aacp.txt) and changes nothing else on the stick. In the car: stick into \
-        the NBT's USB port, hold the volume knob until iDrive goes off and starts again. Then click Remove. Its authors have \
+        the NBT's USB port, then click Reboot head unit (ENET cable, needs no SSH) or hold the volume knob until iDrive goes off and starts again. \
+        No reaction? Lock the car, key away, 10 to 30 minutes. Then click Remove. Its authors have \
         not tried this stick in a car yet; without USB sticks and phone Remove works too as soon as iDrive stays on for a minute.",
         new: true, btn: Btn::Open("off-stick", "Make emergency stick")),
     app!("app-nbt-knob", Nbt, "iDrive controller fix", "esysmax", ESYSMAX,

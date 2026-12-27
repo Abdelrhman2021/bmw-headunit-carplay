@@ -264,7 +264,7 @@ fn save_logs(nbt: &Nbt, target: &PathBuf) -> R<()> {
     let opt = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
     let mut add = |name: &str, data: &[u8]| -> R<()> {
         zip.start_file(name, opt).map_err(|e| e.to_string())?;
-        zip.write_all(data).map_err(|e| e.to_string())
+        zip.write_all(&crate::privacy::scrub(data)).map_err(|e| e.to_string())
     };
     let mut count = 0;
     for p in &paths {
@@ -280,6 +280,7 @@ fn save_logs(nbt: &Nbt, target: &PathBuf) -> R<()> {
     add("overview.txt", &overview)?;
     zip.finish().map_err(|e| e.to_string())?;
     println!("{count} log files saved: {}", target.display());
+    println!("{}", crate::PRIVACY_NOTE);
     Ok(())
 }
 

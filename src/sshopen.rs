@@ -196,7 +196,8 @@ pub(crate) fn off_stick(o: &Opts) -> R<()> {
     // never cuts an existing file: only the name counts
     std::fs::OpenOptions::new().append(true).create(true).open(&target).and_then(|f| f.sync_all()).map_err(|e| format!("Cannot write {}: {e}", target.display()))?;
     println!("Emergency stick ready: {} (nothing else on the stick was changed). Eject it.", target.display());
-    println!("In the car: phone out, this stick into the NBT's USB port, then hold the volume knob until iDrive goes off and starts again.");
+    println!("In the car: phone out, this stick into the NBT's USB port, then restart it: click Reboot head unit (ENET cable in, needs no SSH), or hold the volume knob until iDrive goes off and starts again.");
+    println!("{}", crate::NO_REACTION);
     println!("While the stick is in, iDrive starts without CarPlay. Then click Remove, or Install again. Stick out and restart: CarPlay starts as before.");
     Ok(())
 }

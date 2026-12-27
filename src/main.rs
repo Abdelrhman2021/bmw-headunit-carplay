@@ -17,6 +17,7 @@ mod entrynav2;
 mod extras;
 mod gui;
 mod nbtevo;
+mod privacy;
 mod radxa;
 mod sdcard;
 mod sshopen;
@@ -488,7 +489,18 @@ return Err("Login failed: the head unit did not accept this root password. The a
     fn upload(&self, path: &str, data: &[u8]) -> R<()> {
         let tmp = q(&format!("{path}.tmp"))?;
         // big files over a slow remote link: at least 20 KB/s before it counts as a dropped link
-        let (code, out) = self.run_t(&format!("cat > {tmp} && cksum {tmp}"), data, false, 180 + data.len() as u64 / 20_000)?;
+        let (code, out) = if data.len() > PIECE && SMALL_PIECES.load(std::sync::atomic::Ordering::Relaxed) {
+            let mut code = 0;
+            for (i, piece) in data.chunks(PIECE).enumerate() {
+                code = self.run(&format!("cat {} {tmp}", if i == 0 { ">" } else { ">>" }), piece, false)?.0;
+                if code != 0 {
+                    break;
+                }
+            }
+            if code == 0 { self.run_t(&format!("cksum {tmp}"), b"", false, 180)? } else { (code, Vec::new()) }
+        } else {
+            self.run_t(&format!("cat > {tmp} && cksum {tmp}"), data, false, 180 + data.len() as u64 / 20_000)?
+        };
         let ok = match parse_cksum(&out).into_values().next() {
             // a cksum that counts differently is no failure: then the full read-back decides
             Some(sum) => sum == (posix_cksum(data), data.len()) || self.run(&format!("cat {tmp}"), b"", false)?.1 == data,
@@ -552,6 +564,13 @@ fn name_of(p: &str) -> &str {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
+
+pub(crate) const PRIVACY_NOTE: &str = "Street names, phone names and numbers, positions, the VIN, Wi-Fi names and passwords are taken out where the app knows them. Please still look through the zip before you post it.";
+/// some cars do not react to the button at all (owners' reports, 26 Dec 2026)
+const NO_REACTION: &str = "Nothing happens? Some cars do not react to it: lock the car, keep the key away until it sleeps (10 to 30 minutes), then ignition on.";
+/// set after a lost link: big files then go in small pieces (issue 64: one 1 MB file stalled at the same place on every try)
+static SMALL_PIECES: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+const PIECE: usize = 64 * 1024;
 
 /// Checks it is an original NBT; with `write`, also creates our folders and proves they are writable.
 const MARGIN_KB: u64 = 30 * 1024; // never leave the HMI data partition with less than this
@@ -1049,7 +1068,7 @@ fn check(nbt: &Nbt, on_stick: bool) -> R<()> {
         todo.push("an install or uninstall of the authors' own installer waits for the next start: reboot the head unit once".into());
     }
     match (running, line("BOOTED ")) {
-        (None, _) => todo.push("no slot started this boot: reboot the head unit once. Still this after a reboot? iDrive does not load CarPlay: code HU_NBT REMOTE_HMI = aktiv (E-Sys MAX or any coding tool; save the old coding first), reboot; TERMINAL_UI = aktiv too if your NBT has it, but never force it; still nothing: add 6NR to the FA and code HU_NBT again".into()),
+        (None, _) => todo.push("no slot started this boot: click Reboot head unit once (ignition off and on is not enough). Still this after a reboot? iDrive does not load CarPlay: code HU_NBT REMOTE_HMI = aktiv (E-Sys MAX or any coding tool; save the old coding first), reboot; TERMINAL_UI = aktiv too if your NBT has it, but never force it; still nothing: add 6NR to the FA and code HU_NBT again".into()),
         (Some(r), Some(b)) => {
             let installed = line(&format!("SLOT_{r}")).unwrap_or("").split_whitespace().next().unwrap_or("");
             if r != selected || (!installed.is_empty() && !b.contains(installed)) {
@@ -1142,7 +1161,7 @@ fn save_logs(nbt: &Nbt, target: &PathBuf) -> R<()> {
     let opt = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
     let mut add = |name: &str, data: &[u8]| -> R<()> {
         zip.start_file(name, opt).map_err(|e| e.to_string())?;
-        zip.write_all(data).map_err(|e| e.to_string())
+        zip.write_all(&crate::privacy::scrub(data)).map_err(|e| e.to_string())
     };
     let mut count = 0;
     for p in &sources {
@@ -1171,6 +1190,7 @@ fn save_logs(nbt: &Nbt, target: &PathBuf) -> R<()> {
     }
     zip.finish().map_err(|e| e.to_string())?;
     println!("{count} log files saved: {}", target.display());
+    println!("{}", crate::PRIVACY_NOTE);
     Ok(())
 }
 
@@ -1189,6 +1209,7 @@ fn ssh_reboot(nbt: &Nbt) -> R<bool> {
         Err(e) if e.starts_with(LINK) => {
             // the link drops as the unit goes down (or nbt_reset hung)
             println!("If the screen did not restart within a minute: hold the NBT's power button about 30 s.");
+            println!("{NO_REACTION}");
             Ok(true)
         }
         Ok((c, out)) => Err(format!("nbt_reset failed ({c}): {}", String::from_utf8_lossy(&out).trim())),
@@ -2254,6 +2275,7 @@ fn run(o: &Opts) -> R<()> {
                     Ok(nbt) => break nbt,
                     Err(e) if attempt < TRIES && (e.starts_with(LINK) || e.starts_with("Read-back mismatch") || e.starts_with("No connection")
                         || e.starts_with("SSH handshake failed")) => {
+                        SMALL_PIECES.fetch_or(e.starts_with(LINK), std::sync::atomic::Ordering::Relaxed);
                         println!("\n{e}\nResuming (try {} of {TRIES}) - files already written are kept ...", attempt + 1);
                         std::thread::sleep(Duration::from_secs(3));
                         // a head unit that restarted needs up to 3 minutes before its SSH answers again
@@ -2272,7 +2294,7 @@ fn run(o: &Opts) -> R<()> {
             println!("Took {:.1} s", start.elapsed().as_secs_f32());
             if let Err(e) = reboot_now(&nbt) {
                 println!("\nCarPlay is installed. Only the automatic reboot did not work ({e}).");
-                println!("Reboot it yourself: hold the NBT's power (volume) button about 30 s until the screen restarts.");
+                println!("Reboot it yourself: hold the NBT's power (volume) button about 30 s until the screen restarts.\n{NO_REACTION}");
             }
             if port == stick {
                 // SSH lives only on the stick until Make SSH permanent stored it: pulling the stick first locks the user out
@@ -2291,7 +2313,7 @@ fn run(o: &Opts) -> R<()> {
             }
             if let Err(e) = reboot_now(&nbt) {
                 println!("\nRemoved. Only the automatic reboot did not work ({e}).");
-                println!("Reboot it yourself: hold the NBT's power (volume) button about 30 s until the screen restarts.");
+                println!("Reboot it yourself: hold the NBT's power (volume) button about 30 s until the screen restarts.\n{NO_REACTION}");
             }
             Ok(())
         }
@@ -2302,7 +2324,7 @@ fn run(o: &Opts) -> R<()> {
             if sshopen::online_fix(&nbt, o.action == "online-undo", port == stick)? {
                 if let Err(e) = reboot_now(&nbt) {
                     println!("\nDone. Only the automatic restart did not work ({e}).");
-                    println!("Restart it yourself: hold the volume knob until iDrive goes off and starts again (about 30 s).");
+                    println!("Restart it yourself: hold the volume knob until iDrive goes off and starts again (about 30 s).\n{NO_REACTION}");
                 }
                 if o.action == "online-fix" {
                     println!("Then give the car a few minutes with the ignition on: My BMW, remote lock and the clock should come back by themselves.");
@@ -2316,7 +2338,7 @@ fn run(o: &Opts) -> R<()> {
             if knob_fix(&nbt, o.action == "knob-unfix")? {
                 if let Err(e) = reboot_now(&nbt) {
                     println!("\nDone. Only the automatic restart did not work ({e}).");
-                    println!("Restart it yourself: hold the volume knob until iDrive goes off and starts again (about 30 s).");
+                    println!("Restart it yourself: hold the volume knob until iDrive goes off and starts again (about 30 s).\n{NO_REACTION}");
                 }
             }
             Ok(())
@@ -2368,7 +2390,7 @@ pub(crate) fn explain(e: &str) -> (u16, &'static str) {
         (61, "Card back in this laptop, Make SD card, then steps 2 and 3 again.")
     } else if e.starts_with("No gateway answered") {
         (19, "The laptop does not see the car: ENET cable in at both ends, ignition on, wait until iDrive has started, then click again. \
-         Only wanted to restart it? Hold the head unit's power button about 30 s until the screen restarts.")
+         Only wanted to restart it? Hold the head unit's power button about 30 s until the screen restarts, or lock the car and keep the key away until it sleeps (10 to 30 minutes).")
     } else if has("CIC") || starts("CarPlay was not fully removed") || has("PEM private key") || has("Install CarPlay was not chosen") || has("MFi") || has("certificate") || has("identity.pk8") {
         // the CIC page: the line above says what to do; no "send logs" (the user fixes it himself)
         (50, "Do what the line above says. More answers: CIC page > Common problems and answers.")
@@ -2416,7 +2438,7 @@ pub(crate) fn explain(e: &str) -> (u16, &'static str) {
          again. Don't know it? Do NBT Open SSH's steps 1-3 and leave the stick in: the app then uses the stick's SSH.")
     } else if has("No SSH settings matched") {
         (18, "The head unit's SSH answers but closes every connection. Restart the head unit: hold the volume knob until iDrive goes off and \
-         starts again, wait 2 minutes, then click again. SSH from the USB stick (port 31)? Make the stick again on the NBT Open SSH page and \
+         starts again (no reaction? Lock the car, key away, 10 to 30 minutes), wait 2 minutes, then click again. SSH from the USB stick (port 31)? Make the stick again on the NBT Open SSH page and \
          do its steps 3 and 4 once more.")
     } else if e.starts_with(LINK) || e.starts_with("SSH handshake") {
         (18, "The connection to the head unit dropped (cable moved, laptop asleep, ignition off, or the head unit restarted). \
@@ -2432,7 +2454,8 @@ pub(crate) fn explain(e: &str) -> (u16, &'static str) {
         (20, "This is not an original NBT (iDrive 4) the CarPlay package runs on (it needs the NBT's own video and media parts). \
          NBT EVO and EntryNav2 are found by themselves. iDrive only just started? Wait 2 minutes and click Check.")
     } else if has("gateway") || e.starts_with("nbt_reset failed") || has("refused the reset") || has("reboot failed") || starts("restart failed") || has("HSFZ") {
-        (19, "The restart did not go through. Restart it by hand: hold the head unit's power button about 30 s until the screen restarts.")
+        (19, "The restart did not go through. Restart it by hand: hold the head unit's power button about 30 s until the screen restarts. \
+         Some cars do not react to it: lock the car, keep the key away until it sleeps (10 to 30 minutes), then ignition on.")
     } else if e.starts_with("Command failed") || starts("Cannot write") && has("(code ") || e.starts_with("Read-back mismatch")
         || e.starts_with("Could not remove") || has("read-only") || has("could not be made writable") {
         (30, "The head unit did not take a write. Click the same button again first. The same answer? Click Reboot head unit, wait until iDrive \

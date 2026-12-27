@@ -403,7 +403,7 @@ fn save_logs(nbt: &Nbt, on: &str, rel: &Release, target: &PathBuf) -> R<()> {
     let opt = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
     let mut add = |name: &str, data: &[u8]| -> R<()> {
         zip.start_file(name, opt).map_err(|e| e.to_string())?;
-        zip.write_all(data).map_err(|e| e.to_string())
+        zip.write_all(&crate::privacy::scrub(data)).map_err(|e| e.to_string())
     };
     add("status.txt", status.as_bytes())?;
     add("inventory.txt", inventory(nbt, on).as_bytes())?;
@@ -416,6 +416,7 @@ fn save_logs(nbt: &Nbt, on: &str, rel: &Release, target: &PathBuf) -> R<()> {
     }
     zip.finish().map_err(|e| e.to_string())?;
     println!("{count} log files saved: {}", target.display());
+    println!("{}", crate::PRIVACY_NOTE);
     Ok(())
 }
 

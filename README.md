@@ -16,6 +16,9 @@ Free for everyone: no licence, no account.
 > - **iPhone on the cable:** the package's authors fixed iPhones that dropped off before "Trust".
 > - **After the update tick your phone once** in the car: [how](#carplay-stays-away-after-an-update-nbt). Your settings stay, and the version before stays next to the new one.
 > - **By esysmax:** Check says when no phone is ticked or the Wi-Fi stick is not a supported one, an emergency USB stick for an [NBT that restarts again and again](#the-nbt-restarts-again-and-again), and the wireless logs in Save logs.
+> - **Save logs is safer to share:** street names, phone names and numbers, positions, the VIN, Wi-Fi names and passwords are taken out where the app knows them. Still look through the zip before you post it.
+> - **Install stopped at the same file again and again** ([#64](../../issues/64)): after a lost link big files now go in small pieces.
+> - **Restarting:** some cars do not react to the volume knob. The app now says what to do then.
 >
 > **From 1.2.6** (fixes by esysmax):
 > - **Wireless on the original NBT installs again.** 1.2.4 and 1.2.5 stopped with E38 "Android Auto is running" although it was not.
@@ -103,7 +106,7 @@ debug serial port; here they run over the SSH the HU Tool stick opens, so no ser
    removable USB drive, never a disk in the laptop. A stick already empty and FAT32 is not reformatted.
 3. In the car: ignition on, ENET cable in, stick into the NBT's USB port, iDrive > Settings > Software update >
    Update software. iDrive then says "Operation currently not available" (or another error): normal. Leave the stick
-   in for 10 minutes, ignition on. Then click **Reboot head unit** (same page; or hold the volume knob about 30 seconds), stick still in. About 2 minutes later
+   in for 10 minutes, ignition on. Then click **Reboot head unit** (same page; or hold the volume knob about 30 seconds, some cars do not react to that), stick still in. About 2 minutes later
    SSH answers on port 31 and the app finds it. No green light after 5 minutes: do this step again. Still nothing: leave the stick in with the ignition on for 30 minutes, no restart (one
    owner's NBT needed that).
 4. **Make SSH permanent**: the app types the guide's lines in `sysetshell` (`connect`, `login Diagnose`,
@@ -176,7 +179,9 @@ Since 1.3.0 the NBT uses only phones you ticked. Do it once per phone: phone in,
 
 1. Phone and Wi-Fi stick out of the USB port. Most owners' restarts came only with a phone in.
 2. Still restarting? In the app: **Fixes** > *NBT restarts again and again* > **Make emergency stick**. It puts one small file
-   (`disable_aacp.txt`) on a FAT32 USB stick. Stick into the NBT, hold the volume knob until iDrive goes off and starts again: with the
+   (`disable_aacp.txt`) on a FAT32 USB stick. Stick into the NBT, then click **Reboot head unit**
+   (ENET cable in, needs no SSH) or hold the volume knob until iDrive goes off and starts again. Some cars do not react to the
+   knob: lock the car, keep the key away for 10 to 30 minutes, then ignition on. With the
    stick in, it starts without CarPlay. Then click **Remove**. The CarPlay authors have not tried this stick in a car yet.
 3. A new version that crashes in its first 2 minutes is not started again by itself: the NBT goes back to the version before.
 
@@ -291,7 +296,8 @@ car over the NBT's own Bluetooth, then picture and sound go over a small USB Wi-
 | Mercusys MA30N (AC1300 Nano) | `2c4e:010a` |
 | TP-Link Archer T2U Nano (AC600): slower, enough for CarPlay | `2357:011e` |
 
-**Not:** Archer T2U, T2U v3, T2U Plus, T3U Plus, T2UB Nano (that one is for a CIC), TX10UB Nano, T600UB Nano, TL-WN823N, TX1U. Boxes sold as
+**Not:** Archer T2U, T2U v3, T2U Plus, T3U Plus, T2UB Nano (that one is for a CIC), TX10UB Nano, T600UB Nano, TL-WN823N, TX1U.
+(T2U Plus and T2U v3: a later CarPlay version will take them; its authors are still testing it.) Boxes sold as
 "wireless CarPlay" do not work with an iPhone in the NBT either. Not sure what you have? Stick into a Windows PC > Device Manager > its
 Properties > Details > Hardware Ids.
 
@@ -614,7 +620,7 @@ car and SSH by itself and says which one it is (E11 to E15).
 | E16 | Wrong root password | Type the password that came with your SSH unlock |
 | E17 | Another head unit than the SSH key given | Clear the SSH key field if the head unit was changed |
 | E18 | The connection dropped, or is only now ready | Ignition on, wait until iDrive has started, same button again |
-| E19 | The restart did not go through | Hold the head unit's power button about 30 seconds |
+| E19 | The restart did not go through | Hold the head unit's power button about 30 seconds. No reaction? Lock the car, key away, 10 to 30 minutes |
 | E20 | This head unit cannot run the NBT package | Click Check and use the apps for your head unit |
 | E21 | NBT EVO without iDrive 5 / 6 software | No app here for it |
 | E22 | A head unit this app does not know | Wait 2 minutes, Check again; otherwise no app here for it |
