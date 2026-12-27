@@ -9,13 +9,16 @@ Thank you to every author below.
 
 PolyForm Noncommercial License 1.0.0: https://polyformproject.org/licenses/noncommercial/1.0.0
 
-1. NBT Android Auto / CarPlay (original NBT)
-   project: https://github.com/JayJay3071/nbt-android-auto  (release v2026.12.14)
-   file:    NBT-AndroidAuto-Python-2026.12.14.zip
-   sha256:  8d73e42c5c69e4403a22ba83c05d0fe87f92498b71c0b85ef2bce10c5dd96aea
-   licence: PolyForm Noncommercial 1.0.0 for the binary release; Valentin Radu's GPL-3.0-only programs under his
-            Additional Permission for Binary Releases; nbt_carplay (with FAAD2) GPL-3.0. See its LICENSE.md, NOTICE.md.
+1. NBT Android Auto / CarPlay, by cable and wireless (original NBT)
+   project: https://github.com/valinet/nbt-aacp  (release v2026.12.25.154-0d6c4616)
+   file:    NBT-AndroidAuto-Installer-2026.12.25.154-0d6c4616-python.zip
+   sha256:  f8a397a5ad32abea1086c9c0bcce84035cc0093f1bfc6d5bfe4f18593c0bb464
+   licence: PolyForm Noncommercial 1.0.0; the parts its notices name (nbt_carplay, nbt_decoder and others) GPL-3.0. The
+            archive does not carry them: its notices are in nbt-aacp-NOTICE.md next to this file, word for word, the
+            GPL-3.0 text is the LICENSE file one folder up, and the complete source of this release is
+            https://github.com/valinet/nbt-aacp/tree/0d6c461679ddca6cda108250052e19281848de7a
    Required Notice: Copyright (c) 2026 the NBT Android Auto contributors
+   Required Notice: Copyright (c) 2026 nanaisu - NBT-AAD (https://github.com/Sq00ky/Supra-iDrive6-Android-Auto)
    Required Notice: Copyright (c) 2026 Valentin Radu <valentin.radu@valinet.ro>
    Required Notice: Copyright (c) 2026 JayJay3071 and the NBT Android Auto contributors
 
@@ -88,13 +91,3 @@ PolyForm Noncommercial License 1.0.0: https://polyformproject.org/licenses/nonco
    LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
    OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
    SOFTWARE.
-
-7. nbt-wireless, wireless CarPlay and Android Auto (original NBT)
-   project: https://github.com/aurimelisprojects/nbt-wireless  (release v2026.12.25)
-   file:    nbt-wireless-v2026.12.25.zip
-   sha256:  54d71c44969eb1c65a31bf462a5a6c4a89fd1d69e4ad979a2ab0ad46037d6035
-   licence: PolyForm Noncommercial 1.0.0, some parts GPL-3.0-only, with rtw88 (BSD-3-Clause) and lwIP (BSD). See its
-            LICENSE, NOTICE.md and licenses folder. Selling it needs its author's written permission.
-   Required Notice: Copyright (c) 2026 the nbt-wireless contributors
-   Required Notice: Copyright (c) 2026 the NBT Android Auto contributors
-   Required Notice: Copyright (c) 2026 nanaisu - NBT-AAD (https://github.com/Sq00ky/Supra-iDrive6-Android-Auto)

@@ -1,6 +1,6 @@
 # NOTICE
 
-**NBT CarPlay** is made and published by esysmax (<https://esysmax.com>) as a free installer. It is based on nbt-android-auto by JayJay3071, Valentin Radu, nanaisu: <https://github.com/JayJay3071/nbt-android-auto>.
+**NBT CarPlay** is made and published by esysmax (<https://esysmax.com>) as a free installer. It is based on nbt-android-auto by JayJay3071, Valentin Radu, nanaisu: <https://github.com/JayJay3071/nbt-android-auto>, today <https://github.com/valinet/nbt-aacp>.
 
 ## This installer
 
@@ -25,34 +25,18 @@ It is not covered by this program's GPL-3.0 licence and stays its author's work.
 ## The CarPlay package (not part of this program)
 
 This program does not contain the CarPlay / Android Auto package. When the package is not on the PC yet, the
-installer downloads the official release zip of nbt-android-auto from its GitHub release:
+installer downloads the official release zip of nbt-aacp (nbt-android-auto) from its GitHub release:
 
-- release: <https://github.com/JayJay3071/nbt-android-auto/releases/tag/v2026.12.14>
-- file: `NBT-AndroidAuto-Python-2026.12.14.zip`
-- sha256: `8d73e42c5c69e4403a22ba83c05d0fe87f92498b71c0b85ef2bce10c5dd96aea` (as listed in that release's
-  SHA256SUMS.txt)
+- release: <https://github.com/valinet/nbt-aacp/releases/tag/v2026.12.25.154-0d6c4616>
+- file: `NBT-AndroidAuto-Installer-2026.12.25.154-0d6c4616-python.zip`
+- sha256: `f8a397a5ad32abea1086c9c0bcce84035cc0093f1bfc6d5bfe4f18593c0bb464`
+- source: <https://github.com/valinet/nbt-aacp/tree/0d6c461679ddca6cda108250052e19281848de7a>
 
-The installer refuses any other file. It installs the package byte for byte as released, unmodified and
-unencrypted, with its About page and notices unchanged. The package is under its own licences: the PolyForm
-Noncommercial License 1.0.0 for the binary release, with Valentin Radu's GPL-3.0-only programs under his
-Additional Permission for Binary Releases. Its `nbt_carplay` (with FAAD2) is GPL-3.0. See the package's
-LICENSE.md and NOTICE.md.
-
-## nbt-wireless (not part of this program)
-
-For wireless CarPlay and Android Auto on the original NBT the installer puts nbt-wireless by aurimelisprojects on it
-(<https://github.com/aurimelisprojects/nbt-wireless>). It is not part of this program: the installer takes the
-project's official release zip (from its packages folder, or downloaded) and refuses any other file.
-
-- release: <https://github.com/aurimelisprojects/nbt-wireless/releases/tag/v2026.12.25>
-- file: `nbt-wireless-v2026.12.25.zip`
-- sha256: `54d71c44969eb1c65a31bf462a5a6c4a89fd1d69e4ad979a2ab0ad46037d6035`
-
-Its files are sent unchanged. `src/wireless.rs` puts them on the head unit: written in Rust for this program, with the same
-places, settings and safety order as the project's `install.py`, which is not included. nbt-wireless is licensed under the PolyForm Noncommercial License 1.0.0
-(<https://polyformproject.org/licenses/noncommercial/1.0.0>), some of its parts under the GNU General Public License v3.0
-(listed in its NOTICE): any noncommercial use; selling it, or a product or service that contains or installs it, needs its
-author's written permission.
+The installer refuses any other file. It installs the package's files byte for byte as released, with its About page and
+notices unchanged. Two of them are left out, as the package's own installer does by default: `/var/opt/sys/srm.cfg` and
+`/var/opt/sys/libnbt_aa_guard.so` ("Install with SRM"). The package is under its own licences: the PolyForm Noncommercial
+License 1.0.0, and the GNU General Public License version 3 for the parts its notices name (among them `nbt_carplay` and
+`nbt_decoder`). Its notices, word for word: [notices/nbt-aacp-NOTICE.md](notices/nbt-aacp-NOTICE.md).
 
 ## The EntryNav2 Android Auto package (not part of this program)
 
@@ -197,7 +181,7 @@ Each is its project's official release, checked against its sha256 and never cha
 
 ## The packages folder of the release zip
 
-The release zip also carries the NBT, nbt-wireless, NBT EVO (two) and EntryNav2 (two) packages above and the three
+The release zip also carries the NBT, NBT EVO (two) and EntryNav2 (two) packages above and the three
 EntryNav-Apps archives in a folder of their own (`packages`), each the official
 release byte for byte, unchanged, with its sha256 checked by the app, so every Install works in the car without
 internet. They are not part of this program and not under its GPL licence: they are passed on free of charge, for
@@ -214,7 +198,7 @@ Required Notice: Copyright (c) 2026 JayJay3071 and the NBT Android Auto contribu
 
 Required Notice: Copyright (c) 2026 nanaisu - NBT-AAD (https://github.com/Sq00ky/Supra-iDrive6-Android-Auto)
 
-Source of the GPL-3.0-only contributions: <https://github.com/JayJay3071/nbt-android-auto>
+Source of the GPL-3.0-only contributions: <https://github.com/JayJay3071/nbt-android-auto> and <https://github.com/valinet/nbt-aacp>
 
 The full text of Valentin Radu's Additional Permission for Binary Releases is in
 [notices/PERMISSION-valinet-binary-releases.txt](notices/PERMISSION-valinet-binary-releases.txt), unmodified.

@@ -11,7 +11,13 @@ Fault Codes, and the mgu Store with every iDrive 7 / 8 app): [see the list](#mor
 
 Free for everyone: no licence, no account.
 
-> **New in 1.2.6** (fixes by esysmax):
+> **New in 1.3.0:** the newest CarPlay + Android Auto for the original NBT (2026.12.25.154, by valinet, JayJay3071 and nanaisu).
+> - **Wireless is built in**, for iPhone and Android, with four USB Wi-Fi sticks: [which ones and how](#wireless-on-the-original-nbt-experimental). The old wireless add-on comes off by itself.
+> - **iPhone on the cable:** the package's authors fixed iPhones that dropped off before "Trust".
+> - **After the update tick your phone once** in the car: [how](#carplay-stays-away-after-an-update-nbt). Your settings stay, and the version before stays next to the new one.
+> - **By esysmax:** Check says when no phone is ticked or the Wi-Fi stick is not a supported one, an emergency USB stick for an [NBT that restarts again and again](#the-nbt-restarts-again-and-again), and the wireless logs in Save logs.
+>
+> **From 1.2.6** (fixes by esysmax):
 > - **Wireless on the original NBT installs again.** 1.2.4 and 1.2.5 stopped with E38 "Android Auto is running" although it was not.
 > - **iPhone keeps connecting and dropping on the cable:** what helped other owners, [here](#iphone-keeps-connecting-and-dropping-nbt-cable) and in the app under **Fixes**.
 > - **mgu Store (iDrive 7 / 8):** works with its author's new installer.
@@ -151,26 +157,39 @@ CarPlay goes round and round: switching the iPhone, connecting, checking, starti
 
 1. **Update the iPhone.** Several reports are from iOS 27.2.1; for one of those owners iOS 27.3 ended it, for another it did not.
 2. **A very short data cable** (about 20 cm), straight into the armrest USB port, no hub, no extension. This helped most often.
-3. On the car's screen, CarPlay's settings > **Advanced** > tick **Charge iPhone with 500 mA instead of 1 A**, plug in again.
+3. On the car's screen hold **BACK**, press **OPTION**, **Settings** > **Connections** > **Wired** > tick **Limit supplied power for connected device**, plug in again.
 
 Still? Try once more, click **Check**, then **Save logs**, and attach the file to an issue here.
 
 ### No sound in CarPlay or Android Auto (NBT)
 
-On the car's screen, open CarPlay's settings, change the audio source from F3 to F6, then **Reboot head unit**. This
-helped owners in [#44](../../issues/44) and [#43](../../issues/43). On some older NBT software it does not
+On the car's screen hold **BACK**, press **OPTION**, then **Settings** > **Sound** > **Playback method**: choose **Legacy (F6)**, then
+**Reboot head unit**. This helped owners in [#44](../../issues/44) and [#43](../../issues/43). On some older NBT software it does not
 ([#21](../../issues/21)), and there is no fix for that yet.
+
+### CarPlay stays away after an update (NBT)
+
+Since 1.3.0 the NBT uses only phones you ticked. Do it once per phone: phone in, hold **BACK**, press **OPTION**, then
+**Settings** > **Connections** > **Wired** (or **Wireless**) and tick it. The Radxa board counts as a phone on the cable: tick it too.
+
+### The NBT restarts again and again
+
+1. Phone and Wi-Fi stick out of the USB port. Most owners' restarts came only with a phone in.
+2. Still restarting? In the app: **Fixes** > *NBT restarts again and again* > **Make emergency stick**. It puts one small file
+   (`disable_aacp.txt`) on a FAT32 USB stick. Stick into the NBT, hold the volume knob until iDrive goes off and starts again: with the
+   stick in, it starts without CarPlay. Then click **Remove**. The CarPlay authors have not tried this stick in a car yet.
+3. A new version that crashes in its first 2 minutes is not started again by itself: the NBT goes back to the version before.
+
+Until 1.2.6 the package also stopped by itself after three quick restarts with a phone in. The new package does not have that any
+more, so step 1 and 2 are what to do.
 
 ### Side view or top view camera restarts the NBT
 
-Known problem in the NBT CarPlay / Android Auto package, not yet fixed in a release (nbt-android-auto issues
+A known problem of the CarPlay package up to app version 1.2.6 (nbt-android-auto issues
 [#168](https://github.com/JayJay3071/nbt-android-auto/issues/168) and
-[#204](https://github.com/JayJay3071/nbt-android-auto/issues/204)). With the package installed, pressing the side view
-camera button (front bumper cameras, next to the PDC button) shows "Camera system" in the cluster and the head unit
-restarts. The reverse camera usually works. A fix is tested in a car
-([valinet/nbt-aacp discussion #120](https://github.com/valinet/nbt-aacp/discussions/120)); NBT CarPlay will install it
-once it is in a release. Until then, leave the side view button alone while CarPlay is installed, or **Uninstall** if
-you need those cameras. Nothing is damaged: the head unit comes back by itself after the restart.
+[#204](https://github.com/JayJay3071/nbt-android-auto/issues/204)). The package in 1.3.0 takes CarPlay's picture off when the side
+view opens, which its authors made for this. We have not tried it in a car with those cameras: test it parked first. It still
+restarts? Leave the side view button alone while CarPlay is installed, or **Remove** it. Nothing is damaged by such a restart.
 
 ▶ **[Watch the video on YouTube](https://youtu.be/piITFvpaNPk)** · Follow on [Instagram @esysmax](https://www.instagram.com/esysmax/)
 
@@ -203,7 +222,7 @@ If it helps you, give their projects a star on GitHub.
 - Every file is checked on the head unit as it is written, and files already there are not sent again: an install
   that was cut off carries on where it stopped.
 - It installs into the free A/B slot, so the running system is never touched.
-- **Check** says what to fix: the cable, the 500 mA setting, tapping Trust, Screen Time.
+- **Check** says what to fix: the cable, the power limit, ticking the phone, tapping Trust, Screen Time.
 - Remote install with car-link, when the car is somewhere else.
 - Free.
 
@@ -216,8 +235,8 @@ If it helps you, give their projects a star on GitHub.
   install section of the window) and the app logs in only to that head unit: a different one is refused before the
   password is sent. A restart through the gateway is only done for a car on this laptop's own cable, never over a
   remote link.
-- It gets the official release zip of the open-source nbt-android-auto CarPlay package
-  ([release](https://github.com/JayJay3071/nbt-android-auto/releases/tag/v2026.12.14)):
+- It gets the official release zip of the open-source CarPlay package nbt-aacp (nbt-android-auto)
+  ([release](https://github.com/valinet/nbt-aacp/releases/tag/v2026.12.25.154-0d6c4616)):
   - It uses a copy already on this PC (next to the exe or in Downloads) when that copy's sha256 matches the
     release.
   - Otherwise it downloads the zip from the project's GitHub release and checks the sha256.
@@ -228,7 +247,7 @@ If it helps you, give their projects a star on GitHub.
   downloaded on click and checked by sha256; nothing is copied into this app.
 - **Check** says what to fix. **Save logs** collects the head unit's logs into a zip. **Reboot** and **Remove**
   each need a second click.
-- **Wireless CarPlay + Android Auto** (experimental) needs no extra board, only one USB Wi-Fi adapter: see
+- **Wireless CarPlay + Android Auto** (experimental) needs no extra board, only one USB Wi-Fi stick: see
   [Wireless on the original NBT](#wireless-on-the-original-nbt-experimental).
 - **Wireless (Radxa)** prepares and sets up a Radxa ZERO 3W bridge for wireless CarPlay. Flash exactly
   [radxa-zero3_bookworm_kde_b1](https://github.com/radxa-build/radxa-zero3/releases/download/rsdk-b1/radxa-zero3_bookworm_kde_b1.output_512.img.xz)
@@ -243,7 +262,7 @@ Double-click `NBT-CarPlay.exe`. The same actions work from a command prompt:
 
 ```
 NBT-CarPlay install|check|logs|reboot|uninstall|radxa-sd|radxa-setup|radxa-check
-    |wireless-install|wireless-start|wireless-enable|wireless-remove
+    |off-stick|wireless-remove
     [--host IP] [--port N] [--user U] [--host-key SHA256:FINGERPRINT] [--password PW] [--slot a|b] [--force] [--payload DIR] [--gateway IP] [--wifi SSID] [--code CARLINK-CODE] [--yes]
 ```
 
@@ -258,47 +277,49 @@ NBT-CarPlay install|check|logs|reboot|uninstall|radxa-sd|radxa-setup|radxa-check
 
 ## Wireless on the original NBT (experimental)
 
-> **Experimental.** Its author counts more than 10 cars where it works; we have not tried it in ours yet. A fault can restart the
-> head unit, also while driving, and in the worst case leave it unusable. No warranty, own risk. Car parked, charger on.
+> **New.** Owners report it working with the four sticks below; we have not tried it in our own car yet. Car parked while you set it up.
 
-[nbt-wireless](https://github.com/aurimelisprojects/nbt-wireless) by aurimelisprojects replaces the phone cable: the phone
-finds the car over the NBT's own Bluetooth, then picture and sound go over a small USB Wi-Fi adapter. Its files are the
-author's official release, included in our download, checked by sha256 and installed unchanged. No Python is needed.
+Since 1.3.0 wireless CarPlay and Android Auto are part of **CarPlay + Android Auto** itself: no second Install. The phone finds the
+car over the NBT's own Bluetooth, then picture and sound go over a small USB Wi-Fi stick.
 
-You need:
+**You need one of these four sticks.** The NBT knows them by their USB ID, so a look-alike does not work:
 
-- **CarPlay + Android Auto** from this app, already working with the cable. nbt-wireless starts only with CarPlay 2026.12.14 (the one
-  this app installs), 2026.12.14.44 and 2026.12.14.48. With any other version the app says so and changes nothing.
-- SSH that works **without the unlock stick** (NBT Open SSH page > **Make SSH permanent**, stick out, let the car sleep): the
-  adapter needs the USB port the stick is in.
-- The USB Wi-Fi adapter [**TP-Link Archer T2U Nano (AC600)**](https://www.tp-link.com/us/home-networking/usb-adapter/archer-t2u-nano/), straight into the USB port, no hub. The only one its
-  author tried. Not the look-alikes with Bluetooth (T2UB Nano, AX900): they have another chip. (A CIC is
-  the other way round: it needs the T2UB Nano.)
-- iDrive > CarPlay / Android Auto settings > **Maintain Bluetooth** off, then a restart and one minute of waiting.
+| Stick | USB ID |
+|---|---|
+| [TP-Link Archer T3U Nano](https://www.tp-link.com/us/home-networking/usb-adapter/archer-t3u-nano/) (AC1300) | `2357:012e` |
+| TP-Link Archer T3U (AC1300) | `2357:012d` |
+| Mercusys MA30N (AC1300 Nano) | `2c4e:010a` |
+| TP-Link Archer T2U Nano (AC600): slower, enough for CarPlay | `2357:011e` |
+
+**Not:** Archer T2U, T2U v3, T2U Plus, T3U Plus, T2UB Nano (that one is for a CIC), TX10UB Nano, T600UB Nano, TL-WN823N, TX1U. Boxes sold as
+"wireless CarPlay" do not work with an iPhone in the NBT either. Not sure what you have? Stick into a Windows PC > Device Manager > its
+Properties > Details > Hardware Ids.
 
 Steps:
 
-1. **Install** on the row *Wireless CarPlay + Android Auto*. A copy of the CarPlay folder is saved on your laptop first
-   (`wireless-backups`; it holds your phone's pairing, so keep it to yourself).
-2. Pair the phone with the car's Bluetooth, take the phone cable out and put the adapter into that USB port.
-3. **Try it now**, phone unlocked. The first time takes a minute or two. An Android phone that stays
-   silent: wait a minute, the NBT connects its Bluetooth anew by itself. If the car's screen asks for coding, set `BTAS_IAP` = aktiv
-   in HU_NBT.
-4. It worked? **Start with car**. The button refuses until a phone has connected once. If the head unit restarts twice
-   within 3 minutes of a start, wireless switches itself off.
+1. SSH must work **without the unlock stick** (NBT Open SSH page > **Make SSH permanent**, stick out, let the car sleep): the Wi-Fi
+   stick needs that USB port.
+2. **Install** at *CarPlay + Android Auto*. Ignition on for 2 minutes after the restart.
+3. Wi-Fi stick straight into the armrest USB port, no hub. It stays there.
+4. Pair the phone with the car's Bluetooth, as for calls. Bluetooth and Wi-Fi stay on in the phone.
+5. In the car hold **BACK**, press **OPTION**, then **Settings** > **Connections** > **Wireless** and tick the phone.
+6. Wait about half a minute. The phone joins by itself; say yes if it asks. From then on it connects when you start the car.
 
-The cable still works when it is plugged in instead of the adapter. **Remove** takes wireless off and compares the CarPlay
-files with the copy. Removing CarPlay takes wireless off too. After an update of CarPlay, click Install on this row again.
+No stick in? Then the NBT tries its own Wi-Fi. That needs a Wi-Fi antenna, which many cars do not have. `BTAS_IAP` coding is not
+needed any more.
 
-| | This (USB adapter) | Radxa board |
+It does not connect? **Check** says what is missing (no phone ticked, no supported stick), **Save logs** has the wireless logs, without
+passwords and whole Bluetooth addresses.
+
+**The old wireless add-on (nbt-wireless, app versions up to 1.2.6)** works only with the CarPlay version before this one. Install takes it off by itself.
+If the car asks again, pair the phone once more.
+
+| | This (USB stick) | Radxa board |
 |---|---|---|
-| Extra parts | one small Wi-Fi adapter | Radxa ZERO 3W, SD card, cable |
+| Extra parts | one small Wi-Fi stick | Radxa ZERO 3W, SD card, cable |
 | Android Auto | yes | no, CarPlay only |
 | Runs on | the NBT itself | its own board, so the NBT has less to do |
-| Setting up | 3 clicks | SD card, then setup over Wi-Fi |
-
-nbt-wireless is free under the PolyForm Noncommercial License 1.0.0. Selling it, or a paid service that installs it, needs
-its author's written permission.
+| Setting up | plug in, tick the phone | SD card, then setup over Wi-Fi |
 
 ## Wireless with a Radxa ZERO 3W, step by step
 
@@ -611,8 +632,7 @@ car and SSH by itself and says which one it is (E11 to E15).
 | E34 | A step of permanent SSH was refused | Stick in, Reboot head unit, Make SSH permanent again |
 | E35 | Permanent SSH does not work here | Install with the stick in: it works on port 31 |
 | E36 | The BMW online fix was not taken | Make SSH permanent first; otherwise leave it |
-| E37 | Wireless needs CarPlay by cable first | Do the five steps the window shows |
-| E38 | Wireless needs one more step in the car | Do what the message says |
+| E38 | The old wireless add-on does not come off | Do what the message says |
 | E39 | The button does not fit what is wrong | Click Check and follow its To do list |
 | E40 | USB stick problem | Do what the message says (FAT32, 32 GB or less, only one stick) |
 | E41 | The laptop did not let the app use a file or drive | Stick or card out and in again; unzip the whole download into a normal folder |
