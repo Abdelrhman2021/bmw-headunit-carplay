@@ -11,13 +11,13 @@ use crate::{ask, official_package, posix_cksum, Nbt, Opts, Package, LINK, R};
 use std::io::{Read, Write};
 use std::path::PathBuf;
 
-pub const VERSION: &str = "1.9.133";
+pub const VERSION: &str = "1.9.134";
 pub const PACKAGE: Package = Package {
     prefix: "com.github.sq00ky.android-auto-",
     ext: ".nbtpkg",
-    file: "com.github.sq00ky.android-auto-1.9.133.nbtpkg",
-    url: "https://github.com/Sq00ky/Supra-iDrive6-Android-Auto/releases/download/v1.9.133/com.github.sq00ky.android-auto-1.9.133.nbtpkg",
-    sha256: "fc05a3f82f47a9d0bfc5ea250b109be3385dc29988781837cd7dc2047f1b56d9",
+    file: "com.github.sq00ky.android-auto-1.9.134.nbtpkg",
+    url: "https://github.com/Sq00ky/Supra-iDrive6-Android-Auto/releases/download/v1.9.134/com.github.sq00ky.android-auto-1.9.134.nbtpkg",
+    sha256: "7d3238d7ca7259cd8eaf420bfd44aba3d7dd672e8796ffd3329f089b3a8ed84e",
     sha_hook: "NBT_TEST_EVOAA_SHA256",
     url_hook: "NBT_EVOAA_URL",
     what: "Android Auto package (NBT EVO, NBT-AAD)",

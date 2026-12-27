@@ -106,9 +106,9 @@ that zip.
 When Android Auto is picked for an NBT EVO head unit, the installer puts NBT-AAD by nanaisu on it
 (<https://github.com/Sq00ky/Supra-iDrive6-Android-Auto>). It is not part of this program: the installer downloads the project's official release package when it is not on the PC yet and refuses any other file.
 
-- release: <https://github.com/Sq00ky/Supra-iDrive6-Android-Auto/releases/tag/v1.9.133>
-- file: `com.github.sq00ky.android-auto-1.9.133.nbtpkg`
-- sha256: `fc05a3f82f47a9d0bfc5ea250b109be3385dc29988781837cd7dc2047f1b56d9`
+- release: <https://github.com/Sq00ky/Supra-iDrive6-Android-Auto/releases/tag/v1.9.134>
+- file: `com.github.sq00ky.android-auto-1.9.134.nbtpkg`
+- sha256: `7d3238d7ca7259cd8eaf420bfd44aba3d7dd672e8796ffd3329f089b3a8ed84e`
 
 Its files are sent unchanged. NBT-AAD is free of charge and licensed under the PolyForm Noncommercial License 1.0.0
 (<https://polyformproject.org/licenses/noncommercial/1.0.0>): any noncommercial use; selling it, or bundling it with
@@ -167,14 +167,14 @@ Each is its project's official release, checked against its sha256 and never cha
 - BoostDeck, ShiftDeck and Engine Fault Codes from EntryNav-Apps by CallMeLewis
   (<https://github.com/CallMeLewis/EntryNav-Apps>), release v0.1.3, each its own `*-0.1.3-armhf.tar`, installed by its
   own `setup.sh`. MIT License (Copyright (c) 2026 ID6 Apps contributors; full text in `packages/README.txt`).
-- myNBT Apps Manager by Kammelleon (<https://github.com/Kammelleon/myNBT-iD4-Apps>), release v1.3.0,
-  `myNBT-Apps-Manager-1.3.0.exe`, sha256 `d571a884ef15f18e3d4b0ec2bfb1a23c587cf6a304e2eea07bd161da9c164de6`.
+- myNBT Apps Manager by Kammelleon (<https://github.com/Kammelleon/myNBT-iD4-Apps>), release v1.3.3,
+  `myNBT-Apps-Manager-1.3.3.exe`, sha256 `98fdc67ecbdfbee21f0d97a0f4a2a3f12033a5815de39e3fa8bc69368cfd053e`.
   Not in the release zip: downloaded when its button is clicked and opened unchanged; it installs the apps itself.
   GPL-3.0-only with an author attribution term; its readers contain a PolyForm Noncommercial 1.0.0 part, so a release
   as a whole is for noncommercial use only.
   Required Notice: Copyright (c) 2026 nanaisu - NBT-AAD (https://github.com/Sq00ky/Supra-iDrive6-Android-Auto).
-- ID6 Apps by CalgonDD (<https://github.com/CalgonDD/Custom-ID6-Apps>), release v2.1.1,
-  `ID6-App-Installer-Windows-x64.zip`, sha256 `d3d97bb93d7fc05bb0fb9cdbad973cd7a97ce225fb19f0716f253476a60fd157`.
+- ID6 Apps by CalgonDD (<https://github.com/CalgonDD/Custom-ID6-Apps>), release v2.1.2,
+  `ID6-App-Installer-Windows-x64.zip`, sha256 `1cd04c79ca27ae0d0aa7b188797f2946ceb3a15e47aa913bc5f26d1ff2c475c8`.
   Not in the release zip: downloaded when its button is clicked, unpacked unchanged next to the app and opened; it
   installs the apps itself. PolyForm Strict License 1.0.0 (free for personal use; not sold, copied on or installed for
   payment); its third-party licences are in its folder.
@@ -190,8 +190,8 @@ Each is its project's official release, checked against its sha256 and never cha
 - NBT-Evo SSH Unlocker by Xayanix (<https://github.com/Xayanix/nbt-evo-ssh-unlocker>), commit `1791228bb5d8`, its
   three files each checked by sha256 (`notices/PERMISSION-xayanix-nbt-evo-ssh-unlocker.txt`). Used with the author's
   permission; not in the release zip: downloaded when its button is clicked and opened unchanged with its own launcher.
-- MGU-SSH by cauliflowermossgrape (<https://github.com/cauliflowermossgrape/idrive7-8-ssh-root>), release v1.4.0,
-  `MGU-SSH-windows.zip`, sha256 `68452a4389617fefc851ed435ef789353f15a38505b18230ed9db561359c3fe5`. Not in the release
+- MGU-SSH by cauliflowermossgrape (<https://github.com/cauliflowermossgrape/idrive7-8-ssh-root>), release v1.4.1,
+  `MGU-SSH-windows.zip`, sha256 `104c8d6e495646c381cf2c9a54b2ef9fec92984cd69e740a1ed458b94bf41e84`. Not in the release
   zip: downloaded when its button is clicked, unpacked unchanged next to the app and opened; it turns root SSH on
   itself, and the keys it saves stay in its own folder. The Unlicense (public domain).
 

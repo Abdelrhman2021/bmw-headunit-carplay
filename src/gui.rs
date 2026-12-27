@@ -1184,6 +1184,11 @@ impl App {
             let open = (log.contains("click Fix iDrive controller") || crate::test_hook("NBT_GUI_FIXES").is_some()).then_some(true);
             egui::CollapsingHeader::new("Fixes: only if something does not work").open(open).show(ui, |ui| {
                 if g == Unit::Nbt {
+                    ui.label(bold("iPhone keeps connecting and dropping (cable)", 14.5));
+                    ui.label("1. Update the iPhone: iOS 27.2.1 dropped with other owners, for one of them iOS 27.3 ended it. 2. A very short data cable (about 20 cm), \
+                        straight into the armrest USB port, no hub. 3. In CarPlay's settings on the car's screen: Advanced, tick Charge iPhone with \
+                        500 mA, plug in again. Still? Click Check with the iPhone just tried, then Save logs.");
+                    ui.separator();
                     ui.label(bold("No sound in CarPlay or Android Auto", 14.5));
                     ui.label("On the car's screen, in CarPlay's settings: change the audio source from F3 to F6, then click Reboot head unit. \
                         Helped other owners; on some older NBT software it does not.");
@@ -1610,7 +1615,7 @@ impl eframe::App for App {
                         "ssh-stick" => "USB stick ready. Now steps 3 and 4 in the car.",
                         "cic-stick" => "CIC stick ready. Now step 3 in the car.",
                         "cic-update" => "Update stick ready. Now step 3 in the car: Update CarPlay.",
-                        "id6-installer" => "The ID6 App Installer is open: tick your apps there. Leave MStrobe and M Apps off.",
+                        "id6-installer" => "The ID6 App Installer is open: tick your apps there. Leave Strobe and MApps off.",
                         "mynbt-apps" => "The myNBT Apps Manager is opening: Connect, pick your apps. Leave its CarPlay alone, yours stays.",
                         "bav-ssh" => "Bavarian SSH Client is open: leave Car IP blank, Enable SSH, then Check here.",
                         "evo-ssh" => "NBT EVO software 007.xxx: the SSH tool is open. A charger on the car, then its steps.",
@@ -1972,9 +1977,9 @@ static APPS: [AppEntry; 26] = [
         new: true, app: Some("hudplus")),
     app!("app-evo-id6", Evo, "ID6 Apps (pick yours)", "CalgonDD (Custom-ID6-Apps)", ID6APPS,
         "18 apps under My Vehicle, 36 looks: boost, shift light, temperatures, tyres, fault codes, service history, 0-100 timer and more. iDrive 6.",
-        "Opens its author's own installer on this laptop (checked, unchanged; about 760 MB the first time, so click it once at home). In it: Find car (it fills in \
+        "Opens its author's own installer on this laptop (checked, unchanged; about 780 MB the first time, so click it once at home). In it: Find car (it fills in \
         the password and the screen size), add your apps, Install, then restart iDrive with the volume knob. Apps \
-        come off in the same installer. Leave MStrobe and M Apps off: they flash the car's outside lights. MxDrive and MDPF are test versions that change things on the car (xDrive, particle filter).",
+        come off in the same installer. Leave Strobe (MStrobe) and MApps off: they flash the car's outside lights. xDrive and DPF are test versions that change things on the car (xDrive, particle filter).",
         new: true, btn: Btn::Open("id6-installer", "Open installer")),
     app!("app-en-aa", EntryNav2, "Android Auto", "Jiraiya43 (EntryNav2-Android-Auto)", ENTRYNAV2,
         "Android Auto on the EntryNav2 screen.",
@@ -2244,7 +2249,7 @@ mod tests {
         assert_eq!(unit_kind(""), None);
         assert_eq!(unit_kind("System: QNX 6.5.0\n  ok      HMI data directory"), Some(Unit::Nbt));
         assert_eq!(unit_kind("System: QNX 6.5.0\nERROR: This head unit has parts of an NBT EVO"), None);
-        assert_eq!(unit_kind("NBT EVO head unit: Android Auto 1.9.133"), Some(Unit::Evo));
+        assert_eq!(unit_kind("NBT EVO head unit: Android Auto 1.9.134"), Some(Unit::Evo));
         assert_eq!(unit_kind("EntryNav2 head unit: Android Auto 1.0.0"), Some(Unit::EntryNav2));
     }
 

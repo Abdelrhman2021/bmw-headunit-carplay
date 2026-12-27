@@ -137,6 +137,18 @@ controller**: it adds one setting line (`NBT_MOST_MINOR=3`) to the package's sta
 controller log shows exactly this problem, and restarts the head unit. **Undo controller fix** takes the line out again.
 After a CarPlay update, click it again. This fixes the controller; media audio on those head units is not solved yet.
 
+### iPhone keeps connecting and dropping (NBT, cable)
+
+CarPlay goes round and round: switching the iPhone, connecting, checking, starting again. Other owners' tests in
+[#157](https://github.com/JayJay3071/nbt-android-auto/issues/157) and
+[#245](https://github.com/JayJay3071/nbt-android-auto/issues/245) of the CarPlay package point to the USB link. In this order:
+
+1. **Update the iPhone.** Several reports are from iOS 27.2.1; for one of those owners iOS 27.3 ended it, for another it did not.
+2. **A very short data cable** (about 20 cm), straight into the armrest USB port, no hub, no extension. This helped most often.
+3. On the car's screen, CarPlay's settings > **Advanced** > tick **Charge iPhone with 500 mA instead of 1 A**, plug in again.
+
+Still? Try once more, click **Check**, then **Save logs**, and attach the file to an issue here.
+
 ### No sound in CarPlay or Android Auto (NBT)
 
 On the car's screen, open CarPlay's settings, change the audio source from F3 to F6, then **Reboot head unit**. This
@@ -402,7 +414,7 @@ Android Auto), with directions in the cluster and the HUD.
 - **One of the two at a time.** CarPlay Advanced Settings and Android Auto both use the cluster and the HUD and were
   never tested together, so each install refuses while the other is on the head unit. To change, pick the one that is on,
   click Uninstall, then install the other. Check shows both.
-- The official release package (1.9.133, sha256 checked, and every file against the package's own list) is sent and
+- The official release package (1.9.134, sha256 checked, and every file against the package's own list) is sent and
   read back. Then, with the author's install steps: Android Auto is stopped, the system partition is writable only
   during the install, the old files are moved aside (never overwritten while in use) and kept as the undo, and the
   daemon's own firewall tool adds the Android Auto rules (without them it switches the firewall off while it runs).
@@ -425,7 +437,7 @@ release, checked and never changed; **Install** puts it on, **Remove** takes it 
 |---|---|---|---|
 | [myNBT Apps](https://github.com/Kammelleon/myNBT-iD4-Apps) by Kammelleon | NBT (iDrive 4) | Performance dashboard, acceleration timer, trip and fuel, G-Force, temperatures, boost and torque, tuning health, fault codes (read and clear), xDrive on / off (parked, in P). Needs `REMOTE_HMI` and `TERMINAL_UI` coded. | **Open app manager** opens its author's own manager (checked, unchanged): Auto-connect, root password, Connect, pick an app, Install, Restart NBT, ignition on for 2 minutes. Then **Vehicle information** in iDrive. Leave its **Android Auto and CarPlay** alone: it would replace the CarPlay installed here. |
 | [HUD Plus](https://github.com/LeongKY/HUD-Plus) by LeongKY | NBT EVO with the factory HUD | More head-up display pages: shift light, navigation, driving data. The HUD layout (wide F15 or F30) is found by itself. Tested on X5 F15 and 3 Series F30. | My Vehicle > HUD Plus > tick **HUD+ Enable**. Untick it before you update or remove. |
-| [ID6 Apps](https://github.com/CalgonDD/Custom-ID6-Apps) by CalgonDD | NBT EVO, iDrive 6 | 18 apps in 36 looks: boost, shift light, temperatures, tyres, fault codes, service history, 0-100 timer and more. | **Open installer** opens its author's own installer (checked, unchanged): Find car, add your apps, Install, restart iDrive with the volume knob. About 760 MB the first time: click it once at home. Leave **MStrobe** and **M Apps** off: they flash the car's outside lights. **MxDrive** and **MDPF** are test versions that change things on the car (xDrive, particle filter) and were never tried on a car they are made for. |
+| [ID6 Apps](https://github.com/CalgonDD/Custom-ID6-Apps) by CalgonDD | NBT EVO, iDrive 6 | 18 apps in 36 looks: boost, shift light, temperatures, tyres, fault codes, service history, 0-100 timer and more. | **Open installer** opens its author's own installer (checked, unchanged): Find car, add your apps, Install, restart iDrive with the volume knob. About 780 MB the first time: click it once at home. Leave **Strobe** (MStrobe) and **MApps** off: they flash the car's outside lights. **xDrive** and **DPF** are test versions that change things on the car (xDrive, particle filter) and were never tried on a car they are made for. |
 | [BoostDeck](https://github.com/CallMeLewis/EntryNav-Apps) by CallMeLewis | EntryNav2 | Eight live engine readings (boost, air-fuel ratio, temperatures). Made on a B58. | My Vehicle > BoostDeck |
 | [ShiftDeck](https://github.com/CallMeLewis/EntryNav-Apps) | EntryNav2 | Rev bar with shift lights, and road speed. | My Vehicle > ShiftDeck |
 | [Engine Fault Codes](https://github.com/CallMeLewis/EntryNav-Apps) | EntryNav2 | Read and clear the engine's fault codes. | My Vehicle > Engine Fault Codes |

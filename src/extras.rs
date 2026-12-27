@@ -47,20 +47,20 @@ pub static EN_APPS: [EnApp; 3] = [
     en_app!("engine-codes", "EngineCodes", "Engine Fault Codes", "ac4aae694b3aab983de040c106060de8e360acabe941580c102aee015b8c768a", "NBT_TEST_ENGINECODES_SHA256", "NBT_ENGINECODES_URL"),
 ];
 
-pub const ID6_VERSION: &str = "2.1.1";
+pub const ID6_VERSION: &str = "2.1.2";
 pub const ID6_PACKAGE: Package = Package {
     prefix: "id6-app-installer-windows", ext: ".zip", file: "ID6-App-Installer-Windows-x64.zip",
-    url: "https://github.com/CalgonDD/Custom-ID6-Apps/releases/download/v2.1.1/ID6-App-Installer-Windows-x64.zip",
-    sha256: "d3d97bb93d7fc05bb0fb9cdbad973cd7a97ce225fb19f0716f253476a60fd157",
+    url: "https://github.com/CalgonDD/Custom-ID6-Apps/releases/download/v2.1.2/ID6-App-Installer-Windows-x64.zip",
+    sha256: "1cd04c79ca27ae0d0aa7b188797f2946ceb3a15e47aa913bc5f26d1ff2c475c8",
     sha_hook: "NBT_TEST_ID6_SHA256", url_hook: "NBT_ID6_URL", what: "ID6 App Installer (NBT EVO)",
 };
 const ID6_EXE: &str = "ID6 App Installer.exe";
 
-pub const MYNBT_VERSION: &str = "1.3.0";
+pub const MYNBT_VERSION: &str = "1.3.3";
 pub const MYNBT_PACKAGE: Package = Package {
-    prefix: "mynbt-apps-manager", ext: ".exe", file: "myNBT-Apps-Manager-1.3.0.exe",
-    url: "https://github.com/Kammelleon/myNBT-iD4-Apps/releases/download/v1.3.0/myNBT-Apps-Manager-1.3.0.exe",
-    sha256: "d571a884ef15f18e3d4b0ec2bfb1a23c587cf6a304e2eea07bd161da9c164de6",
+    prefix: "mynbt-apps-manager", ext: ".exe", file: "myNBT-Apps-Manager-1.3.3.exe",
+    url: "https://github.com/Kammelleon/myNBT-iD4-Apps/releases/download/v1.3.3/myNBT-Apps-Manager-1.3.3.exe",
+    sha256: "98fdc67ecbdfbee21f0d97a0f4a2a3f12033a5815de39e3fa8bc69368cfd053e",
     sha_hook: "NBT_TEST_MYNBT_SHA256", url_hook: "NBT_MYNBT_URL", what: "myNBT Apps Manager (NBT)",
 };
 
@@ -277,7 +277,7 @@ pub fn id6_open(o: &Opts) -> R<()> {
     let dir = o.exe_dir.join("packages").join(format!("ID6-App-Installer-{ID6_VERSION}"));
     let exe = dir.join(ID6_EXE);
     if !exe.is_file() {
-        println!("The ID6 App Installer is about 760 MB (1.5 GB on this laptop): the first time this takes some minutes.");
+        println!("The ID6 App Installer is about 780 MB (1.6 GB on this laptop): the first time this takes some minutes.");
     }
     let zip = official_package(&o.exe_dir, &ID6_PACKAGE)?;
     unpack_zip(&zip, ID6_PACKAGE.file, &dir)?;
@@ -290,7 +290,7 @@ pub fn id6_open(o: &Opts) -> R<()> {
     }
     println!("Opened. In it: Find car (it fills in the usual password; yours is another one: For experts), add the apps you \
         want, Install. When it says the files are verified, restart iDrive with the volume knob.");
-    println!("Leave MStrobe and M Apps off: they flash the car's outside lights. MxDrive and MDPF are test versions that change \
+    println!("Leave Strobe (MStrobe) and MApps off: they flash the car's outside lights. xDrive and DPF are test versions that change \
         things on the car (xDrive, particle filter): only if you want to test them.");
     Ok(())
 }
@@ -303,7 +303,7 @@ pub fn mynbt_open(o: &Opts) -> R<()> {
     if exe.is_file() {
         println!("myNBT Apps Manager by Kammelleon: the copy already here (it updates itself): {}", exe.display());
     } else {
-        println!("The myNBT Apps Manager is about 120 MB: the first time this takes a minute.");
+        println!("The myNBT Apps Manager is about 130 MB: the first time this takes a minute.");
         let from = official_package(&o.exe_dir, &MYNBT_PACKAGE)?;
         let tmp = dir.join("new.part"); // whole or not at all
         std::fs::create_dir_all(&dir).and_then(|_| std::fs::copy(&from, &tmp)).and_then(|_| std::fs::rename(&tmp, &exe))
@@ -371,11 +371,11 @@ fn unpack(dir: &std::path::Path, files: &[(PathBuf, Vec<u8>)]) -> R<()> {
 // (https://github.com/cauliflowermossgrape/idrive7-8-ssh-root, Unlicense): its official Windows release, checked and
 // opened unchanged (as administrator, as its author asks), in a folder of its own next to this app. The keys it saves
 // stay in its own data folder there; the Store's installer below is pointed at them.
-pub const MGU_SSH_VERSION: &str = "1.4.0";
+pub const MGU_SSH_VERSION: &str = "1.4.1";
 pub const MGU_SSH_PACKAGE: Package = Package {
     prefix: "mgu-ssh-windows", ext: ".zip", file: "MGU-SSH-windows.zip",
-    url: "https://github.com/cauliflowermossgrape/idrive7-8-ssh-root/releases/download/v1.4.0/MGU-SSH-windows.zip",
-    sha256: "68452a4389617fefc851ed435ef789353f15a38505b18230ed9db561359c3fe5",
+    url: "https://github.com/cauliflowermossgrape/idrive7-8-ssh-root/releases/download/v1.4.1/MGU-SSH-windows.zip",
+    sha256: "104c8d6e495646c381cf2c9a54b2ef9fec92984cd69e740a1ed458b94bf41e84",
     sha_hook: "NBT_TEST_MGUSSH_SHA256", url_hook: "NBT_MGUSSH_URL", what: "MGU-SSH (iDrive 7 / 8 root SSH)",
 };
 const MGU_KEY: &str = concat!("id", "_rsa"); // the file name MGU-SSH saves root's key under, per car
@@ -386,8 +386,12 @@ fn mgu_ssh_dir(o: &Opts) -> PathBuf {
 
 /// the root keys MGU-SSH saved, one per car (data/enrollments/<VIN>/<key>), newest first
 fn mgu_keys(o: &Opts) -> Vec<PathBuf> {
-    let mut keys: Vec<(std::time::SystemTime, PathBuf)> = std::fs::read_dir(mgu_ssh_dir(o).join("MGU-SSH").join("data").join("enrollments"))
+    // also in the folder of an earlier MGU-SSH version: a newer one must not lose the car's key
+    let mut keys: Vec<(std::time::SystemTime, PathBuf)> = std::fs::read_dir(o.exe_dir.join("packages"))
         .into_iter().flatten().flatten()
+        .filter(|d| d.file_name().to_string_lossy().starts_with("MGU-SSH-"))
+        .filter_map(|d| std::fs::read_dir(d.path().join("MGU-SSH").join("data").join("enrollments")).ok())
+        .flatten().flatten()
         .map(|e| e.path().join(MGU_KEY))
         .filter(|k| k.is_file())
         .map(|k| (std::fs::metadata(&k).and_then(|m| m.modified()).unwrap_or(std::time::UNIX_EPOCH), k))

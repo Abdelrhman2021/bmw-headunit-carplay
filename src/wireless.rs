@@ -313,7 +313,7 @@ pub fn install(o: &Opts, nbt: &Nbt) -> R<()> {
     let rt = q(RT_DIR)?;
     let out = nbt.read(&format!(
         "S=`sed 1q {rt}/slot 2>/dev/null`; test -f {rt}/slot-$S/boot.sh && echo CARPLAY; echo HOST `sed 1q {rt}/slot-$S/version 2>/dev/null`; \
-         pidin ar 2>/dev/null | grep -q '/nbtwifi-aa ' && echo AARUNS; grep -q 'cluster-trace[.]sh' {rt}/slot-$S/boot.sh 2>/dev/null && echo HOOK; \
+         pidin ar 2>/dev/null | grep -q '/[n]btwifi-aa ' && echo AARUNS; grep -q 'cluster-trace[.]sh' {rt}/slot-$S/boot.sh 2>/dev/null && echo HOOK; \
          test -f {rt}/disabled && echo DISABLED; echo CAR `cat {rt}/bt-own-addr 2>/dev/null`; echo PHONE `cat {rt}/bt-user 2>/dev/null`; \
          echo DISK `df -k {rt} 2>/dev/null | tail -1`; LD_LIBRARY_PATH=/lib:/usr/lib:/opt/sys/lib /usr/sbin/usb 2>/dev/null | grep -q -i 0x2357 && echo ADAPTER"))?;
     let has = |k: &str| out.lines().any(|l| l.trim() == k);
@@ -521,6 +521,19 @@ mod tests {
         assert_ne!(settings("", "", car).unwrap(), first);
         // its script runs this file: nothing odd from the head unit gets into it
         assert!(!settings("PASS='aaaaaaaaaaaaaaaaaa;reboot'\nANDROID=$(x)\n", "", car).unwrap().contains(['$', ';']));
+    }
+
+    /// `pidin ar` also lists the shell that runs the command, with its whole text: a search for a program must not find itself (issue 59)
+    #[test]
+    fn a_process_search_does_not_find_itself() {
+        let src = include_str!("wireless.rs");
+        let mut n = 0;
+        for (at, _) in src.match_indices(concat!("pidin ar 2>/dev/null | ", "grep -q '")) {
+            let word = src[at..].split('\'').nth(1).unwrap();
+            assert!(word.contains('['), "{word}");
+            n += 1;
+        }
+        assert_eq!(n, 2);
     }
 
     #[test]
