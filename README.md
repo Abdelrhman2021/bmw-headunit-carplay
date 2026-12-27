@@ -612,6 +612,7 @@ car and SSH by itself and says which one it is (E11 to E15).
 | E41 | The laptop did not let the app use a file or drive | Stick or card out and in again; unzip the whole download into a normal folder |
 | E42 | Windows did not start a program | Unzip the whole download, answer Yes when Windows asks |
 | E43 | A tool needs Python on this laptop | Do what the message says |
+| E44 | The mgu Store has a newer installer than this app has checked | **Check for updates**, or install it from [its own page](https://github.com/robertnisipeanu/mgu-store) |
 | E50 | CIC stick or certificate | Do what the message says; CIC page > Common problems and answers |
 | E60 | The Radxa was not found | Wi-Fi onto the card before its first start |
 | E61 | Wrong system on the Radxa's card | Make SD card again |

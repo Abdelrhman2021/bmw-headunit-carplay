@@ -2406,6 +2406,9 @@ pub(crate) fn explain(e: &str) -> (u16, &'static str) {
     } else if e.starts_with(LINK) || e.starts_with("SSH handshake") {
         (18, "The connection to the head unit dropped (cable moved, laptop asleep, ignition off, or the head unit restarted). \
          Keep the ignition on, wait until iDrive has started, then click the same button again: what was written already is kept.")
+    } else if e.starts_with("The mgu Store's author") {
+        (44, "Click Check for updates and get the newest NBT CarPlay, then click the same button again. No newer one yet? Install the Store \
+         from its own page: github.com/robertnisipeanu/mgu-store. Nothing was sent to the car.")
     } else if e.starts_with("Payload missing") || e.starts_with("Payload damaged") || has("is not the official") || has("before the slots")
         || starts("Refused, nothing") || starts("Not every app package") {
         (33, "The package on this laptop is missing, cut short or not the official one. Put the laptop on the internet (Wi-Fi), then click \

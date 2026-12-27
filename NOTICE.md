@@ -181,8 +181,8 @@ Each is its project's official release, checked against its sha256 and never cha
   Required Notice: Copyright (c) 2026 CalgonDD (https://github.com/CalgonDD/Custom-ID6-Apps).
 
 - mgu Store by Robert Nisipeanu and IterioDev (<https://github.com/robertnisipeanu/mgu-store>), its Windows installer
-  `mgu-install-windows-x64.exe.gz` from the release named `installer` (published 2026-11-01), sha256
-  `ef2bd527c00336b33fc78b82ecb3d2605a77e8fbc8bfebb6cfe613109c147d3f`. Not in the release zip: downloaded when its
+  `mgu-install-windows-x64.exe.gz` from the release named `installer` (file of 2026-12-27), sha256
+  `04dddf7af23f71edbc8ed6d5b7173d147ebfaf9e0c2b69b42300efe7af783a07`. Not in the release zip: downloaded when its
   button is clicked, unpacked unchanged next to the app and opened in a window of its own; it installs the Store, and
   the Store installs every app on the car from its authors' own sources. GPL-3.0-or-later; its third-party parts are
   listed in its `THIRD_PARTY_NOTICES.md`.

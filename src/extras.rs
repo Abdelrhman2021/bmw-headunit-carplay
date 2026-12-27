@@ -343,11 +343,11 @@ pub fn bav_ssh_open(o: &Opts) -> R<()> {
 // GPL-3.0-or-later). Its own Windows installer (mgu-install, from the release named "installer") is opened in a window
 // of its own: it finds the head unit, asks for root's SSH key, installs the Store and asks before it restarts the unit.
 // Every app (idrive7-apps, idrive-apps, car-apps, ...) is then picked on the car's screen.
-pub const MGU_VERSION: &str = "2026-11-01"; // the installer release's date: it has no version number of its own
+pub const MGU_VERSION: &str = "2026-12-27"; // the installer release's date: it has no version number of its own
 pub const MGU_PACKAGE: Package = Package {
     prefix: "mgu-install-windows-x64", ext: ".exe.gz", file: "mgu-install-windows-x64.exe.gz",
     url: "https://github.com/robertnisipeanu/mgu-store/releases/download/installer/mgu-install-windows-x64.exe.gz",
-    sha256: "ef2bd527c00336b33fc78b82ecb3d2605a77e8fbc8bfebb6cfe613109c147d3f",
+    sha256: "04dddf7af23f71edbc8ed6d5b7173d147ebfaf9e0c2b69b42300efe7af783a07",
     sha_hook: "NBT_TEST_MGU_SHA256", url_hook: "NBT_MGU_URL", what: "mgu Store installer (iDrive 7 / 8)",
 };
 
@@ -530,7 +530,10 @@ pub fn evo_ssh_open(o: &Opts) -> R<()> {
 /// opens the mgu Store's installer for first-install (Install), uninstall (Remove) or status, in a console of its own:
 /// it asks its own questions there (root's key, restart y/N) and keeps the window open at the end to be read
 pub fn mgu_open(o: &Opts, cmd: &str) -> R<()> {
-    let gz = official_package(&o.exe_dir, &MGU_PACKAGE)?;
+    // the author replaces this file under the same address, so a sha256 that differs mostly means a newer one
+    let gz = official_package(&o.exe_dir, &MGU_PACKAGE).map_err(|e| if e.contains("(sha256 differs)") {
+        "The mgu Store's author has put out a newer installer than this version of the app has checked. It was not opened.".into()
+    } else { e })?;
     let mut exe_data = Vec::new();
     flate2::read::GzDecoder::new(Cursor::new(read_file(&gz)?)).read_to_end(&mut exe_data)
         .map_err(|e| format!("Payload damaged: {} ({e})", MGU_PACKAGE.file))?;
