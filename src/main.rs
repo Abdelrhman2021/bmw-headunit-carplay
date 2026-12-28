@@ -1498,6 +1498,7 @@ pub(crate) fn system_cmd(rel: &str) -> std::process::Command {
             "explorer" => "open",
             "notepad" => "open",
             "arp" => "arp",
+            "curl" => "curl",
             "cmd" => "echo", // `cmd /c ver` has no macOS equivalent; connection_report handles this
             _ => rel,
         };
@@ -2606,11 +2607,11 @@ fn main() {
         // no sleep and no screen lock while a job runs (a remote helper's session would freeze); ends with the process
         SetThreadExecutionState(0x8000_0000 | 0x1 | 0x2); // ES_CONTINUOUS | ES_SYSTEM_REQUIRED | ES_DISPLAY_REQUIRED
     }
-    // macOS: prevent idle sleep while a job runs; caffeinate exits when our stdin pipe closes (on our exit)
+    // macOS: prevent idle sleep while a job runs; -w: caffeinate exits when this process does
     #[cfg(not(windows))]
     let _caffeinate = std::process::Command::new("caffeinate")
-        .arg("-i")
-        .stdin(std::process::Stdio::piped())
+        .args(["-i", "-w", &std::process::id().to_string()])
+        .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
         .spawn()
@@ -2955,6 +2956,12 @@ mod tests {
             ? (192.168.1.1) at b0:c1:d2:e3:f4:05 on en1 ifscope [ethernet]\n";
         let neighbours = arp_neighbours(text, &[]);
         assert_eq!(neighbours, vec!["169.254.1.2".to_string()]);
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn system_cmd_maps_curl() {
+        assert_eq!(system_cmd(r"System32\curl.exe").get_program(), "curl");
     }
 
     #[cfg(not(windows))]

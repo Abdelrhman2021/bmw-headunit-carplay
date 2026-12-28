@@ -130,7 +130,7 @@ fn look_for_update(to: &Arc<Mutex<Update>>, ctx: &egui::Context) {
     let (to, ctx) = (to.clone(), ctx.clone());
     std::thread::spawn(move || {
         let address = crate::test_hook("NBT_TEST_LATEST").or_else(|| {
-            let out = crate::system_cmd(r"System32\curl.exe").args(["-fsS", "-o", "NUL", "-w", "%{redirect_url}", "--connect-timeout", "8", "--max-time", "15", LATEST])
+            let out = crate::system_cmd(r"System32\curl.exe").args(["-fsS", "-o", if cfg!(windows) { "NUL" } else { "/dev/null" }, "-w", "%{redirect_url}", "--connect-timeout", "8", "--max-time", "15", LATEST])
                 .stdin(Stdio::null()).output().ok()?;
             String::from_utf8(out.stdout).ok()
         });
