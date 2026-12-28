@@ -2715,8 +2715,8 @@ mod tests {
         let (main, gui, radxa) = (include_str!("main.rs"), include_str!("gui.rs"), include_str!("radxa.rs"));
         let n = |s: &str| s.matches(concat!("Command", "::new(")).count();
         // include_str! reads the full source: 1 Windows Command::new (system_cmd) + 5 macOS-only
-        // (arp, ifconfig, sw_vers, caffeinate, system_cmd fallback) inside #[cfg(not(windows))] blocks
-        assert_eq!((n(main), n(gui), n(radxa)), (6, 1, 0), "a new Command::new: use system_cmd or set CREATE_NO_WINDOW");
+        // (arp, ifconfig, sw_vers, caffeinate, system_cmd fallback) inside #[cfg(not(windows))] blocks; gui.rs: the job itself + a macOS-only test
+        assert_eq!((n(main), n(gui), n(radxa)), (6, 2, 0), "a new Command::new: use system_cmd or set CREATE_NO_WINDOW");
         assert!(gui.contains("cmd.creation_flags(CREATE_NO_WINDOW)"));
         assert_eq!(super::system_cmd(r"System32\arp.exe").get_program().to_string_lossy().to_lowercase(),
             format!(r"{}\system32\arp.exe", std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into())).to_lowercase());

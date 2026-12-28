@@ -228,6 +228,8 @@ fn put(root: &str, name: &str, data: &[u8]) -> R<()> {
     if std::fs::read(&target).ok().as_deref() != Some(data) {
         return Err(format!("The copy on the stick ({}) is not the same as the file: try another stick.", target.display()));
     }
+    // the file's own and its folders'
+    target.ancestors().take_while(|p| *p != Path::new(root)).for_each(crate::sshopen::no_mac_double);
     Ok(())
 }
 
@@ -237,12 +239,12 @@ pub(crate) fn stick(o: &Opts) -> R<()> {
     let rel = read_release(&release(&o.exe_dir, pl.package)?, &pl)?;
     let update = o.action == "cic-update";
     let cert = if pl.remove || update { None } else { own_cert(o, &rel.bundled)? };
-    let (root, fs) = pick_stick(o)?;
+    let (mut root, fs) = pick_stick(o)?;
     // with --format the app makes the stick ready itself (erases it, FAT32); the GUI gets a second click first.
     // the drive is one pick_stick() returned (DRIVE_REMOVABLE), never a laptop disk.
     if o.format && (!fs.eq_ignore_ascii_case("FAT32") || !stick_files(&root)?.is_empty()) {
         println!("Formatting the stick {root} as FAT32 (this erases it)...");
-        format_fat32(&root)?;
+        root = format_fat32(&root)?;
         println!("Formatted {root} (FAT32, empty).");
     } else if !fs.eq_ignore_ascii_case("FAT32") {
         return Err(format!("The stick {root} is {fs}: the CIC reads only FAT32. Click Prepare CIC stick (it formats it for you), or format it yourself as FAT32."));

@@ -621,6 +621,11 @@ impl App {
             use std::os::windows::process::CommandExt;
             cmd.creation_flags(CREATE_NO_WINDOW);
         }
+        #[cfg(not(windows))]
+        {
+            use std::os::unix::process::CommandExt;
+            cmd.process_group(0); // a group of its own: Stop ends the job together with its download
+        }
         let s = self.s.clone();
         let ctx = ctx.clone();
         std::thread::spawn(move || {
@@ -654,6 +659,9 @@ impl App {
                 if !stopped && s.lock().unwrap().stop {
                     stopped = true;
                     // the job and its download; the card writer (administrator) sees that the job is gone and stops by itself
+                    #[cfg(not(windows))]
+                    stop_group(child.id());
+                    #[cfg(windows)]
                     let _ = crate::system_cmd(r"System32\taskkill.exe").args(["/PID", &child.id().to_string(), "/T", "/F"]).stdout(Stdio::null()).stderr(Stdio::null()).status();
                     let _ = child.kill();
                 }
@@ -1757,6 +1765,16 @@ fn secret(ui: &mut egui::Ui, text: &mut String, hint: &str, width: f32, show: &m
     });
 }
 
+/// ends a job started in a process group of its own, with everything it started (its download)
+#[cfg(not(windows))]
+fn stop_group(pid: u32) {
+    extern "C" { fn kill(pid: std::os::raw::c_int, sig: std::os::raw::c_int) -> std::os::raw::c_int; }
+    // never 0 or 1: those would mean this app's own group, or every process
+    if let Some(group) = std::os::raw::c_int::try_from(pid).ok().filter(|p| *p > 1) {
+        unsafe { kill(-group, 9) }; // SIGKILL
+    }
+}
+
 /// one window at a time: two installs at once would write the same files
 fn first_instance() -> bool {
     #[cfg(windows)]
@@ -2175,6 +2193,22 @@ fn unit_kind(log: &str) -> Option<Unit> {
 
 #[cfg(test)]
 mod tests {
+    #[cfg(not(windows))]
+    #[test]
+    fn stop_ends_the_job_and_its_download() {
+        use std::io::{BufRead, Read};
+        use std::os::unix::process::CommandExt;
+        let mut job = std::process::Command::new("sh").args(["-c", "sleep 60 & echo started; wait"])
+            .process_group(0).stdout(std::process::Stdio::piped()).spawn().unwrap();
+        let mut out = std::io::BufReader::new(job.stdout.take().unwrap());
+        out.read_line(&mut String::new()).unwrap();
+        let t = std::time::Instant::now();
+        super::stop_group(job.id());
+        assert!(!job.wait().unwrap().success());
+        out.read_to_end(&mut Vec::new()).unwrap(); // ends only when the sleep, which holds the pipe too, is gone
+        assert!(t.elapsed().as_secs() < 10);
+    }
+
     /// a password box in a window of its own, driven by clicks as a person does
     #[test]
     fn password_shows_copies_and_pastes() {
