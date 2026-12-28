@@ -238,7 +238,7 @@ fn setup(o: &Opts) -> R<()> {
     let finish = format!("sh {DIR}/nbt-setup.sh > {DIR}/setup.log 2>&1; echo \"EXIT $?\" >> {DIR}/setup.log; sync; sleep 3; reboot");
     r.run(&sudo(&pw, &format!("systemctl reset-failed nbt-finish >/dev/null 2>&1; systemd-run --unit=nbt-finish --collect sh -c {}", shq(&finish))), b"", true)?;
     println!("\nThe Radxa ({host}) is finishing by itself and restarts in about 1 minute as the car Wi-Fi \"NBT-CarPlay\".");
-    println!("Then: unplug it, plug it into the NBT USB port (cable into the Radxa's OTG port), ignition on.");
+    println!("Then: unplug it, plug it into the NBT USB port (cable into the Radxa's OTG port), ignition on. Tick it once on the car's screen: hold BACK, press OPTION, Settings > Connections > Wired.");
     println!("iPhone: Settings > Bluetooth > {NAME} (or \"BMW NBT\"; Check Radxa shows its exact name) > Pair (once). After that CarPlay starts by itself.");
     Ok(())
 }

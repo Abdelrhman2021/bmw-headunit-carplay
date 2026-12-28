@@ -1,5 +1,5 @@
 //! NBT CarPlay: a free one-click installer for the nbt-android-auto CarPlay / Android Auto
-//! package (https://github.com/JayJay3071/nbt-android-auto) - a Rust rewrite of that package's Python installer, plus
+//! package (https://github.com/valinet/nbt-aacp) - a Rust rewrite of that package's Python installer, plus
 //! check, auto-resume and a gateway reboot. GPL-3.0-only (see LICENSE and NOTICE.md). The CarPlay package itself is
 //! never part of this program: it is the project's official release zip, downloaded and checked against its sha256,
 //! and installed byte for byte as it came, under its own licences.
@@ -7,7 +7,7 @@
 //! together, no full read-back), batched chmod/mv/mkdir, one preflight call, unchanged files never re-sent.
 //!
 //! Double-click: asks the root password, installs into the free slot (resumes by itself if the link drops), offers a
-//! reboot. CLI: NBT-CarPlay [install|check|logs|reboot|uninstall|stick-normal|ssh-stick|ssh-open|cic-stick|cic-update|cic-remove|cic-result|id6-installer|mynbt-apps|mgu-first-install|mgu-uninstall|mgu-status|mgu-ssh|evo-ssh|bav-ssh|online-fix|online-undo|knob-fix|knob-unfix|wireless-install|wireless-start|wireless-enable|wireless-remove|radxa-sd|radxa-setup|radxa-check] [--host IP] [--port 22] [--user root] [--password PW]
+//! reboot. CLI: NBT-CarPlay [install|check|logs|reboot|uninstall|stick-normal|off-stick|ssh-stick|ssh-open|cic-stick|cic-update|cic-remove|cic-result|id6-installer|mynbt-apps|mgu-first-install|mgu-uninstall|mgu-status|mgu-ssh|evo-ssh|bav-ssh|online-fix|online-undo|knob-fix|knob-unfix|wireless-remove|radxa-sd|radxa-setup|radxa-check] [--host IP] [--port 22] [--user root] [--password PW]
 //!      [--slot a|b] [--force] [--payload DIR] [--gateway IP] [--carplay (EntryNav2: Apple CarPlay, not Android Auto)]
 #![windows_subsystem = "windows"]
 mod cic;
@@ -17,6 +17,7 @@ mod entrynav2;
 mod extras;
 mod gui;
 mod nbtevo;
+mod privacy;
 mod radxa;
 mod sdcard;
 mod sshopen;
@@ -39,6 +40,11 @@ const EN_HOST: &str = "169.254.1.0";
 const WIFI_ADAPTER: &str = "No connection: the car is reached through a Wi-Fi ENET adapter or a router";
 const RT_DIR: &str = "/var/opt/hmi/data/rw/NbtAndroidAutoRT";
 const PLUGIN_DIR: &str = "/var/opt/hmi/data/rw/Plugins/NbtAndroidAuto";
+/// the authors' own installer puts a whole install here and the head unit applies it at its next start (file `request`)
+const UPDATE_DIR: &str = "/var/opt/hmi/data/rw/NbtAndroidAutoUpdate";
+/// the package's optional start file in BMW's system folder ("Install with SRM"): this app never writes or removes it
+const SRM_GUARD: &str = "/var/opt/sys/libnbt_aa_guard.so";
+const SRM_FILES: [&str; 2] = [SRM_GUARD, "/var/opt/sys/srm.cfg"];
 const SLOT_INFO: &str = "/fs/ram3/nbt-aa-slot-info";
 const SLOT_LINK: &str = "/fs/ram3/nbt-aa-slot";
 const NATIVE_DIR: &str = "/fs/ram3/nbt-aa-native";
@@ -68,7 +74,7 @@ pub(crate) fn safe_name(n: &str) -> bool {
 }
 
 fn safe_path(p: &str) -> bool {
-    let inside = [RT_DIR, PLUGIN_DIR, SLOT_LINK].iter().any(|d| p == *d || p.starts_with(&format!("{d}/")));
+    let inside = [RT_DIR, PLUGIN_DIR, UPDATE_DIR, SLOT_LINK].iter().any(|d| p == *d || p.starts_with(&format!("{d}/")));
     inside && p[1..].split('/').all(safe_name)
 }
 
@@ -169,6 +175,10 @@ fn load_payload(dir: &PathBuf) -> R<(String, Vec<(String, String, Vec<u8>)>)> {
         );
         if !src.split('/').all(safe_name) || mode.is_empty() || mode.len() > 4 || !mode.bytes().all(|b| (b'0'..=b'7').contains(&b)) {
             return Err(format!("Payload damaged: bad manifest entry {src} {mode}"));
+        }
+        // optional ("Install with SRM"), and srm.cfg would replace the one that opens SSH on port 31: left out, as its own installer does
+        if SRM_FILES.contains(&target) {
+            continue;
         }
         if !safe_path(&target.replace("{slot}", &format!("{RT_DIR}/slot-a"))) {
             return Err(format!("Refused, nothing sent: the payload wants to write outside its folders ({target})"));
@@ -479,7 +489,18 @@ return Err("Login failed: the head unit did not accept this root password. The a
     fn upload(&self, path: &str, data: &[u8]) -> R<()> {
         let tmp = q(&format!("{path}.tmp"))?;
         // big files over a slow remote link: at least 20 KB/s before it counts as a dropped link
-        let (code, out) = self.run_t(&format!("cat > {tmp} && cksum {tmp}"), data, false, 180 + data.len() as u64 / 20_000)?;
+        let (code, out) = if data.len() > PIECE && SMALL_PIECES.load(std::sync::atomic::Ordering::Relaxed) {
+            let mut code = 0;
+            for (i, piece) in data.chunks(PIECE).enumerate() {
+                code = self.run(&format!("cat {} {tmp}", if i == 0 { ">" } else { ">>" }), piece, false)?.0;
+                if code != 0 {
+                    break;
+                }
+            }
+            if code == 0 { self.run_t(&format!("cksum {tmp}"), b"", false, 180)? } else { (code, Vec::new()) }
+        } else {
+            self.run_t(&format!("cat > {tmp} && cksum {tmp}"), data, false, 180 + data.len() as u64 / 20_000)?
+        };
         let ok = match parse_cksum(&out).into_values().next() {
             // a cksum that counts differently is no failure: then the full read-back decides
             Some(sum) => sum == (posix_cksum(data), data.len()) || self.run(&format!("cat {tmp}"), b"", false)?.1 == data,
@@ -543,6 +564,13 @@ fn name_of(p: &str) -> &str {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
+
+pub(crate) const PRIVACY_NOTE: &str = "Street names, phone names and numbers, positions, the VIN, Wi-Fi names and passwords are taken out where the app knows them. Please still look through the zip before you post it.";
+/// some cars do not react to the button at all (owners' reports, 26 Dec 2026)
+const NO_REACTION: &str = "Nothing happens? Some cars do not react to it: lock the car, keep the key away until it sleeps (10 to 30 minutes), then ignition on.";
+/// set after a lost link: big files then go in small pieces (issue 64: one 1 MB file stalled at the same place on every try)
+static SMALL_PIECES: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+const PIECE: usize = 64 * 1024;
 
 /// Checks it is an original NBT; with `write`, also creates our folders and proves they are writable.
 const MARGIN_KB: u64 = 30 * 1024; // never leave the HMI data partition with less than this
@@ -654,7 +682,8 @@ fn install_steps(nbt: &Nbt, version: &str, files: &[(String, String, Vec<u8>)], 
         Some(f) => println!("  ok      space: {} MB free", f / 1024),
         None => println!("  warning space: could not be read, going on (each file is checked as it is written)"),
     }
-    nbt.run(&format!("chmod 700 {}", q(RT_DIR)?), b"", false)?;
+    // an install or uninstall still waiting for the next start would undo this one
+    nbt.run(&format!("chmod 700 {}; rm -rf {}", q(RT_DIR)?, q(UPDATE_DIR)?), b"", false)?;
     let (running, selected) = slot_state(nbt)?;
     // default: the slot NOT running, so the working version stays as fallback
     let target = slot.unwrap_or(match running { Some('a') => 'b', Some('b') => 'a', _ => selected });
@@ -763,7 +792,9 @@ fn install_steps(nbt: &Nbt, version: &str, files: &[(String, String, Vec<u8>)], 
         b"",
         false,
     )?;
+    wireless::replaced(nbt)?;
     println!("\nDone. Reboot the head unit, then keep the ignition on 2 minutes (red countdown turns green).");
+    println!("Then tick your phone once: hold BACK, press OPTION, Settings > Connections > Wired (plug the phone in first) or Wireless (pair it with the car's Bluetooth first).");
     Ok(())
 }
 
@@ -771,23 +802,28 @@ fn install_steps(nbt: &Nbt, version: &str, files: &[(String, String, Vec<u8>)], 
 fn uninstall(nbt: &Nbt) -> R<Option<()>> {
     let rt = q(RT_DIR)?;
     let seen = nbt.read(&format!("uname -s; test -d /opt/hmi/ID5 && echo EVO_SIGN; test -d /net/hu-omap && echo EVO_SIGN; \
-        test -e {rt} && echo OURS; test -e {} && echo OURS", q(PLUGIN_DIR)?))?;
+        test -e {rt} && echo OURS; test -e {} && echo OURS; test -e {} && echo OURS; \
+        test -e {SRM_GUARD} && echo SRM", q(PLUGIN_DIR)?, q(UPDATE_DIR)?))?;
     nbt_family(&seen)?;
+    // its start file in BMW's system folder must go together with its setting: only its own installer does that in the right order
+    if seen.lines().any(|l| l.trim() == "SRM") {
+        return Err("This CarPlay was put in with \"Install with SRM\" of its authors' own installer, which also takes it off: click Uninstall there. Nothing was changed.".into());
+    }
     if !seen.lines().any(|l| l.trim() == "OURS") {
         println!("Not installed: nothing to remove.");
         return Ok(None);
     }
     // its programs live in this folder and may be running: ended first, by its own stop
-    if wireless::state(nbt)?.is_some() {
-        println!("  stopping wireless CarPlay (it is removed too)");
+    if wireless::old_addon(nbt)?.is_some() {
+        println!("  stopping the old wireless add-on (it is removed too)");
         wireless::stop(nbt)?;
     }
     nbt.run(&format!("test -d {rt} && touch {}", q(&format!("{RT_DIR}/disabled"))?), b"", false)?;
     println!("  stopping the Android Auto service");
-    nbt.run("slay -f -Q -s TERM native_service; slay -f -Q -s TERM nbt_cluster", b"", false)?;
+    nbt.run("slay -f -Q -s TERM native_service; slay -f -Q -s TERM nbt_cluster; slay -f -Q -s TERM nbt_remote", b"", false)?;
     std::thread::sleep(Duration::from_secs(3));
     nbt.run(&format!("rm -f {} {}", q(SLOT_LINK)?, qr(SLOT_INFO)?), b"", false)?;
-    for dir in [PLUGIN_DIR, RT_DIR] {
+    for dir in [PLUGIN_DIR, RT_DIR, UPDATE_DIR] {
         let d = q(dir)?;
         let (code, _) = nbt.run(&format!("rm -r {d} 2>/dev/null; test -e {d}"), b"", false)?;
         if code == 0 {
@@ -811,7 +847,7 @@ fn iphone_hint(log: &str, ehci_errors: usize) -> Option<&'static str> {
     }
     if let (Some(p), Some(u)) = (last("may draw 1000 mA"), last("the iPhone was unplugged")) {
         if u > p && !log[p..u].contains("airplay") {
-            return Some("the iPhone drops right after the car offers 1 A: iDrive > CarPlay / Android Auto > Advanced > tick 'Charge iPhone with 500 mA instead of 1 A', plug in again");
+            return Some("the iPhone drops right after the car offers 1 A: hold BACK, press OPTION, Settings > Connections > Wired > tick 'Limit supplied power for connected device', plug in again");
         }
     }
     if log.contains("no CarPlay configuration") {
@@ -961,7 +997,7 @@ fn check(nbt: &Nbt, on_stick: bool) -> R<()> {
     let out = nbt.read(&format!(
         "test -d {} && echo HAS_RT; ls {} 2>/dev/null | sed 's/^/PLUGIN /'; \
          for s in a b; do echo SLOT_$s `cat {}/slot-$s/version 2>/dev/null` `test -f {}/slot-$s/{SLOT_MARK} && echo UNPROVEN` `test -f {}/slot-$s/{SLOT_PROVEN} && echo PROVEN`; done; \
-         test -f {} && echo DISABLED; cat {} 2>/dev/null | sed 's/^/GUARD /'; \
+         test -f {} && echo DISABLED; test -s {}/request && echo WAITING; \
          cat {} 2>/dev/null | grep '^version ' | tail -1 | sed 's/^/BOOTED /'; \
          pidin 2>/dev/null | grep -e native_service -e nbt_carplay -e nbt_decoder | sed 's/^/PROC /'; \
          test -f {} && echo CPOFF; \
@@ -973,7 +1009,7 @@ fn check(nbt: &Nbt, on_stick: bool) -> R<()> {
          echo DIAGKB `du -sk {}/logs {}/logs.prev {}/snapshots {}/freeze-* 2>/dev/null | awk '{{s+=$1}} END {{print s+0}}'`; \
          grep -q 'CarPlay: nbt_carplay' {} 2>/dev/null && echo CPSTART; \
          cat {} 2>/dev/null | sed 's/^/GUARDRAM /'",
-        q(RT_DIR)?, q(PLUGIN_DIR)?, q(RT_DIR)?, q(RT_DIR)?, q(RT_DIR)?, rt("disabled")?, rt("boot.guard")?, qr("/fs/ram3/nbt-aa-boot.log")?,
+        q(RT_DIR)?, q(PLUGIN_DIR)?, q(RT_DIR)?, q(RT_DIR)?, q(RT_DIR)?, rt("disabled")?, q(UPDATE_DIR)?, qr("/fs/ram3/nbt-aa-boot.log")?,
         rt("carplay.off")?, qr(NATIVE_DIR)?, q(RT_DIR)?, q(RT_DIR)?, q(RT_DIR)?, q(RT_DIR)?, q(RT_DIR)?, qr("/fs/ram3/nbt-aa-boot.log")?, qr(GUARD_RAM)?
     ))?;
     let line = |p: &str| out.lines().find_map(|l| l.strip_prefix(p).map(str::trim));
@@ -999,10 +1035,15 @@ fn check(nbt: &Nbt, on_stick: bool) -> R<()> {
     if plugin.is_empty() {
         todo.push("loader missing: run install again".into());
     }
-    let wireless = wireless::state(nbt)?;
+    let wireless = wireless::built_in(nbt, running.unwrap_or(selected))?;
     if let Some(w) = &wireless {
-        println!("Wireless CarPlay: {}", w.line());
+        println!("Phones ticked for the cable: {}", w.usb);
+        println!("Wireless CarPlay / Android Auto: {}", w.line());
         todo.extend(w.todo().map(String::from));
+    }
+    if let Some(v) = wireless::old_addon(nbt)? {
+        println!("Old wireless add-on (nbt-wireless): {v}");
+        todo.push("the old wireless add-on is still on the head unit: click Install at CarPlay + Android Auto, the new version has wireless built in and takes the old one off".into());
     }
     let procs: Vec<&str> = out.lines().filter_map(|l| l.strip_prefix("PROC ")).collect();
     println!("Service running: {}", if procs.is_empty() { "no" } else { "yes" });
@@ -1017,17 +1058,21 @@ fn check(nbt: &Nbt, on_stick: bool) -> R<()> {
     if line("GUARDRAM ") == Some("blocked") {
         todo.push("the restart guard started the head unit WITHOUT CarPlay this time (3 quick restarts with the phone in): unplug the phone, click Reboot head unit, plug the phone in once iDrive has started".into());
     }
+    // "Service running: no" and then "All good" sent the owner looking at the phone and the cable
+    if running.is_some() && procs.is_empty() && line("GUARDRAM ") != Some("blocked") && !out.contains("DISABLED") {
+        todo.push("the CarPlay service is not running: wait 2 minutes after iDrive has started, then click Check again. Still not: click Reboot head unit once; still the same after that: click Install again".into());
+    }
     if out.contains("DISABLED") {
         todo.push("the project is switched off (file 'disabled'): run install to switch it on".into());
     }
     if let Some(kb) = line("DIAGKB ").and_then(|k| k.parse::<u64>().ok()) {
         println!("Logs on the head unit: {} MB (kept under ~20 MB, old ones deleted by themselves)", kb / 1024);
     }
-    if let Some(g) = line("GUARD ") {
-        println!("Restart guard: {g}");
+    if out.lines().any(|l| l.trim() == "WAITING") {
+        todo.push("an install or uninstall of the authors' own installer waits for the next start: reboot the head unit once".into());
     }
     match (running, line("BOOTED ")) {
-        (None, _) => todo.push("no slot started this boot: reboot the head unit once. Still this after a reboot? iDrive does not load CarPlay: code HU_NBT REMOTE_HMI = aktiv (E-Sys MAX or any coding tool; save the old coding first), reboot; TERMINAL_UI = aktiv too if your NBT has it, but never force it; still nothing: add 6NR to the FA and code HU_NBT again".into()),
+        (None, _) => todo.push("no slot started this boot: click Reboot head unit once (ignition off and on is not enough). Still this after a reboot? iDrive does not load CarPlay: code HU_NBT REMOTE_HMI = aktiv (E-Sys MAX or any coding tool; save the old coding first), reboot; TERMINAL_UI = aktiv too if your NBT has it, but never force it; still nothing: add 6NR to the FA and code HU_NBT again".into()),
         (Some(r), Some(b)) => {
             let installed = line(&format!("SLOT_{r}")).unwrap_or("").split_whitespace().next().unwrap_or("");
             if r != selected || (!installed.is_empty() && !b.contains(installed)) {
@@ -1048,10 +1093,10 @@ fn check(nbt: &Nbt, on_stick: bool) -> R<()> {
         todo.push("CarPlay did not start this boot: reboot the head unit once (after an install it starts from the next boot)".into());
     } else if cplog.is_empty() {
         // an Android phone on USB instead: the iPhone lines would send its owner the wrong way
-        if !android && wireless.is_none() {
-            println!("iPhone: never seen on USB since the last start (CarPlay here works by USB cable only, not through iDrive's Bluetooth / Mobile devices)");
+        if !android && wireless.as_ref().is_none_or(|w| w.usb > 0) {
+            println!("iPhone: never seen on the cable since the last start");
             if !procs.is_empty() {
-                todo.push("iPhone not seen: CarPlay here works by USB cable only (do not pair it in iDrive's Bluetooth / Mobile devices menu). HU Tool USB stick still in? It takes the NBT's only USB port: click Make SSH permanent first (NBT Open SSH page), then stick out (CarPlay runs without it), iPhone in. NBT's own USB port (armrest, not the 12 V socket adapter), a data cable, no hub; iPhone unlocked; Settings > Screen Time > Content & Privacy > Allowed Apps: CarPlay on".into());
+                todo.push("iPhone not seen on the cable. HU Tool USB stick still in? It takes the NBT's only USB port: click Make SSH permanent first (NBT Open SSH page), then stick out (CarPlay runs without it), iPhone in. NBT's own USB port (armrest, not the 12 V socket adapter), a data cable, no hub; iPhone unlocked; Settings > Screen Time > Content & Privacy > Allowed Apps: CarPlay on".into());
             }
         }
     } else {
@@ -1120,7 +1165,7 @@ fn save_logs(nbt: &Nbt, target: &PathBuf) -> R<()> {
     let opt = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
     let mut add = |name: &str, data: &[u8]| -> R<()> {
         zip.start_file(name, opt).map_err(|e| e.to_string())?;
-        zip.write_all(data).map_err(|e| e.to_string())
+        zip.write_all(&crate::privacy::scrub(data)).map_err(|e| e.to_string())
     };
     let mut count = 0;
     for p in &sources {
@@ -1149,6 +1194,7 @@ fn save_logs(nbt: &Nbt, target: &PathBuf) -> R<()> {
     }
     zip.finish().map_err(|e| e.to_string())?;
     println!("{count} log files saved: {}", target.display());
+    println!("{}", crate::PRIVACY_NOTE);
     Ok(())
 }
 
@@ -1167,6 +1213,7 @@ fn ssh_reboot(nbt: &Nbt) -> R<bool> {
         Err(e) if e.starts_with(LINK) => {
             // the link drops as the unit goes down (or nbt_reset hung)
             println!("If the screen did not restart within a minute: hold the NBT's power button about 30 s.");
+            println!("{NO_REACTION}");
             Ok(true)
         }
         Ok((c, out)) => Err(format!("nbt_reset failed ({c}): {}", String::from_utf8_lossy(&out).trim())),
@@ -1367,7 +1414,7 @@ fn parse(args: Vec<String>, exe_dir: PathBuf) -> R<Opts> {
     while let Some(a) = it.next() {
         let mut val = |name: &str| it.next().ok_or(format!("{name} needs a value"));
         match a.as_str() {
-            "install" | "uninstall" | "reboot" | "check" | "logs" | "radxa-make" | "radxa-sd" | "radxa-setup" | "radxa-check" | "stick-normal" | "ssh-stick" | "ssh-open" | "prefetch" | "cic-stick" | "cic-update" | "cic-remove" | "cic-result" | "online-fix" | "online-undo" | "knob-fix" | "knob-unfix" | "id6-installer" | "mynbt-apps" | "mgu-first-install" | "mgu-uninstall" | "mgu-status" | "mgu-ssh" | "evo-ssh" | "bav-ssh" | "wireless-install" | "wireless-start" | "wireless-enable" | "wireless-remove" => o.action = a,
+            "install" | "uninstall" | "reboot" | "check" | "logs" | "radxa-make" | "radxa-sd" | "radxa-setup" | "radxa-check" | "stick-normal" | "off-stick" | "ssh-stick" | "ssh-open" | "prefetch" | "cic-stick" | "cic-update" | "cic-remove" | "cic-result" | "online-fix" | "online-undo" | "knob-fix" | "knob-unfix" | "id6-installer" | "mynbt-apps" | "mgu-first-install" | "mgu-uninstall" | "mgu-status" | "mgu-ssh" | "evo-ssh" | "bav-ssh" | "wireless-remove" => o.action = a,
             "--file" => o.file = Some(PathBuf::from(val("--file")?)),
             "--drive" => o.drive = Some(val("--drive")?),
             "--format" => o.format = true,
@@ -1750,7 +1797,7 @@ fn diagnose_connection(o: &Opts, error: &str) -> (String, u16, String) {
     } else if let Some((h, _, _)) = refused.filter(|s| !gateways.contains(&s.0)) {
         (15, format!("The head unit is at {h}, but SSH is closed (port 22 and 31). NBT: the NBT Open SSH page: 1. Prepare USB stick, 2. stick in the NBT's own USB port \
                  (not a hub, phone out), ignition on, iDrive fully started, 3. Software update: 'Operation currently not available' is normal, \
-                 wait 30 s, restart iDrive (hold the volume knob), stick stays in, then Check. Still closed? Some NBT software does not take the \
+                 wait 10 minutes, click Reboot head unit, stick stays in, 2 minutes later click Check. Still closed? Some NBT software does not take the \
                  stick: then FeatureInstaller with a feature code. NBT EVO / EntryNav2: their own SSH unlock."))
     } else if cable.is_empty() && cars.is_empty() {
         (11, "No ENET connection: ENET cable from the laptop to the OBD port, ignition on, wait until iDrive has started, then try again. \
@@ -1910,11 +1957,11 @@ fn find_car(o: &Opts) -> R<(String, u16)> {
 /// The CarPlay package this installer installs: the nbt-android-auto project's official release, byte for byte (the
 /// sha256 its release publishes in SHA256SUMS.txt). Never changed and never part of this program: shipped unchanged in
 /// the release zip's packages folder, taken from this PC when it is here already, otherwise downloaded.
-const PACKAGE_FILE: &str = "NBT-AndroidAuto-Python-2026.12.14.zip";
-const PACKAGE_URL: &str = "https://github.com/JayJay3071/nbt-android-auto/releases/download/v2026.12.14/NBT-AndroidAuto-Python-2026.12.14.zip";
-const PACKAGE_SHA256: &str = "8d73e42c5c69e4403a22ba83c05d0fe87f92498b71c0b85ef2bce10c5dd96aea";
+const PACKAGE_FILE: &str = "NBT-AndroidAuto-Installer-2026.12.25.154-0d6c4616-python.zip";
+const PACKAGE_URL: &str = "https://github.com/valinet/nbt-aacp/releases/download/v2026.12.25.154-0d6c4616/NBT-AndroidAuto-Installer-2026.12.25.154-0d6c4616-python.zip";
+const PACKAGE_SHA256: &str = "f8a397a5ad32abea1086c9c0bcce84035cc0093f1bfc6d5bfe4f18593c0bb464";
 /// sha256 of that release's payload/manifest.json, which lists the sha256 of every file it installs
-const MANIFEST_SHA256: &str = "12ff0ade4d95647adb2a1063b049c46b6f55d4cb10fc36f3d2c4dd59dc5abff8";
+const MANIFEST_SHA256: &str = "6760afd21f1b3b3b9bf6297b67d357a719ad6d3bbea17e263cd00ad4c7bb3a9d";
 
 /// Test settings for the fake head unit tests (another package, URL or Downloads folder). They exist only in test
 /// builds (debug assertions on): a release build never reads them.
@@ -2008,9 +2055,9 @@ pub(crate) fn official_package(exe_dir: &PathBuf, p: &Package) -> R<PathBuf> {
 }
 
 /// every app's official package: taken ahead of time while the laptop has internet, so Install works in the car without
-/// (not among them, fetched when its button is clicked: the myNBT Apps Manager and the ID6 App Installer, over 100 MB each; HUD Plus, whose Windows zip
+/// (not among them, fetched when its button is clicked: the myNBT Apps Manager and the ID6 App Installer, 130 and 780 MB; HUD Plus, whose Windows zip
 /// Windows Defender's machine-learning check flags (Wacatac.H!ml, a false alarm) and so blocked the whole download)
-pub(crate) static ALL_PACKAGES: [&Package; 9] = [&NBT_PACKAGE, &wireless::PACKAGE, &nbtevo::PACKAGE, &evoaa::PACKAGE, &entrynav2::PACKAGE, &encarplay::PACKAGE,
+pub(crate) static ALL_PACKAGES: [&Package; 8] = [&NBT_PACKAGE, &nbtevo::PACKAGE, &evoaa::PACKAGE, &entrynav2::PACKAGE, &encarplay::PACKAGE,
     &extras::EN_APPS[0].package, &extras::EN_APPS[1].package, &extras::EN_APPS[2].package];
 
 /// how many of them are on this PC, checked; the missing ones are downloaded first (checked too)
@@ -2082,6 +2129,9 @@ fn run(o: &Opts) -> R<()> {
     }
     if o.action == "stick-normal" {
         return sdcard::normal(o);
+    }
+    if o.action == "off-stick" {
+        return sshopen::off_stick(o);
     }
     if o.action == "ssh-stick" {
         return sshopen::stick(o); // the laptop's USB stick only: no head unit needed
@@ -2319,6 +2369,7 @@ fn run(o: &Opts) -> R<()> {
                     Ok(nbt) => break nbt,
                     Err(e) if attempt < TRIES && (e.starts_with(LINK) || e.starts_with("Read-back mismatch") || e.starts_with("No connection")
                         || e.starts_with("SSH handshake failed")) => {
+                        SMALL_PIECES.fetch_or(e.starts_with(LINK), std::sync::atomic::Ordering::Relaxed);
                         println!("\n{e}\nResuming (try {} of {TRIES}) - files already written are kept ...", attempt + 1);
                         std::thread::sleep(Duration::from_secs(3));
                         // a head unit that restarted needs up to 3 minutes before its SSH answers again
@@ -2337,7 +2388,7 @@ fn run(o: &Opts) -> R<()> {
             println!("Took {:.1} s", start.elapsed().as_secs_f32());
             if let Err(e) = reboot_now(&nbt) {
                 println!("\nCarPlay is installed. Only the automatic reboot did not work ({e}).");
-                println!("Reboot it yourself: hold the NBT's power (volume) button about 30 s until the screen restarts.");
+                println!("Reboot it yourself: hold the NBT's power (volume) button about 30 s until the screen restarts.\n{NO_REACTION}");
             }
             if port == stick {
                 // SSH lives only on the stick until Make SSH permanent stored it: pulling the stick first locks the user out
@@ -2356,21 +2407,18 @@ fn run(o: &Opts) -> R<()> {
             }
             if let Err(e) = reboot_now(&nbt) {
                 println!("\nRemoved. Only the automatic reboot did not work ({e}).");
-                println!("Reboot it yourself: hold the NBT's power (volume) button about 30 s until the screen restarts.");
+                println!("Reboot it yourself: hold the NBT's power (volume) button about 30 s until the screen restarts.\n{NO_REACTION}");
             }
             Ok(())
         }
         "check" => check(&conn()?, port == stick),
-        "wireless-install" => wireless::install(o, &conn()?),
-        "wireless-start" => wireless::start(&conn()?),
-        "wireless-enable" => wireless::enable(&conn()?),
-        "wireless-remove" => wireless::remove(o, &conn()?),
+        "wireless-remove" => wireless::remove(&conn()?),
         "online-fix" | "online-undo" => {
             let nbt = conn()?;
             if sshopen::online_fix(&nbt, o.action == "online-undo", port == stick)? {
                 if let Err(e) = reboot_now(&nbt) {
                     println!("\nDone. Only the automatic restart did not work ({e}).");
-                    println!("Restart it yourself: hold the volume knob until iDrive goes off and starts again (about 30 s).");
+                    println!("Restart it yourself: hold the volume knob until iDrive goes off and starts again (about 30 s).\n{NO_REACTION}");
                 }
                 if o.action == "online-fix" {
                     println!("Then give the car a few minutes with the ignition on: My BMW, remote lock and the clock should come back by themselves.");
@@ -2384,7 +2432,7 @@ fn run(o: &Opts) -> R<()> {
             if knob_fix(&nbt, o.action == "knob-unfix")? {
                 if let Err(e) = reboot_now(&nbt) {
                     println!("\nDone. Only the automatic restart did not work ({e}).");
-                    println!("Restart it yourself: hold the volume knob until iDrive goes off and starts again (about 30 s).");
+                    println!("Restart it yourself: hold the volume knob until iDrive goes off and starts again (about 30 s).\n{NO_REACTION}");
                 }
             }
             Ok(())
@@ -2426,12 +2474,6 @@ pub(crate) fn explain(e: &str) -> (u16, &'static str) {
     } else if has("arrived incomplete") && !starts(LINK) || has("did not unpack") && !starts(LINK) || starts("Read back:") || starts("Copy failed")
         || has("CarPlay file on the head unit is damaged") || has("is not completely installed") {
         (29, AS_SAID)
-    } else if has("CarPlay is not installed yet") || has("Wireless CarPlay is not installed") {
-        (37, "Do it in this order. 1. SSH on port 31 (USB stick)? NBT Open SSH page > Make SSH permanent, stick out, let the car sleep: the \
-         Wi-Fi adapter needs that USB port. 2. Install at CarPlay + Android Auto and use it with the cable once. 3. In its settings \
-         Maintain Bluetooth off, restart, wait 1 minute. 4. Install at Wireless CarPlay. 5. Phone cable out, adapter in, Try it now.")
-    } else if has("without a cable on this head unit yet") || has("the car's own Bluetooth address yet") {
-        (38, AS_SAID)
     } else if starts("SD card:") {
         (62, AS_SAID)
     } else if e.starts_with("No Radxa found") {
@@ -2442,7 +2484,7 @@ pub(crate) fn explain(e: &str) -> (u16, &'static str) {
         (61, "Card back in this laptop, Make SD card, then steps 2 and 3 again.")
     } else if e.starts_with("No gateway answered") {
         (19, "The laptop does not see the car: ENET cable in at both ends, ignition on, wait until iDrive has started, then click again. \
-         Only wanted to restart it? Hold the head unit's power button about 30 s until the screen restarts.")
+         Only wanted to restart it? Hold the head unit's power button about 30 s until the screen restarts, or lock the car and keep the key away until it sleeps (10 to 30 minutes).")
     } else if has("CIC") || starts("CarPlay was not fully removed") || has("PEM private key") || has("Install CarPlay was not chosen") || has("MFi") || has("certificate") || has("identity.pk8") {
         // the CIC page: the line above says what to do; no "send logs" (the user fixes it himself)
         (50, "Do what the line above says. More answers: CIC page > Common problems and answers.")
@@ -2490,11 +2532,14 @@ pub(crate) fn explain(e: &str) -> (u16, &'static str) {
          again. Don't know it? Do NBT Open SSH's steps 1-3 and leave the stick in: the app then uses the stick's SSH.")
     } else if has("No SSH settings matched") {
         (18, "The head unit's SSH answers but closes every connection. Restart the head unit: hold the volume knob until iDrive goes off and \
-         starts again, wait 2 minutes, then click again. SSH from the USB stick (port 31)? Make the stick again on the NBT Open SSH page and \
+         starts again (no reaction? Lock the car, key away, 10 to 30 minutes), wait 2 minutes, then click again. SSH from the USB stick (port 31)? Make the stick again on the NBT Open SSH page and \
          do its steps 3 and 4 once more.")
     } else if e.starts_with(LINK) || e.starts_with("SSH handshake") {
         (18, "The connection to the head unit dropped (cable moved, laptop asleep, ignition off, or the head unit restarted). \
          Keep the ignition on, wait until iDrive has started, then click the same button again: what was written already is kept.")
+    } else if e.starts_with("The mgu Store's author") {
+        (44, "Click Check for updates and get the newest NBT CarPlay, then click the same button again. No newer one yet? Install the Store \
+         from its own page: github.com/robertnisipeanu/mgu-store. Nothing was sent to the car.")
     } else if e.starts_with("Payload missing") || e.starts_with("Payload damaged") || has("is not the official") || has("before the slots")
         || starts("Refused, nothing") || starts("Not every app package") {
         (33, "The package on this laptop is missing, cut short or not the official one. Put the laptop on the internet (Wi-Fi), then click \
@@ -2503,7 +2548,8 @@ pub(crate) fn explain(e: &str) -> (u16, &'static str) {
         (20, "This is not an original NBT (iDrive 4) the CarPlay package runs on (it needs the NBT's own video and media parts). \
          NBT EVO and EntryNav2 are found by themselves. iDrive only just started? Wait 2 minutes and click Check.")
     } else if has("gateway") || e.starts_with("nbt_reset failed") || has("refused the reset") || has("reboot failed") || starts("restart failed") || has("HSFZ") {
-        (19, "The restart did not go through. Restart it by hand: hold the head unit's power button about 30 s until the screen restarts.")
+        (19, "The restart did not go through. Restart it by hand: hold the head unit's power button about 30 s until the screen restarts. \
+         Some cars do not react to it: lock the car, keep the key away until it sleeps (10 to 30 minutes), then ignition on.")
     } else if e.starts_with("Command failed") || starts("Cannot write") && has("(code ") || e.starts_with("Read-back mismatch")
         || e.starts_with("Could not remove") || has("read-only") || has("could not be made writable") {
         (30, "The head unit did not take a write. Click the same button again first. The same answer? Click Reboot head unit, wait until iDrive \
@@ -2525,7 +2571,7 @@ pub(crate) fn explain(e: &str) -> (u16, &'static str) {
     } else if starts("Cancelled") {
         (39, "You said no, so nothing was done. Click the button again if you do want it.")
     } else if starts("The controller log shows") || starts("No iDrive controller log") || has("CarPlay is not installed") || has("never tested together")
-        || starts("Another add-on") || has("(no fallback)") {
+        || starts("Another add-on") || has("(no fallback)") || has("Install with SRM") {
         (39, AS_SAID)
     } else if has("needs Python") {
         (43, AS_SAID)
@@ -2583,11 +2629,11 @@ fn main() {
     }
     let code = match parse(args, exe_dir) {
         Err(e) => {
-            eprintln!("{e}\nusage: NBT-CarPlay [install|check|logs|reboot|uninstall|stick-normal|ssh-stick|ssh-open|prefetch|cic-stick|cic-update|cic-remove|cic-result|id6-installer|mynbt-apps|mgu-first-install|mgu-uninstall|mgu-status|mgu-ssh|evo-ssh|bav-ssh|online-fix|online-undo|knob-fix|knob-unfix|wireless-install|wireless-start|wireless-enable|wireless-remove|radxa-sd|radxa-setup|radxa-check] [--host IP] [--port N] [--user U] [--host-key SHA256:...] [--password PW] [--slot a|b] [--force] [--payload DIR] [--gateway IP] [--carplay] [--android-auto] [--wifi SSID] [--file UNLOCK.bin] [--drive E:] [--format] [--cert CERT.pem --key PRIVATE.pem] [--rhd] [--for nbt|evo|entrynav2] [--code CARLINK-CODE] [--yes]");
+            eprintln!("{e}\nusage: NBT-CarPlay [install|check|logs|reboot|uninstall|stick-normal|off-stick|ssh-stick|ssh-open|prefetch|cic-stick|cic-update|cic-remove|cic-result|id6-installer|mynbt-apps|mgu-first-install|mgu-uninstall|mgu-status|mgu-ssh|evo-ssh|bav-ssh|online-fix|online-undo|knob-fix|knob-unfix|wireless-remove|radxa-sd|radxa-setup|radxa-check] [--host IP] [--port N] [--user U] [--host-key SHA256:...] [--password PW] [--slot a|b] [--force] [--payload DIR] [--gateway IP] [--carplay] [--android-auto] [--wifi SSID] [--file UNLOCK.bin] [--drive E:] [--format] [--cert CERT.pem --key PRIVATE.pem] [--rhd] [--for nbt|evo|entrynav2] [--code CARLINK-CODE] [--yes]");
             2
         }
         Ok(o) => {
-            println!("NBT CarPlay {} (esysmax.com) - {}  (free; experimental, own risk; car parked, charger on)", env!("CARGO_PKG_VERSION"), o.action);
+            println!("NBT CarPlay {} by esysmax (esysmax.com) - {}  (free; experimental, own risk; car parked, charger on)", env!("CARGO_PKG_VERSION"), o.action);
             match run(&o) {
                 Ok(()) => {
                     if o.action == "logs" {
@@ -2699,7 +2745,7 @@ mod tests {
 
     #[test]
     fn iphone_hints() {
-        assert!(iphone_hint("usb: x\niap2: power: the iPhone may draw 1000 mA\nusb: the iPhone was unplugged", 0).unwrap().contains("500 mA"));
+        assert!(iphone_hint("usb: x\niap2: power: the iPhone may draw 1000 mA\nusb: the iPhone was unplugged", 0).unwrap().contains("Limit supplied power"));
         assert!(iphone_hint("power: the iPhone may draw 1000 mA\nairplay: auth-setup\nusb: the iPhone was unplugged", 0).is_none());
         assert!(iphone_hint("lockdown: no answer", 0).unwrap().contains("cable"));
         assert!(iphone_hint("", 5).unwrap().contains("cable"));
@@ -2843,7 +2889,7 @@ mod tests {
             assert_ne!(explain(e).0, 99, "{e}");
         }
         assert!(explain("No connection to the customer's car link at 10.0.0.2").0 == 70); // says it itself
-        assert!(explain("Wireless CarPlay is not installed: click Install on its row first.").1.contains("Make SSH permanent"));
+        assert_eq!(explain("The old wireless CarPlay add-on does not stop. It no longer starts").0, 38);
         assert!(explain("No gateway answered: ENET cable and ignition?").1.contains("does not see the car"));
         assert_eq!(explain("something new").0, 99);
         // an installer still at work on the head unit: never "again" or "restart" under it

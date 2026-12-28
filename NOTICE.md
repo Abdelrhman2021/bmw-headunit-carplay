@@ -1,6 +1,6 @@
 # NOTICE
 
-**NBT CarPlay** is published by esysmax.com (<https://esysmax.com>) as a free installer. It is based on nbt-android-auto by JayJay3071, Valentin Radu, nanaisu: <https://github.com/JayJay3071/nbt-android-auto>.
+**NBT CarPlay** is made and published by esysmax (<https://esysmax.com>) as a free installer. It is based on nbt-android-auto by JayJay3071, Valentin Radu, nanaisu: <https://github.com/JayJay3071/nbt-android-auto>, today <https://github.com/valinet/nbt-aacp>.
 
 ## This installer
 
@@ -9,10 +9,10 @@
   [LICENSE](LICENSE). Its complete source is published with every copy of the program.
 - `radxa/` (embedded into the program for the wireless bridge set-up), except `nbt-light.sh`, is Valentin Radu's GPL-3.0-only code
   from nbt-android-auto. Each file keeps its own copyright and SPDX header.
-- `radxa/nbt-light.sh` is not Valentin Radu's: esysmax.com wrote it for this installer (GPL-3.0-only, see its header).
-- `car-link/` (`car-link.exe`, the customer's side of a remote install) is esysmax.com's own code for this installer,
+- `radxa/nbt-light.sh` is not Valentin Radu's: esysmax wrote it for this installer (GPL-3.0-only, see its header).
+- `car-link/` (`car-link.exe`, the customer's side of a remote install) is esysmax's own code for this installer,
   GPL-3.0-only, using only Rust's standard library.
-- The only mark of the publisher is the small esysmax.com link at the bottom of the window. The installer is free for
+- The window names its maker, esysmax, under its title and on About, and links to esysmax.com. The installer is free for
   everyone and has no licence check. Its icon (`icon/nbt-carplay.ico`, `icon/icon-64.rgba`) was drawn for it and is
   GPL-3.0-only like the rest.
 
@@ -25,34 +25,18 @@ It is not covered by this program's GPL-3.0 licence and stays its author's work.
 ## The CarPlay package (not part of this program)
 
 This program does not contain the CarPlay / Android Auto package. When the package is not on the PC yet, the
-installer downloads the official release zip of nbt-android-auto from its GitHub release:
+installer downloads the official release zip of nbt-aacp (nbt-android-auto) from its GitHub release:
 
-- release: <https://github.com/JayJay3071/nbt-android-auto/releases/tag/v2026.12.14>
-- file: `NBT-AndroidAuto-Python-2026.12.14.zip`
-- sha256: `8d73e42c5c69e4403a22ba83c05d0fe87f92498b71c0b85ef2bce10c5dd96aea` (as listed in that release's
-  SHA256SUMS.txt)
+- release: <https://github.com/valinet/nbt-aacp/releases/tag/v2026.12.25.154-0d6c4616>
+- file: `NBT-AndroidAuto-Installer-2026.12.25.154-0d6c4616-python.zip`
+- sha256: `f8a397a5ad32abea1086c9c0bcce84035cc0093f1bfc6d5bfe4f18593c0bb464`
+- source: <https://github.com/valinet/nbt-aacp/tree/0d6c461679ddca6cda108250052e19281848de7a>
 
-The installer refuses any other file. It installs the package byte for byte as released, unmodified and
-unencrypted, with its About page and notices unchanged. The package is under its own licences: the PolyForm
-Noncommercial License 1.0.0 for the binary release, with Valentin Radu's GPL-3.0-only programs under his
-Additional Permission for Binary Releases. Its `nbt_carplay` (with FAAD2) is GPL-3.0. See the package's
-LICENSE.md and NOTICE.md.
-
-## nbt-wireless (not part of this program)
-
-For wireless CarPlay and Android Auto on the original NBT the installer puts nbt-wireless by aurimelisprojects on it
-(<https://github.com/aurimelisprojects/nbt-wireless>). It is not part of this program: the installer takes the
-project's official release zip (from its packages folder, or downloaded) and refuses any other file.
-
-- release: <https://github.com/aurimelisprojects/nbt-wireless/releases/tag/v2026.12.20.3>
-- file: `nbt-wireless-v2026.12.20.3.zip`
-- sha256: `8f33504e380f480ca00e93f622b2c9fd2c09808c669b6d3918cbcee98f852fab`
-
-Its files are sent unchanged. `src/wireless.rs` puts them on the head unit: written in Rust for this program, with the same
-places, settings and safety order as the project's `install.py`, which is not included. nbt-wireless is licensed under the PolyForm Noncommercial License 1.0.0
-(<https://polyformproject.org/licenses/noncommercial/1.0.0>), some of its parts under the GNU General Public License v3.0
-(listed in its NOTICE): any noncommercial use; selling it, or a product or service that contains or installs it, needs its
-author's written permission.
+The installer refuses any other file. It installs the package's files byte for byte as released, with its About page and
+notices unchanged. Two of them are left out, as the package's own installer does by default: `/var/opt/sys/srm.cfg` and
+`/var/opt/sys/libnbt_aa_guard.so` ("Install with SRM"). The package is under its own licences: the PolyForm Noncommercial
+License 1.0.0, and the GNU General Public License version 3 for the parts its notices name (among them `nbt_carplay` and
+`nbt_decoder`). Its notices, word for word: [notices/nbt-aacp-NOTICE.md](notices/nbt-aacp-NOTICE.md).
 
 ## The EntryNav2 Android Auto package (not part of this program)
 
@@ -74,9 +58,9 @@ When Apple CarPlay is picked for an EntryNav2 head unit, the installer puts Entr
 (<https://github.com/oguzkarcan/EntryNav2-CarPlay>). It is not part of this program: the installer downloads the
 project's official release archive when it is not on the PC yet and refuses any other file.
 
-- release: <https://github.com/oguzkarcan/EntryNav2-CarPlay/releases/tag/v0.4.2>
-- file: `entrynav2-carplay-v0.4.2-armhf.tar.gz`
-- sha256: `c22a8905ce1ba46e983d211b6f8d1eedf1d7d93eb779f74c6d2e6318706bfcb8` (as published in the release's SHA256SUMS)
+- release: <https://github.com/oguzkarcan/EntryNav2-CarPlay/releases/tag/v0.4.3>
+- file: `entrynav2-carplay-v0.4.3-armhf.tar.gz`
+- sha256: `05efaa655ad3395f3c2eecff8ef98f27475a1a405b438a9a903c4e1cd0c5f36d` (as published in the release's SHA256SUMS)
 
 It is sent unchanged and its own installer and uninstaller do the work. It is licensed under the GNU General Public
 License v3.0 or later, except platform files derived from EntryNav2-Android-Auto, which stay under the PolyForm
@@ -106,9 +90,9 @@ that zip.
 When Android Auto is picked for an NBT EVO head unit, the installer puts NBT-AAD by nanaisu on it
 (<https://github.com/Sq00ky/Supra-iDrive6-Android-Auto>). It is not part of this program: the installer downloads the project's official release package when it is not on the PC yet and refuses any other file.
 
-- release: <https://github.com/Sq00ky/Supra-iDrive6-Android-Auto/releases/tag/v1.9.133>
-- file: `com.github.sq00ky.android-auto-1.9.133.nbtpkg`
-- sha256: `fc05a3f82f47a9d0bfc5ea250b109be3385dc29988781837cd7dc2047f1b56d9`
+- release: <https://github.com/Sq00ky/Supra-iDrive6-Android-Auto/releases/tag/v1.9.134>
+- file: `com.github.sq00ky.android-auto-1.9.134.nbtpkg`
+- sha256: `7d3238d7ca7259cd8eaf420bfd44aba3d7dd672e8796ffd3329f089b3a8ed84e`
 
 Its files are sent unchanged. NBT-AAD is free of charge and licensed under the PolyForm Noncommercial License 1.0.0
 (<https://polyformproject.org/licenses/noncommercial/1.0.0>): any noncommercial use; selling it, or bundling it with
@@ -167,22 +151,22 @@ Each is its project's official release, checked against its sha256 and never cha
 - BoostDeck, ShiftDeck and Engine Fault Codes from EntryNav-Apps by CallMeLewis
   (<https://github.com/CallMeLewis/EntryNav-Apps>), release v0.1.3, each its own `*-0.1.3-armhf.tar`, installed by its
   own `setup.sh`. MIT License (Copyright (c) 2026 ID6 Apps contributors; full text in `packages/README.txt`).
-- myNBT Apps Manager by Kammelleon (<https://github.com/Kammelleon/myNBT-iD4-Apps>), release v1.2.0,
-  `myNBT-Apps-Manager-1.2.0.exe`, sha256 `6e615a2c52822186f06a5af3f4d56ef019253598fb0b9d30e18cf804440de093`.
+- myNBT Apps Manager by Kammelleon (<https://github.com/Kammelleon/myNBT-iD4-Apps>), release v1.3.3,
+  `myNBT-Apps-Manager-1.3.3.exe`, sha256 `98fdc67ecbdfbee21f0d97a0f4a2a3f12033a5815de39e3fa8bc69368cfd053e`.
   Not in the release zip: downloaded when its button is clicked and opened unchanged; it installs the apps itself.
   GPL-3.0-only with an author attribution term; its readers contain a PolyForm Noncommercial 1.0.0 part, so a release
   as a whole is for noncommercial use only.
   Required Notice: Copyright (c) 2026 nanaisu - NBT-AAD (https://github.com/Sq00ky/Supra-iDrive6-Android-Auto).
-- ID6 Apps by CalgonDD (<https://github.com/CalgonDD/Custom-ID6-Apps>), release v2.1.0,
-  `ID6-App-Installer-Windows-x64.zip`, sha256 `f3ca45dc924315bbf607910a0224c7122cffc31a5fee3b9f9169b3c8586f81f8`.
+- ID6 Apps by CalgonDD (<https://github.com/CalgonDD/Custom-ID6-Apps>), release v2.1.2,
+  `ID6-App-Installer-Windows-x64.zip`, sha256 `1cd04c79ca27ae0d0aa7b188797f2946ceb3a15e47aa913bc5f26d1ff2c475c8`.
   Not in the release zip: downloaded when its button is clicked, unpacked unchanged next to the app and opened; it
   installs the apps itself. PolyForm Strict License 1.0.0 (free for personal use; not sold, copied on or installed for
   payment); its third-party licences are in its folder.
   Required Notice: Copyright (c) 2026 CalgonDD (https://github.com/CalgonDD/Custom-ID6-Apps).
 
 - mgu Store by Robert Nisipeanu and IterioDev (<https://github.com/robertnisipeanu/mgu-store>), its Windows installer
-  `mgu-install-windows-x64.exe.gz` from the release named `installer` (published 2026-11-01), sha256
-  `ef2bd527c00336b33fc78b82ecb3d2605a77e8fbc8bfebb6cfe613109c147d3f`. Not in the release zip: downloaded when its
+  `mgu-install-windows-x64.exe.gz` from the release named `installer` (file of 2026-12-27), sha256
+  `04dddf7af23f71edbc8ed6d5b7173d147ebfaf9e0c2b69b42300efe7af783a07`. Not in the release zip: downloaded when its
   button is clicked, unpacked unchanged next to the app and opened in a window of its own; it installs the Store, and
   the Store installs every app on the car from its authors' own sources. GPL-3.0-or-later; its third-party parts are
   listed in its `THIRD_PARTY_NOTICES.md`.
@@ -190,14 +174,14 @@ Each is its project's official release, checked against its sha256 and never cha
 - NBT-Evo SSH Unlocker by Xayanix (<https://github.com/Xayanix/nbt-evo-ssh-unlocker>), commit `1791228bb5d8`, its
   three files each checked by sha256 (`notices/PERMISSION-xayanix-nbt-evo-ssh-unlocker.txt`). Used with the author's
   permission; not in the release zip: downloaded when its button is clicked and opened unchanged with its own launcher.
-- MGU-SSH by cauliflowermossgrape (<https://github.com/cauliflowermossgrape/idrive7-8-ssh-root>), release v1.4.0,
-  `MGU-SSH-windows.zip`, sha256 `68452a4389617fefc851ed435ef789353f15a38505b18230ed9db561359c3fe5`. Not in the release
+- MGU-SSH by cauliflowermossgrape (<https://github.com/cauliflowermossgrape/idrive7-8-ssh-root>), release v1.4.1,
+  `MGU-SSH-windows.zip`, sha256 `104c8d6e495646c381cf2c9a54b2ef9fec92984cd69e740a1ed458b94bf41e84`. Not in the release
   zip: downloaded when its button is clicked, unpacked unchanged next to the app and opened; it turns root SSH on
   itself, and the keys it saves stay in its own folder. The Unlicense (public domain).
 
 ## The packages folder of the release zip
 
-The release zip also carries the NBT, nbt-wireless, NBT EVO (two) and EntryNav2 (two) packages above and the three
+The release zip also carries the NBT, NBT EVO (two) and EntryNav2 (two) packages above and the three
 EntryNav-Apps archives in a folder of their own (`packages`), each the official
 release byte for byte, unchanged, with its sha256 checked by the app, so every Install works in the car without
 internet. They are not part of this program and not under its GPL licence: they are passed on free of charge, for
@@ -214,7 +198,7 @@ Required Notice: Copyright (c) 2026 JayJay3071 and the NBT Android Auto contribu
 
 Required Notice: Copyright (c) 2026 nanaisu - NBT-AAD (https://github.com/Sq00ky/Supra-iDrive6-Android-Auto)
 
-Source of the GPL-3.0-only contributions: <https://github.com/JayJay3071/nbt-android-auto>
+Source of the GPL-3.0-only contributions: <https://github.com/JayJay3071/nbt-android-auto> and <https://github.com/valinet/nbt-aacp>
 
 The full text of Valentin Radu's Additional Permission for Binary Releases is in
 [notices/PERMISSION-valinet-binary-releases.txt](notices/PERMISSION-valinet-binary-releases.txt), unmodified.

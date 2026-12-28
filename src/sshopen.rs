@@ -281,6 +281,22 @@ pub(crate) fn stick_files(root: &str) -> R<Vec<String>> {
         .collect())
 }
 
+/// The CarPlay package's own way out (its loader looks for this file name only): while the stick is in, nothing of it is loaded.
+pub(crate) fn off_stick(o: &Opts) -> R<()> {
+    let (root, fs) = pick_stick(o)?;
+    if !fs.eq_ignore_ascii_case("FAT32") {
+        return Err(format!("The stick {root} is {fs}: the NBT reads only FAT32. Use another USB stick, or format this one as FAT32 (that erases it)."));
+    }
+    let target = Path::new(&root).join("disable_aacp.txt");
+    // never cuts an existing file: only the name counts
+    std::fs::OpenOptions::new().append(true).create(true).open(&target).and_then(|f| f.sync_all()).map_err(|e| format!("Cannot write {}: {e}", target.display()))?;
+    println!("Emergency stick ready: {} (nothing else on the stick was changed). Eject it.", target.display());
+    println!("In the car: phone out, this stick into the NBT's USB port, then restart it: click Reboot head unit (ENET cable in, needs no SSH), or hold the volume knob until iDrive goes off and starts again.");
+    println!("{}", crate::NO_REACTION);
+    println!("While the stick is in, iDrive starts without CarPlay. Then click Remove, or Install again. Stick out and restart: CarPlay starts as before.");
+    Ok(())
+}
+
 pub(crate) fn stick(o: &Opts) -> R<()> {
     // the user's own file when given, else the built-in one
     let (name, data) = match &o.file {

@@ -381,7 +381,7 @@ const INVENTORY: [(&str, &str); 12] = [
 
 fn inventory(nbt: &Nbt, on: &str) -> String {
     let nodes: &[(&str, &str)] = if on.is_empty() { &[("this node", "")] } else { &[("this node", ""), ("hu-omap", on)] };
-    let mut r = format!("NBT CarPlay {} by E-Sys MAX (esysmax.com): hardware report for our own CarPlay on NBT EVO (in the works, NOT TESTED in a car yet)\n\n", env!("CARGO_PKG_VERSION"));
+    let mut r = format!("NBT CarPlay {} by esysmax (esysmax.com): hardware report for our own CarPlay on NBT EVO (in the works, NOT TESTED in a car yet)\n\n", env!("CARGO_PKG_VERSION"));
     for (title, cmd) in INVENTORY {
         for (node, pre) in nodes {
             r.push_str(&format!("== {title} ({node}) ==\n"));
@@ -403,7 +403,7 @@ fn save_logs(nbt: &Nbt, on: &str, rel: &Release, target: &PathBuf) -> R<()> {
     let opt = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
     let mut add = |name: &str, data: &[u8]| -> R<()> {
         zip.start_file(name, opt).map_err(|e| e.to_string())?;
-        zip.write_all(data).map_err(|e| e.to_string())
+        zip.write_all(&crate::privacy::scrub(data)).map_err(|e| e.to_string())
     };
     add("status.txt", status.as_bytes())?;
     add("inventory.txt", inventory(nbt, on).as_bytes())?;
@@ -416,6 +416,7 @@ fn save_logs(nbt: &Nbt, on: &str, rel: &Release, target: &PathBuf) -> R<()> {
     }
     zip.finish().map_err(|e| e.to_string())?;
     println!("{count} log files saved: {}", target.display());
+    println!("{}", crate::PRIVACY_NOTE);
     Ok(())
 }
 
