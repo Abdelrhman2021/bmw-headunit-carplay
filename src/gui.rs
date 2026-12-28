@@ -16,7 +16,7 @@ const ORANGE: Color32 = Color32::from_rgb(235, 150, 60);
 
 const TITLE: &str = "NBT CarPlay";
 const ESYSMAX: &str = "https://esysmax.com";
-const UPSTREAM: &str = "https://github.com/JayJay3071/nbt-android-auto";
+const UPSTREAM: &str = "https://github.com/valinet/nbt-aacp";
 const BASED_ON: &str = "Based on nbt-android-auto by JayJay3071, Valentin Radu, nanaisu";
 /// The upstream notices, shown in full and unmodified on the About page (the permission's condition 3).
 const REQUIRED_NOTICES: &str = "Required Notice: Copyright (c) 2026 the NBT Android Auto contributors\n\n\
@@ -33,8 +33,7 @@ const HUDPLUS: &str = "https://github.com/LeongKY/HUD-Plus";
 const MYNBT: &str = "https://github.com/Kammelleon/myNBT-iD4-Apps";
 const ID6APPS: &str = "https://github.com/CalgonDD/Custom-ID6-Apps";
 const ADAPTER_CIC: &str = "https://www.tp-link.com/us/home-networking/usb-adapter/archer-t2ub-nano/";
-const ADAPTER: &str = "https://www.tp-link.com/us/home-networking/usb-adapter/archer-t2u-nano/";
-const WIRELESS: &str = "https://github.com/aurimelisprojects/nbt-wireless";
+const ADAPTER: &str = "https://www.tp-link.com/us/home-networking/usb-adapter/archer-t3u-nano/";
 const BAVSSH: &str = "https://ssh.bavarian-aa.uk/";
 const ENAPPS: &str = "https://github.com/CallMeLewis/EntryNav-Apps";
 /// where to find esysmax.com: shown first on About
@@ -131,7 +130,7 @@ fn look_for_update(to: &Arc<Mutex<Update>>, ctx: &egui::Context) {
     let (to, ctx) = (to.clone(), ctx.clone());
     std::thread::spawn(move || {
         let address = crate::test_hook("NBT_TEST_LATEST").or_else(|| {
-            let out = crate::system_cmd(r"System32\curl.exe").args(["-fsS", "-o", "NUL", "-w", "%{redirect_url}", "--connect-timeout", "8", "--max-time", "15", LATEST])
+            let out = crate::system_cmd(r"System32\curl.exe").args(["-fsS", "-o", if cfg!(windows) { "NUL" } else { "/dev/null" }, "-w", "%{redirect_url}", "--connect-timeout", "8", "--max-time", "15", LATEST])
                 .stdin(Stdio::null()).output().ok()?;
             String::from_utf8(out.stdout).ok()
         });
@@ -178,14 +177,17 @@ fn about(ui: &mut egui::Ui, update: &Arc<Mutex<Update>>) {
                 GPL-3.0-only, NO WARRANTY; see LICENSE.").weak());
         });
         ui.add_space(6.0);
+        ui.label(RichText::new("Fixes and tools by esysmax").strong());
+        ui.label("iDrive controller fix · BMW online services fix · Make SD card, Make it normal again · Wi-Fi list and one-click set-up for the Radxa · \
+            Install for someone · Check, with a code and the next step for every error");
+        ui.add_space(6.0);
         ui.label(RichText::new("Credits: what runs in the car is their work").strong());
         ui.label(RichText::new("This app only installs it, unchanged. If it helps you, give their projects a star on GitHub.").weak());
         egui::Grid::new("credits").num_columns(2).spacing([10.0, 3.0]).show(ui, |ui| {
             const EVO_SSH: &str = "https://github.com/Xayanix/nbt-evo-ssh-unlocker";
             for (unit, rows) in [
                 ("NBT (iDrive 4)", &[
-                    ("JayJay3071, Valentin Radu, nanaisu", "nbt-android-auto: CarPlay, Android Auto", UPSTREAM),
-                    ("aurimelisprojects", "nbt-wireless: wireless CarPlay, Android Auto", WIRELESS),
+                    ("JayJay3071, Valentin Radu, nanaisu", "nbt-aacp: CarPlay, Android Auto, wireless", UPSTREAM),
                     ("Kammelleon", "myNBT iD4 Apps: gauges, timer, G-Force", MYNBT),
                     ("HU Tool's author", "NBT-SSH unlock file in Open SSH, with permission", ""),
                 ][..]),
@@ -515,7 +517,7 @@ impl App {
         let (en_carplay, evo_aa) = (std::mem::take(&mut self.en_carplay), std::mem::take(&mut self.evo_aa)); // one job only too
         let radxa = action.starts_with("radxa");
         let remote = remote_target(&self.remote_addr, &self.remote_code);
-        let stick = action.starts_with("cic") || matches!(action, "ssh-stick" | "stick-normal");
+        let stick = action.starts_with("cic") || matches!(action, "ssh-stick" | "stick-normal" | "off-stick");
         if !radxa && !stick && remote.is_none() && self.link_requested() { return; }
         let car = {
             let mut g = self.s.lock().unwrap();
@@ -619,6 +621,11 @@ impl App {
             use std::os::windows::process::CommandExt;
             cmd.creation_flags(CREATE_NO_WINDOW);
         }
+        #[cfg(not(windows))]
+        {
+            use std::os::unix::process::CommandExt;
+            cmd.process_group(0); // a group of its own: Stop ends the job together with its download
+        }
         let s = self.s.clone();
         let ctx = ctx.clone();
         std::thread::spawn(move || {
@@ -652,6 +659,9 @@ impl App {
                 if !stopped && s.lock().unwrap().stop {
                     stopped = true;
                     // the job and its download; the card writer (administrator) sees that the job is gone and stops by itself
+                    #[cfg(not(windows))]
+                    stop_group(child.id());
+                    #[cfg(windows)]
                     let _ = crate::system_cmd(r"System32\taskkill.exe").args(["/PID", &child.id().to_string(), "/T", "/F"]).stdout(Stdio::null()).stderr(Stdio::null()).status();
                     let _ = child.kill();
                 }
@@ -865,9 +875,10 @@ impl App {
                 }
                 step(ui, "3", "In the car: ignition on, ENET cable in, stick into the NBT's USB port (armrest), iDrive > Settings > \
                     Software update > Update software. iDrive then says \"Operation currently not available\" (or another error): normal. \
-                    Leave the stick in 30 seconds, then restart the head unit: hold the volume knob until iDrive goes off and starts again \
-                    (about 30 seconds), stick still in. Wait about 2 minutes. Not \"ready\" under step 4 after 5 minutes: do step 3 again. \
-                    Still not: leave the stick in with the ignition on for 30 minutes, no restart (one owner's NBT needed that).");
+                    Leave the stick in for 10 minutes, ignition on. Then, stick still in, click Reboot head unit (or hold the volume knob about 30 seconds; some cars do not react to that) and wait 2 minutes. \
+                    Not \"ready\" under step 4 after 5 minutes: do step 3 again. Still not: 30 minutes with the ignition on, no reboot \
+                    (one owner's NBT needed that). Some NBT software does not take the stick.");
+                self.button(ui, "reboot", "Reboot head unit", true, ctx);
                 step(ui, "4", "The line under the button says ready (port 31). Then make it permanent, so the stick is not needed again:");
                 let on31 = car.as_ref().is_some_and(|(_, p)| *p == 31);
                 let b = egui::Button::new(RichText::new("Make SSH permanent").size(17.0).strong().color(Color32::WHITE)).fill(BLUE).min_size(egui::vec2(ui.available_width(), 42.0));
@@ -1065,6 +1076,7 @@ impl App {
             // the version big: a phone photo of this window shows at once which one the user has
             ui.label(bold(concat!("v", env!("CARGO_PKG_VERSION")), 15.0).color(LIGHT_BLUE));
         });
+        link(ui, "by esysmax", ESYSMAX);
         let item = |ui: &mut egui::Ui, on: bool, text: &str| {
             ui.add(egui::Button::selectable(on, RichText::new(text).size(14.0)).min_size(egui::vec2(ui.available_width(), 32.0)))
         };
@@ -1187,6 +1199,17 @@ impl App {
             // a Check that names the fix opens the list
             let open = (log.contains("click Fix iDrive controller") || crate::test_hook("NBT_GUI_FIXES").is_some()).then_some(true);
             egui::CollapsingHeader::new("Fixes: only if something does not work").open(open).show(ui, |ui| {
+                if g == Unit::Nbt {
+                    ui.label(bold("iPhone keeps connecting and dropping (cable)", 14.5));
+                    ui.label("1. Update the iPhone: iOS 27.2.1 dropped with other owners, for one of them iOS 27.3 ended it. 2. A very short data cable (about 20 cm), \
+                        straight into the armrest USB port, no hub. 3. On the car's screen: hold BACK, press OPTION, Settings, Connections, Wired: tick \
+                        Limit supplied power for connected device, plug in again. Still? Click Check with the iPhone just tried, then Save logs.");
+                    ui.separator();
+                    ui.label(bold("No sound in CarPlay or Android Auto", 14.5));
+                    ui.label("On the car's screen: hold BACK, press OPTION, Settings, Sound, Playback method: choose Legacy (F6), then click Reboot head unit. \
+                        Helped other owners; on some older NBT software it does not.");
+                    ui.separator();
+                }
                 for a in fixes {
                     self.app_row(ui, a, false, ctx);
                     ui.separator();
@@ -1200,7 +1223,7 @@ impl App {
         ui.horizontal(|ui| {
             ui.label(bold(a.name, 14.5));
             // who made it, next to the name (a click opens the project); cut short, or left out, so the buttons always fit
-            let width = ui.available_width() - if a.btn == Btn::InStore { 130.0 } else { 255.0 };
+            let width = ui.available_width() - if matches!(a.btn, Btn::InStore | Btn::BuiltIn) { 130.0 } else { 255.0 };
             if !a.url.is_empty() && width > 50.0 {
                 ui.scope(|ui| {
                     ui.set_max_width(width);
@@ -1217,6 +1240,9 @@ impl App {
                 Btn::InStore => {
                     ui.label(RichText::new("in the Store").weak().size(12.0));
                 }
+                Btn::BuiltIn => {
+                    ui.label(RichText::new("built in").weak().size(12.0));
+                }
                 Btn::Open(action, label) => {
                     // its author's installer, on this laptop: it connects, installs and removes by itself
                     if ui.add(Self::go(label, 186.0, main)).clicked() {
@@ -1225,7 +1251,7 @@ impl App {
                 }
                 Btn::Pair((first, first_label), (second, second_label)) => {
                     self.armed(ui, a.id, second_label, second, ctx);
-                    let sure = first.starts_with("knob") || first.starts_with("online") || first == "wireless-install"; // a fix restarts the head unit, wireless is experimental: asked twice
+                    let sure = first.starts_with("knob") || first.starts_with("online"); // a fix restarts the head unit: asked twice
                     if sure {
                         let key = first;
                         let armed = self.confirm == Some(key);
@@ -1602,13 +1628,14 @@ impl eframe::App for App {
                         "reboot" => "The head unit is restarting.",
                         "logs" => "Logs saved: the file is named in the details below.",
                         "radxa-make" | "radxa-sd" => "SD card ready. Put it into the Radxa and power it; Set up Radxa after 3 minutes.",
-                        "radxa-setup" => "Radxa set up: it restarts by itself as the car Wi-Fi. Then plug it into the NBT.",
+                        "radxa-setup" => "Radxa set up: it restarts by itself as the car Wi-Fi. Then plug it into the NBT and tick it once: BACK, OPTION, Settings > Connections > Wired.",
                         "radxa-check" => "Radxa checked - see the details below.",
                         "stick-normal" => "Your stick is a normal empty one again.",
+                        "off-stick" => "Emergency stick ready. In the car: phone out, stick in, restart the head unit.",
                         "ssh-stick" => "USB stick ready. Now steps 3 and 4 in the car.",
                         "cic-stick" => "CIC stick ready. Now step 3 in the car.",
                         "cic-update" => "Update stick ready. Now step 3 in the car: Update CarPlay.",
-                        "id6-installer" => "The ID6 App Installer is open: tick your apps there. Leave MStrobe and MApps off.",
+                        "id6-installer" => "The ID6 App Installer is open: tick your apps there. Leave Strobe and MApps off.",
                         "mynbt-apps" => "The myNBT Apps Manager is opening: Connect, pick your apps. Leave its CarPlay alone, yours stays.",
                         "bav-ssh" => "Bavarian SSH Client is open: leave Car IP blank, Enable SSH, then Check here.",
                         "evo-ssh" => "NBT EVO software 007.xxx: the SSH tool is open. A charger on the car, then its steps.",
@@ -1617,14 +1644,9 @@ impl eframe::App for App {
                         "mgu-uninstall" => "The mgu Store remover is open in its own window: it asks before it removes anything.",
                         "cic-remove" => "Remove stick ready. In the car: CIC fully started, stick into the glovebox USB, wait for the restart.",
                         "cic-result" => "The CIC's report is in the details below.",
-                        "knob-fix" if log.contains("fix added") => "Controller fix added. The head unit is restarting: then try the iDrive controller in CarPlay.",
+                        "knob-fix" if log.contains("fix added") => "Controller fix by esysmax added. The head unit is restarting: then try the iDrive controller in CarPlay.",
                         "knob-unfix" if log.contains("fix removed") => "Controller fix removed. The head unit is restarting.",
-                        "wireless-install" => "Installed. Phone cable out, the USB Wi-Fi adapter in, then click Try it now.",
-                        "wireless-start" => "Running. Phone unlocked and on the car's Bluetooth: it comes up by itself in a minute or two. It worked? Start with car.",
-                        "wireless-enable" => "Done. Wireless starts with the car from now on.",
-                        "wireless-remove" if log.contains("nothing to remove") => "Not installed: nothing to remove.",
-                        "wireless-remove" => "Wireless removed. CarPlay with the cable stays.",
-                        "online-fix" if log.contains("online fix done") => "Fixed. The head unit is restarting: My BMW and remote lock should come back after a few minutes.",
+                        "online-fix" if log.contains("online fix done") => "Fixed, by esysmax. The head unit is restarting: My BMW and remote lock should come back after a few minutes.",
                         "online-undo" if log.contains("fix undone") => "Undone. The head unit is restarting.",
                         "online-fix" | "online-undo" | "knob-fix" | "knob-unfix" => UNCHANGED,
                         "ssh-open" => "SSH set for good. Install CarPlay now; later let the car sleep: SSH then answers on port 22.",
@@ -1741,6 +1763,16 @@ fn secret(ui: &mut egui::Ui, text: &mut String, hint: &str, width: f32, show: &m
             *show = !*show;
         }
     });
+}
+
+/// ends a job started in a process group of its own, with everything it started (its download)
+#[cfg(not(windows))]
+fn stop_group(pid: u32) {
+    extern "C" { fn kill(pid: std::os::raw::c_int, sig: std::os::raw::c_int) -> std::os::raw::c_int; }
+    // never 0 or 1: those would mean this app's own group, or every process
+    if let Some(group) = std::os::raw::c_int::try_from(pid).ok().filter(|p| *p > 1) {
+        unsafe { kill(-group, 9) }; // SIGKILL
+    }
 }
 
 /// one window at a time: two installs at once would write the same files
@@ -1867,6 +1899,7 @@ enum Btn {
     Pair((&'static str, &'static str), (&'static str, &'static str)), // two jobs: (action, label), the second asked twice
     Open(&'static str, &'static str),                            // its author's installer on this laptop: (action, label)
     InStore,                                                     // iDrive 7 / 8: picked in the mgu Store on the car
+    BuiltIn,                                                     // comes with the row above
 }
 
 /// one add-on in the Apps list: its author's official release, installed unchanged (pinned and checked by the job)
@@ -1897,7 +1930,7 @@ macro_rules! app {
 impl AppEntry {
     /// a repair, not an app: folded away under Fixes
     fn is_fix(&self) -> bool {
-        matches!(self.id, "app-nbt-knob" | "app-nbt-online")
+        matches!(self.id, "app-nbt-off" | "app-nbt-knob" | "app-nbt-online")
     }
     const BASE: AppEntry = AppEntry { id: "", unit: Unit::Nbt, name: "", by: "", url: "", what: "", car: "", new: false,
         carplay: false, android_auto: false, app: None, btn: Btn::App, buy: None, page: None };
@@ -1919,36 +1952,40 @@ const IDRIVE7_APPS: &str = "https://github.com/cauliflowermossgrape/idrive7-apps
 const MGU_STORE: &str = "https://github.com/robertnisipeanu/mgu-store";
 
 static APPS: [AppEntry; 26] = [
-    app!("app-nbt", Nbt, "CarPlay + Android Auto", "JayJay3071, valinet, nanaisu (nbt-android-auto)", UPSTREAM,
-        "Wired Apple CarPlay and Android Auto on the NBT screen, with the iDrive knob and the steering-wheel buttons.",
+    app!("app-nbt", Nbt, "CarPlay + Android Auto", "valinet, JayJay3071, nanaisu (nbt-aacp)", UPSTREAM,
+        "Apple CarPlay and Android Auto on the NBT screen, by cable or wireless, with the iDrive knob and the steering-wheel buttons.",
         "Coding: REMOTE_HMI on in HU_NBT (TERMINAL_UI too if your NBT has it, never forced). After Install the NBT restarts: keep the ignition on \
-        2 minutes. Then plug the phone into the armrest USB port (iPhone unlocked, tap Trust); the first connection takes up \
-        to 3 minutes. It adds its own program files; BMW's software stays as it is. Remove takes its files off and restarts the NBT."),
-    app!("app-nbt-wireless", Nbt, "Wireless CarPlay + Android Auto", "aurimelisprojects (nbt-wireless)", WIRELESS,
-        "Experimental, tried in one car. No phone cable: the NBT's own Bluetooth and a TP-Link Archer T2U Nano USB Wi-Fi adapter (only this one).",
-        "SSH must work without the unlock stick (NBT Open SSH page > Make SSH permanent): the adapter needs its USB port. CarPlay must work with the cable first, and iDrive > CarPlay / Android Auto settings > \"Maintain Bluetooth\" must be off. After Install: \
-        phone paired with the car's Bluetooth, phone cable out, the adapter straight into that USB port (no hub). The cable still works when it is plugged in instead. \
-        It runs its own programs on the NBT: a fault can restart it, also while driving. Free, noncommercial use only. Remove takes it off again; CarPlay stays.",
-        new: true, buy: Some(("Get the adapter: TP-Link Archer T2U Nano (AC600, the one without Bluetooth)", ADAPTER)),
-        btn: Btn::Pair(("wireless-install", "Install"), ("wireless-remove", "Remove"))),
-    app!("app-nbt-wireless-on", Nbt, "Wireless: try it, then keep it on", "aurimelisprojects (nbt-wireless)", WIRELESS,
-        "Try it now runs it until the NBT restarts. Start with car: only after your phone has connected once.",
-        "Car parked. Click Try it now, phone unlocked: CarPlay or Android Auto comes up by itself, the first time in a minute or two. It worked? \
-        Start with car. If the NBT restarts twice within 3 minutes of a start, wireless switches itself off and the cable still works.",
-        new: true, btn: Btn::Pair(("wireless-start", "Try it now"), ("wireless-enable", "Start with car"))),
+        2 minutes. Then tick your phone once, also after an update: phone into the armrest USB port (iPhone unlocked, tap Trust), hold BACK, press OPTION, \
+        Settings > Connections > Wired. It adds its own program files; BMW's software stays as it is, and an older version stays \
+        next to the new one. Remove takes its files off and restarts the NBT."),
+    app!("app-nbt-wireless", Nbt, "Wireless, no phone cable", "valinet, JayJay3071, nanaisu (nbt-aacp)", UPSTREAM,
+        "Comes with CarPlay + Android Auto above. Needs a USB Wi-Fi stick. Works: TP-Link Archer T2U Nano, T3U, T3U Nano, Mercusys MA30N. Does not work: Archer T2U, T2U Plus, T2U v3, T3U Plus, T2UB Nano.",
+        "New and still being tested by owners. Not sure which stick you have? Put it into this PC: Device Manager > the stick > Properties > Details > Hardware Ids. \
+        Right ones: VID_2357 with PID_011E (T2U Nano), PID_012D (T3U) or PID_012E (T3U Nano), or VID_2C4E with PID_010A (MA30N). SSH must work without the unlock stick (NBT Open SSH page > Make SSH permanent): the Wi-Fi stick needs its USB port. \
+        1. Wi-Fi stick straight into the armrest USB port, no hub, and it stays there. 2. Pair the phone with the car's Bluetooth; Bluetooth and Wi-Fi on in the phone. \
+        3. Hold BACK, press OPTION, Settings > Connections > Wireless: tick the phone. 4. Wait half a minute. From then on it connects by itself. \
+        Boxes sold as \"wireless CarPlay\" do not work in the NBT. The old wireless add-on (nbt-wireless) comes off by itself when you click Install above.",
+        new: true, buy: Some(("Get the Wi-Fi stick: TP-Link Archer T3U Nano (AC1300)", ADAPTER)), btn: Btn::BuiltIn),
     app!("app-nbt-mynbt", Nbt, "myNBT Apps (pick yours)", "Kammelleon (myNBT-iD4-Apps)", MYNBT,
-        "Apps under Vehicle information: performance dashboard, acceleration timer, trip and fuel, G-Force, boost (N55).",
+        "Apps under Vehicle information: performance dashboard, acceleration timer, trip and fuel, G-Force, temperatures, boost, tuning health, fault codes, xDrive.",
         "Coding: REMOTE_HMI and TERMINAL_UI on in HU_NBT. Opens its author's own app manager on this laptop (checked, unchanged). In it: \
-        the magnifier finds the head unit, type its root password, Connect, pick an app, Install, Restart NBT; ignition on for 2 minutes \
+        Auto-connect finds the head unit, type its root password, Connect, pick an app, Install, Restart NBT; ignition on for 2 minutes \
         after that. Apps come off in the same manager. Leave its \"Android Auto and CarPlay\" alone: it would replace the CarPlay \
         installed here. Not yet tried by us next to our CarPlay.",
         new: true, btn: Btn::Open("mynbt-apps", "Open app manager")),
-    app!("app-nbt-knob", Nbt, "iDrive controller fix", "NBT CarPlay", "",
+    app!("app-nbt-off", Nbt, "NBT restarts again and again", "esysmax", ESYSMAX,
+        "First take the phone and the Wi-Fi stick out. Still restarting? Make this USB stick: with it in, iDrive starts without CarPlay.",
+        "A FAT32 USB stick into this laptop, then the button: it adds one small file (disable_aacp.txt) and changes nothing else on the stick. In the car: stick into \
+        the NBT's USB port, then click Reboot head unit (ENET cable, needs no SSH) or hold the volume knob until iDrive goes off and starts again. \
+        No reaction? Lock the car, key away, 10 to 30 minutes. Then click Remove. Its authors have \
+        not tried this stick in a car yet; without USB sticks and phone Remove works too as soon as iDrive stays on for a minute.",
+        new: true, btn: Btn::Open("off-stick", "Make emergency stick")),
+    app!("app-nbt-knob", Nbt, "iDrive controller fix", "esysmax", ESYSMAX,
         "Only if CarPlay works but the iDrive controller does nothing in it (older NBT software).",
         "Fix adds one setting line for the controller and restarts the NBT: then try the controller in CarPlay. \
         Undo takes the line out again and restarts.",
         btn: Btn::Pair(("knob-fix", "Fix"), ("knob-unfix", "Undo"))),
-    app!("app-nbt-online", Nbt, "BMW online services", "NBT CarPlay", "",
+    app!("app-nbt-online", Nbt, "BMW online services", "esysmax", ESYSMAX,
         "Only if My BMW, remote lock, BMW Online or the automatic clock stopped after you opened SSH with the USB stick.",
         "The stick's unlock file stays on the NBT and blocks BMW's online connection. Fix stops it from starting and restarts \
         the NBT; CarPlay stays. It needs SSH on port 22 (Make SSH permanent) and stops if that is missing. Undo puts it back. \
@@ -1986,17 +2023,17 @@ static APPS: [AppEntry; 26] = [
         are kept) and restarts iDrive.",
         new: true, app: Some("hudplus")),
     app!("app-evo-id6", Evo, "ID6 Apps (pick yours)", "CalgonDD (Custom-ID6-Apps)", ID6APPS,
-        "14 apps under My Vehicle: boost, shift light, temperatures, fault codes, service history, 0-100 timer and more. iDrive 6.",
-        "Opens its author's own installer on this laptop (checked, unchanged). In it: Find car (it fills in \
+        "18 apps under My Vehicle, 36 looks: boost, shift light, temperatures, tyres, fault codes, service history, 0-100 timer and more. iDrive 6.",
+        "Opens its author's own installer on this laptop (checked, unchanged; about 780 MB the first time, so click it once at home). In it: Find car (it fills in \
         the password and the screen size), add your apps, Install, then restart iDrive with the volume knob. Apps \
-        come off in the same installer. Leave MStrobe and MApps off: they flash the car's outside lights.",
+        come off in the same installer. Leave Strobe (MStrobe) and MApps off: they flash the car's outside lights. xDrive and DPF are test versions that change things on the car (xDrive, particle filter).",
         new: true, btn: Btn::Open("id6-installer", "Open installer")),
     app!("app-en-aa", EntryNav2, "Android Auto", "Jiraiya43 (EntryNav2-Android-Auto)", ENTRYNAV2,
         "Android Auto on the EntryNav2 screen.",
         "Plug the Android phone into the car's USB port. Can sit next to Apple CarPlay. If Android Auto runs, stop it first in \
         iDrive (Media > Android Auto) before an update. Remove takes its files off and restarts the unit."),
     app!("app-en-cp", EntryNav2, "Apple CarPlay", "Oğuz Karcan (EntryNav2-CarPlay)", ENCARPLAY,
-        "Apple CarPlay on the EntryNav2 screen. Still being tested by its author.",
+        "Apple CarPlay on the EntryNav2 screen, over the USB cable. Still being tested by its author.",
         "Plug the iPhone into the car's USB port (unlocked, tap Trust). Can sit next to Android Auto. Remove takes its files \
         off and restarts the unit.",
         new: true, carplay: true, page: Some(crate::encarplay::PROJECT)),
@@ -2156,6 +2193,22 @@ fn unit_kind(log: &str) -> Option<Unit> {
 
 #[cfg(test)]
 mod tests {
+    #[cfg(not(windows))]
+    #[test]
+    fn stop_ends_the_job_and_its_download() {
+        use std::io::{BufRead, Read};
+        use std::os::unix::process::CommandExt;
+        let mut job = std::process::Command::new("sh").args(["-c", "sleep 60 & echo started; wait"])
+            .process_group(0).stdout(std::process::Stdio::piped()).spawn().unwrap();
+        let mut out = std::io::BufReader::new(job.stdout.take().unwrap());
+        out.read_line(&mut String::new()).unwrap();
+        let t = std::time::Instant::now();
+        super::stop_group(job.id());
+        assert!(!job.wait().unwrap().success());
+        out.read_to_end(&mut Vec::new()).unwrap(); // ends only when the sleep, which holds the pipe too, is gone
+        assert!(t.elapsed().as_secs() < 10);
+    }
+
     /// a password box in a window of its own, driven by clicks as a person does
     #[test]
     fn password_shows_copies_and_pastes() {
@@ -2259,7 +2312,7 @@ mod tests {
         assert_eq!(unit_kind(""), None);
         assert_eq!(unit_kind("System: QNX 6.5.0\n  ok      HMI data directory"), Some(Unit::Nbt));
         assert_eq!(unit_kind("System: QNX 6.5.0\nERROR: This head unit has parts of an NBT EVO"), None);
-        assert_eq!(unit_kind("NBT EVO head unit: Android Auto 1.9.133"), Some(Unit::Evo));
+        assert_eq!(unit_kind("NBT EVO head unit: Android Auto 1.9.134"), Some(Unit::Evo));
         assert_eq!(unit_kind("EntryNav2 head unit: Android Auto 1.0.0"), Some(Unit::EntryNav2));
     }
 

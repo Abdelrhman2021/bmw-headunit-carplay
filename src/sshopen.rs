@@ -63,46 +63,58 @@ pub(crate) fn removable_drives() -> Vec<(String, String)> {
     }
     #[cfg(not(windows))]
     {
-        parse_diskutil_list(&std::process::Command::new("diskutil")
-            .args(["list", "-plist", "external", "physical"])
-            .output()
-            .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
-            .unwrap_or_default())
+        // `list` names the volumes but not their file system, `info` tells the rest
+        mounted_volumes(&diskutil(&["list", "-plist", "external", "physical"])).iter()
+            .filter_map(|m| stick_volume(&diskutil(&["info", "-plist", m]))).collect()
     }
 }
 
-/// parse `diskutil list -plist external physical` output into (mount_point, filesystem) pairs
+/// what a diskutil command prints; empty when it fails
 #[cfg(not(windows))]
-fn parse_diskutil_list(xml: &str) -> Vec<(String, String)> {
-    let mut drives = Vec::new();
-    // find every leaf <dict>…</dict> (no nested <dict>) that has a MountPoint — these are partitions
-    let mut pos = 0;
-    while let Some(i) = xml[pos..].find("<dict>") {
-        let open = pos + i;
-        let content_start = open + 6;
-        let close = match xml[content_start..].find("</dict>") {
-            Some(e) => content_start + e,
-            None => break,
-        };
-        let content = &xml[content_start..close];
-        if content.contains("<dict>") {
-            // not a leaf dict — advance past this <dict> tag to find the inner ones
-            pos = content_start;
-            continue;
-        }
-        let mount = plist_string(content, "MountPoint");
-        if !mount.is_empty() {
-            let fs = plist_string(content, "FilesystemName").to_lowercase();
-            // "MS-DOS (FAT32)" -> "fat32", "ExFAT" -> "exfat", etc.
-            let fs_short = if fs.contains("fat32") { "FAT32".to_string() }
-                else if fs.contains("exfat") { "exFAT".to_string() }
-                else if fs.is_empty() { "unknown".to_string() }
-                else { fs };
-            drives.push((mount, fs_short));
-        }
-        pos = close + 7;
+fn diskutil(args: &[&str]) -> String {
+    std::process::Command::new("diskutil").args(args).output().ok().filter(|o| o.status.success())
+        .map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).unwrap_or_default()
+}
+
+/// the innermost <dict>s of a plist: in `diskutil list` the partitions, and a disk without any
+#[cfg(not(windows))]
+fn leaf_dicts(xml: &str) -> Vec<&str> {
+    xml.split("<dict>").skip(1).filter_map(|d| d.split_once("</dict>").map(|(leaf, _)| leaf)).collect()
+}
+
+/// the mount points in `diskutil list -plist`
+#[cfg(not(windows))]
+fn mounted_volumes(xml: &str) -> Vec<String> {
+    leaf_dicts(xml).into_iter().map(|d| plist_string(d, "MountPoint")).filter(|m| !m.is_empty()).collect()
+}
+
+/// mount point and file system from `diskutil info -plist`, only for removable media: the same rule as Windows'
+/// DRIVE_REMOVABLE, so an external hard disk or SSD is never taken for a stick
+#[cfg(not(windows))]
+fn stick_volume(xml: &str) -> Option<(String, String)> {
+    let mount = plist_string(xml, "MountPoint");
+    if mount.is_empty() || !plist_bool(xml, "RemovableMedia")? || plist_bool(xml, "Internal")? {
+        return None;
     }
-    drives
+    let name = plist_string(xml, "FilesystemName"); // "MS-DOS FAT32", "ExFAT"
+    let fs = if name.to_uppercase().contains("FAT32") { "FAT32".into() } else if name.is_empty() { "unknown".into() } else { name };
+    Some((mount, fs))
+}
+
+/// the partitions of one disk in `diskutil list -plist diskN`, without the small EFI one macOS adds by itself
+#[cfg(not(windows))]
+fn data_partitions(xml: &str, disk: &str) -> usize {
+    leaf_dicts(xml).into_iter().filter(|d| {
+        let id = plist_string(d, "DeviceIdentifier");
+        !id.is_empty() && id != disk && plist_string(d, "Content") != "EFI"
+    }).count()
+}
+
+/// read a <true/> or <false/> after a <key>name</key> in plist XML
+#[cfg(not(windows))]
+fn plist_bool(xml: &str, key: &str) -> Option<bool> {
+    let after = xml.split_once(&format!("<key>{key}</key>"))?.1.trim_start();
+    if after.starts_with("<true/>") { Some(true) } else if after.starts_with("<false/>") { Some(false) } else { None }
 }
 
 /// read a <string> value after a <key>name</key> in plist XML
@@ -114,19 +126,7 @@ fn plist_string(xml: &str, key: &str) -> String {
     let Some(si) = after.find("<string>") else { return String::new() };
     let val_start = si + 8;
     let Some(ei) = after[val_start..].find("</string>") else { return String::new() };
-    after[val_start..val_start + ei].to_string()
-}
-
-/// the whole disk identifier (e.g. "disk2") for a mount point, from `diskutil info -plist`
-#[cfg(not(windows))]
-fn diskutil_parent_disk(mount: &str) -> Option<String> {
-    let out = std::process::Command::new("diskutil")
-        .args(["info", "-plist", mount])
-        .output().ok()?;
-    if !out.status.success() { return None; }
-    let xml = String::from_utf8_lossy(&out.stdout);
-    let parent = plist_string(&xml, "ParentWholeDisk");
-    if parent.is_empty() { None } else { Some(parent) }
+    after[val_start..val_start + ei].replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&")
 }
 
 /// read an <integer> value after a <key>name</key> in plist XML
@@ -143,14 +143,14 @@ fn plist_integer(xml: &str, key: &str) -> Option<u64> {
 
 /// format a removable drive as FAT32 (erases it). Only ever called on a drive `removable_drives()` returned,
 /// so it can never touch a laptop disk. shortcut: Windows Format-Volume refuses FAT32 over 32 GB; a bigger stick
-/// falls back to the "format it yourself" message. Upgrade to diskpart only if users ask for huge sticks.
+/// falls back to the "format it yourself" message. Returns where the empty stick is now (macOS names the folder after it). Upgrade to diskpart only if users ask for huge sticks.
 #[cfg(windows)]
-pub(crate) fn format_fat32(root: &str) -> R<()> {
+pub(crate) fn format_fat32(root: &str) -> R<String> {
     if let Some(dir) = crate::test_hook("NBT_TEST_STICK") {
         for e in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
             let _ = std::fs::remove_file(e.path()); // tests run on a folder: empty it to stand in for a format
         }
-        return Ok(());
+        return Ok(dir);
     }
     let letter = root.chars().next().ok_or("bad drive")?;
     // Windows makes FAT32 only up to 32 GB: say so before trying (the error text always contains "FAT32", so it cannot tell)
@@ -168,7 +168,7 @@ pub(crate) fn format_fat32(root: &str) -> R<()> {
         return Err(format!(
             "Could not format {root} as FAT32. Format it yourself (right-click the drive > Format > FAT32), then click Prepare USB stick again."));
     }
-    Ok(())
+    Ok(root.to_string())
 }
 
 /// the drive's whole size in bytes, None when Windows cannot say
@@ -184,25 +184,45 @@ fn drive_bytes(root: &str) -> Option<u64> {
 }
 
 #[cfg(not(windows))]
-pub(crate) fn format_fat32(root: &str) -> R<()> {
+pub(crate) fn format_fat32(root: &str) -> R<String> {
     if let Some(dir) = crate::test_hook("NBT_TEST_STICK") {
         for e in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
             let _ = std::fs::remove_file(e.path());
         }
-        return Ok(());
+        return Ok(dir);
     }
-    let disk = diskutil_parent_disk(root)
-        .ok_or(format!("Cannot find the disk identifier for {root}. Is the USB stick still plugged in?"))?;
-    let out = std::process::Command::new("diskutil")
-        .args(["eraseDisk", "FAT32", "NBTSSH", &format!("/dev/{disk}")])
-        .output()
+    // looked at again right before erasing: eraseDisk takes the whole disk, not only this volume
+    let info = diskutil(&["info", "-plist", root]);
+    let disk = plist_string(&info, "ParentWholeDisk");
+    if stick_volume(&info).is_none_or(|(m, _)| m != root) || disk.is_empty() {
+        return Err(format!("Could not format {root}: it is not a USB stick, or it is no longer in this laptop. Nothing was erased."));
+    }
+    match plist_integer(&diskutil(&["info", "-plist", &disk]), "Size") {
+        Some(b) if b <= 32 * 1024 * 1024 * 1024 => {}
+        Some(_) => return Err(format!("{root} is bigger than 32 GB. Use a USB stick of 32 GB or less. Nothing was erased.")),
+        None => return Err(format!("Could not format {root}: macOS does not say how big it is. Nothing was erased.")),
+    }
+    let list = diskutil(&["list", "-plist", &disk]);
+    if list.is_empty() || data_partitions(&list, &disk) > 1 {
+        return Err(format!("Could not format {root}: there is more than one partition on this stick, and all of them would be erased. \
+            Use another stick, or erase it yourself (Disk Utility > View > Show All Devices). Nothing was erased."));
+    }
+    // MBR: macOS would make a GUID partition map by itself, sticks for a car have the old one
+    let out = std::process::Command::new("diskutil").args(["eraseDisk", "FAT32", "NBTSSH", "MBRFormat", &disk]).output()
         .map_err(|e| format!("Could not format {root}: {e}"))?;
     if !out.status.success() {
-        let stderr = String::from_utf8_lossy(&out.stderr);
         return Err(format!(
-            "Could not format {root} as FAT32: {stderr}\nFormat it yourself (Disk Utility > Erase > MS-DOS FAT), then click Prepare USB stick again."));
+            "Could not format {root} as FAT32: {}\nFormat it yourself (Disk Utility > Erase > MS-DOS (FAT), Master Boot Record), then click Prepare USB stick again.",
+            String::from_utf8_lossy(&out.stderr).trim()));
     }
-    Ok(())
+    // the folder has the new name now, "NBTSSH 1" when that one was taken
+    for _ in 0..20 {
+        if let Some(m) = mounted_volumes(&diskutil(&["list", "-plist", &disk])).into_iter().next() {
+            return Ok(m);
+        }
+        std::thread::sleep(std::time::Duration::from_millis(500));
+    }
+    Err("USB stick: it is formatted, but macOS does not show it yet. Take it out, put it in again, then click again.".into())
 }
 
 /// a software-update file is a tar archive ("ustar" at byte 257); anything else is not the unlock file
@@ -236,6 +256,7 @@ pub(crate) fn pick_stick(o: &Opts) -> R<(String, String)> {
         }
         None => match &drives[..] {
             [one] => one.clone(),
+            [] if cfg!(not(windows)) => return Err("No USB stick in this laptop that this app can use (external hard disks and SSDs do not count). One is in? Erase it in Disk Utility as MS-DOS (FAT), Master Boot Record, then try again.".into()),
             [] => return Err("No USB stick in this laptop that Windows can read. One is in? Menu on the left > NBT Wireless (Radxa) > Make it normal again, then try again.".into()),
             // formatting erases: with two drives in (a camera SD card, a second stick) it never guesses which
             many if o.format => return Err(format!("More than one USB stick or memory card in this laptop ({}): take out all but the one for the car, then try again. Nothing was erased.", many.iter().map(|(r, _)| r.as_str()).collect::<Vec<_>>().join(", "))),
@@ -266,6 +287,19 @@ pub(crate) fn stick_now() -> (String, u32) {
         let none = std::ptr::null_mut;
         unsafe { GetVolumeInformationW(w.as_ptr(), label.as_mut_ptr(), label.len() as u32, &mut serial, none(), none(), std::ptr::null_mut(), 0) };
     }
+    #[cfg(not(windows))]
+    {
+        // the volume's id and size: another stick with the same name is another stick
+        use std::hash::{Hash, Hasher};
+        let info = diskutil(&["info", "-plist", root]);
+        let bytes = plist_integer(&info, "TotalSize").unwrap_or(0);
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        (plist_string(&info, "ParentWholeDisk"), plist_string(&info, "VolumeUUID"), plist_string(&info, "DiskUUID"), bytes).hash(&mut h);
+        serial = h.finish() as u32;
+        for (to, c) in label.iter_mut().zip(format!("({:.1} GB)", bytes as f64 / 1e9).encode_utf16()) {
+            *to = c;
+        }
+    }
     let label = String::from_utf16_lossy(&label[..label.iter().position(|&c| c == 0).unwrap_or(0)]);
     (format!("{} {label}", root.trim_end_matches('\\')).trim_end().to_string(), serial)
 }
@@ -279,6 +313,37 @@ pub(crate) fn stick_files(root: &str) -> R<Vec<String>> {
         .map(|e| e.file_name().to_string_lossy().into_owned())
         .filter(|n| !SKIP.iter().any(|s| n.eq_ignore_ascii_case(s)))
         .collect())
+}
+
+/// macOS puts a hidden "._name" file next to what it writes on a FAT stick; the unlock file must be alone, and the car
+/// has no use for it. Only the one of this path, and only when it really is such a file.
+pub(crate) fn no_mac_double(path: &Path) {
+    #[cfg(not(windows))]
+    if let Some(name) = path.file_name() {
+        let double = path.with_file_name(format!("._{}", name.to_string_lossy()));
+        if std::fs::read(&double).is_ok_and(|d| d.starts_with(&[0, 5, 0x16, 7])) {
+            let _ = std::fs::remove_file(&double);
+        }
+    }
+    #[cfg(windows)]
+    let _ = path;
+}
+
+/// The CarPlay package's own way out (its loader looks for this file name only): while the stick is in, nothing of it is loaded.
+pub(crate) fn off_stick(o: &Opts) -> R<()> {
+    let (root, fs) = pick_stick(o)?;
+    if !fs.eq_ignore_ascii_case("FAT32") {
+        return Err(format!("The stick {root} is {fs}: the NBT reads only FAT32. Use another USB stick, or format this one as FAT32 (that erases it)."));
+    }
+    let target = Path::new(&root).join("disable_aacp.txt");
+    // never cuts an existing file: only the name counts
+    std::fs::OpenOptions::new().append(true).create(true).open(&target).and_then(|f| f.sync_all()).map_err(|e| format!("Cannot write {}: {e}", target.display()))?;
+    no_mac_double(&target);
+    println!("Emergency stick ready: {} (nothing else on the stick was changed). Eject it.", target.display());
+    println!("In the car: phone out, this stick into the NBT's USB port, then restart it: click Reboot head unit (ENET cable in, needs no SSH), or hold the volume knob until iDrive goes off and starts again.");
+    println!("{}", crate::NO_REACTION);
+    println!("While the stick is in, iDrive starts without CarPlay. Then click Remove, or Install again. Stick out and restart: CarPlay starts as before.");
+    Ok(())
 }
 
 pub(crate) fn stick(o: &Opts) -> R<()> {
@@ -297,13 +362,13 @@ pub(crate) fn stick(o: &Opts) -> R<()> {
     } else if !data.windows(4).any(|w| w == b"sshd") {
         println!("Note: this file does not mention sshd. If SSH does not open on port 31 after the update step, make it again with HU Tool (Patching > NBT-SSH > Generate).");
     }
-    let (root, fs) = pick_stick(o)?;
+    let (mut root, fs) = pick_stick(o)?;
     // with --format the app makes the stick ready itself (erases it, FAT32); the GUI gets a second click first.
     // the drive is one removable_drives() returned (DRIVE_REMOVABLE), never a laptop disk.
     let empty = stick_files;
     if o.format && (!fs.eq_ignore_ascii_case("FAT32") || !empty(&root)?.is_empty()) {
         println!("Formatting the stick {root} as FAT32 (this erases it)...");
-        format_fat32(&root)?;
+        root = format_fat32(&root)?;
         println!("Formatted {root} (FAT32, empty).");
     } else if !fs.eq_ignore_ascii_case("FAT32") {
         return Err(format!("The stick {root} is {fs}: the NBT reads only FAT32. Click Prepare USB stick (it formats it for you), or format it yourself as FAT32."));
@@ -321,6 +386,7 @@ pub(crate) fn stick(o: &Opts) -> R<()> {
     if std::fs::read(&target).ok().as_deref() != Some(&data[..]) {
         return Err(format!("The copy on the stick ({}) is not the same as the file: try another stick.", target.display()));
     }
+    no_mac_double(&target);
     println!("Stick ready: {} (read back, same bytes). Take it out the safe way (Eject).", target.display());
     println!("In the car: ignition on, ENET cable in, stick into the NBT's USB port, iDrive > Settings > Software update >");
     println!("Update software. It ends with an error: that is normal. Leave the stick in: SSH then opens on port 31.");
@@ -626,77 +692,93 @@ mod tests {
 
     #[cfg(not(windows))]
     #[test]
-    fn removable_drives_no_external() {
-        let xml = r#"<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0"><dict><key>AllDisksAndPartitions</key><array>
-<dict><key>DeviceIdentifier</key><string>disk0</string><key>Content</key><string>GUID_partition_scheme</string></dict>
-</array></dict></plist>"#;
-        assert_eq!(super::parse_diskutil_list(xml), Vec::<(String, String)>::new());
+    fn volumes_and_partitions_from_diskutil_list() {
+        let part = |id: &str, content: &str, mount: &str| format!("<dict><key>Content</key><string>{content}</string><key>DeviceIdentifier</key><string>{id}</string>{}</dict>",
+            if mount.is_empty() { String::new() } else { format!("<key>MountPoint</key><string>{mount}</string>") });
+        let disk = |parts: &[String]| format!("<plist><dict><key>AllDisksAndPartitions</key><array><dict><key>Content</key><string>FDisk_partition_scheme</string>\
+            <key>DeviceIdentifier</key><string>disk4</string><key>Partitions</key><array>{}</array><key>Size</key><integer>1</integer></dict></array></dict></plist>", parts.concat());
+        let one = disk(&[part("disk4s1", "EFI", ""), part("disk4s2", "DOS_FAT_32", "/Volumes/A &amp; B")]);
+        assert_eq!(super::mounted_volumes(&one), vec!["/Volumes/A & B"]);
+        assert_eq!(super::data_partitions(&one, "disk4"), 1);
+        // a partition macOS cannot show counts too: it would be erased as well
+        let two = disk(&[part("disk4s1", "DOS_FAT_32", "/Volumes/A"), part("disk4s2", "Linux", "")]);
+        assert_eq!(super::mounted_volumes(&two).len(), 1);
+        assert_eq!(super::data_partitions(&two, "disk4"), 2);
+        assert!(super::mounted_volumes("").is_empty());
     }
 
     #[cfg(not(windows))]
     #[test]
-    fn removable_drives_one_fat32_stick() {
-        let xml = r#"<?xml version="1.0" encoding="UTF-8"?>
-<plist version="1.0"><dict><key>AllDisksAndPartitions</key><array>
-<dict>
-  <key>DeviceIdentifier</key><string>disk2</string>
-  <key>Partitions</key><array>
-    <dict>
-      <key>MountPoint</key><string>/Volumes/USBSTICK</string>
-      <key>FilesystemName</key><string>MS-DOS (FAT32)</string>
-      <key>Content</key><string>Microsoft Basic Data</string>
-    </dict>
-  </array>
-</dict>
-</array></dict></plist>"#;
-        let drives = super::parse_diskutil_list(xml);
-        assert_eq!(drives, vec![("/Volumes/USBSTICK".to_string(), "FAT32".to_string())]);
+    fn only_removable_media_is_a_stick() {
+        let info = |fs: &str, removable: bool, internal: bool| format!("<dict><key>FilesystemName</key><string>{fs}</string><key>Internal</key>\n\t<{internal}/>\
+            <key>MountPoint</key><string>/Volumes/X</string><key>RemovableMedia</key>\n\t<{removable}/><key>RemovableMediaOrExternalDevice</key><true/></dict>");
+        let stick = |fs: &str| Some(("/Volumes/X".to_string(), fs.to_string()));
+        assert_eq!(super::stick_volume(&info("MS-DOS FAT32", true, false)), stick("FAT32"));
+        assert_eq!(super::stick_volume(&info("MS-DOS FAT16", true, false)), stick("MS-DOS FAT16"));
+        assert_eq!(super::stick_volume(&info("ExFAT", true, false)), stick("ExFAT"));
+        assert_eq!(super::stick_volume(&info("ExFAT", false, false)), None); // an external hard disk or SSD
+        assert_eq!(super::stick_volume(&info("APFS", true, true)), None);
+        assert_eq!(super::stick_volume(""), None);
     }
 
-    #[cfg(not(windows))]
+    /// Real formatting, on disk images only: cargo test formats_disk_images -- --ignored
+    #[cfg(target_os = "macos")]
     #[test]
-    fn removable_drives_multiple_partitions() {
-        let xml = r#"<?xml version="1.0" encoding="UTF-8"?>
-<plist version="1.0"><dict><key>AllDisksAndPartitions</key><array>
-<dict>
-  <key>DeviceIdentifier</key><string>disk3</string>
-  <key>Partitions</key><array>
-    <dict>
-      <key>MountPoint</key><string>/Volumes/DATA</string>
-      <key>FilesystemName</key><string>ExFAT</string>
-    </dict>
-    <dict>
-      <key>MountPoint</key><string>/Volumes/BOOT</string>
-      <key>FilesystemName</key><string>MS-DOS (FAT32)</string>
-    </dict>
-  </array>
-</dict>
-</array></dict></plist>"#;
-        let drives = super::parse_diskutil_list(xml);
-        assert_eq!(drives, vec![
-            ("/Volumes/DATA".to_string(), "exFAT".to_string()),
-            ("/Volumes/BOOT".to_string(), "FAT32".to_string()),
-        ]);
-    }
+    #[ignore]
+    fn formats_disk_images() {
+        struct Image(std::path::PathBuf, String);
+        impl Drop for Image {
+            fn drop(&mut self) {
+                let _ = std::process::Command::new("hdiutil").args(["detach", "-quiet", &self.1]).status();
+                let _ = std::fs::remove_file(&self.0);
+            }
+        }
+        let run = |cmd: &str, args: &[&str]| {
+            let o = std::process::Command::new(cmd).args(args).output().unwrap();
+            assert!(o.status.success(), "{cmd} {args:?}: {}", String::from_utf8_lossy(&o.stderr));
+            String::from_utf8_lossy(&o.stdout).into_owned()
+        };
+        let image = |name: &str, size: &str| {
+            let path = std::env::temp_dir().join(format!("nbt-{name}-{}.sparseimage", std::process::id()));
+            let p = path.to_str().unwrap();
+            run("hdiutil", &["create", "-quiet", "-type", "SPARSE", "-size", size, "-layout", "NONE", p]);
+            let out = run("hdiutil", &["attach", "-nomount", p]);
+            let dev = out.split_whitespace().next().unwrap().trim_start_matches("/dev/").to_string();
+            let i = Image(path, dev);
+            assert!(run("diskutil", &["info", &i.1]).contains("Disk Image"), "not a disk image: {}", i.1);
+            i
+        };
+        let mount = |i: &Image| super::mounted_volumes(&super::diskutil(&["list", "-plist", &i.1])).remove(0);
 
-    #[cfg(not(windows))]
-    #[test]
-    fn removable_drives_unmounted_partition() {
-        let xml = r#"<?xml version="1.0" encoding="UTF-8"?>
-<plist version="1.0"><dict><key>AllDisksAndPartitions</key><array>
-<dict>
-  <key>DeviceIdentifier</key><string>disk2</string>
-  <key>Partitions</key><array>
-    <dict>
-      <key>MountPoint</key><string></string>
-      <key>FilesystemName</key><string>MS-DOS (FAT32)</string>
-    </dict>
-  </array>
-</dict>
-</array></dict></plist>"#;
-        assert_eq!(super::parse_diskutil_list(xml), Vec::<(String, String)>::new());
+        let small = image("small", "300m");
+        run("diskutil", &["eraseDisk", "ExFAT", "NBTT1", "GPT", &small.1]);
+        let old = mount(&small);
+        std::fs::write(format!("{old}/photo.jpg"), b"x").unwrap();
+        let new = super::format_fat32(&old).unwrap();
+        assert_ne!(old, new);
+        assert_eq!(super::stick_volume(&super::diskutil(&["info", "-plist", &new])), Some((new.clone(), "FAT32".into())));
+        assert!(super::diskutil(&["list", "-plist", &small.1]).contains("FDisk_partition_scheme"));
+        assert!(super::stick_files(&new).unwrap().is_empty());
+        std::fs::write(format!("{new}/{}", super::STICK_NAME), b"x").unwrap();
+        super::no_mac_double(&std::path::Path::new(&new).join(super::STICK_NAME));
+        assert_eq!(super::stick_files(&new).unwrap(), vec![super::STICK_NAME]);
+        assert!(super::format_fat32(&old).unwrap_err().contains("Nothing was erased")); // the old folder is gone
+
+        let big = image("big", "40g");
+        run("diskutil", &["eraseDisk", "ExFAT", "NBTT2", "MBR", &big.1]);
+        let root = mount(&big);
+        std::fs::write(format!("{root}/keep"), b"x").unwrap();
+        assert!(super::format_fat32(&root).unwrap_err().contains("bigger than 32 GB"));
+        assert!(std::path::Path::new(&root).join("keep").exists());
+
+        let two = image("two", "600m");
+        run("diskutil", &["partitionDisk", &two.1, "MBR", "ExFAT", "NBTT3", "50%", "ExFAT", "NBTT4", "R"]);
+        let root = mount(&two);
+        std::fs::write(format!("{root}/keep"), b"x").unwrap();
+        assert!(super::format_fat32(&root).unwrap_err().contains("more than one partition"));
+        assert!(std::path::Path::new(&root).join("keep").exists());
+
+        assert!(super::format_fat32("/").unwrap_err().contains("Nothing was erased"));
     }
 
     #[cfg(not(windows))]

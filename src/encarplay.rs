@@ -9,16 +9,16 @@ use crate::{ask, official_package, parse_df_avail, safe_name, Nbt, Opts, Package
 use std::io::{Read, Write};
 use std::path::PathBuf;
 
-pub const VERSION: &str = "0.4.2";
+pub const VERSION: &str = "0.4.3";
 /// where its author wants feedback and bug reports
 pub const PROJECT: &str = "https://github.com/oguzkarcan/EntryNav2-CarPlay";
 pub const PACKAGE: Package = Package {
     prefix: "entrynav2-carplay-v",
     ext: ".tar.gz",
-    file: "entrynav2-carplay-v0.4.2-armhf.tar.gz",
-    url: "https://github.com/oguzkarcan/EntryNav2-CarPlay/releases/download/v0.4.2/entrynav2-carplay-v0.4.2-armhf.tar.gz",
+    file: "entrynav2-carplay-v0.4.3-armhf.tar.gz",
+    url: "https://github.com/oguzkarcan/EntryNav2-CarPlay/releases/download/v0.4.3/entrynav2-carplay-v0.4.3-armhf.tar.gz",
     // as published in the release's SHA256SUMS
-    sha256: "c22a8905ce1ba46e983d211b6f8d1eedf1d7d93eb779f74c6d2e6318706bfcb8",
+    sha256: "05efaa655ad3395f3c2eecff8ef98f27475a1a405b438a9a903c4e1cd0c5f36d",
     sha_hook: "NBT_TEST_ENCP_SHA256",
     url_hook: "NBT_ENCP_URL",
     what: "Apple CarPlay package (EntryNav2)",
@@ -264,7 +264,7 @@ fn save_logs(nbt: &Nbt, target: &PathBuf) -> R<()> {
     let opt = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
     let mut add = |name: &str, data: &[u8]| -> R<()> {
         zip.start_file(name, opt).map_err(|e| e.to_string())?;
-        zip.write_all(data).map_err(|e| e.to_string())
+        zip.write_all(&crate::privacy::scrub(data)).map_err(|e| e.to_string())
     };
     let mut count = 0;
     for p in &paths {
@@ -280,6 +280,7 @@ fn save_logs(nbt: &Nbt, target: &PathBuf) -> R<()> {
     add("overview.txt", &overview)?;
     zip.finish().map_err(|e| e.to_string())?;
     println!("{count} log files saved: {}", target.display());
+    println!("{}", crate::PRIVACY_NOTE);
     Ok(())
 }
 

@@ -9,13 +9,16 @@ Thank you to every author below.
 
 PolyForm Noncommercial License 1.0.0: https://polyformproject.org/licenses/noncommercial/1.0.0
 
-1. NBT Android Auto / CarPlay (original NBT)
-   project: https://github.com/JayJay3071/nbt-android-auto  (release v2026.12.14)
-   file:    NBT-AndroidAuto-Python-2026.12.14.zip
-   sha256:  8d73e42c5c69e4403a22ba83c05d0fe87f92498b71c0b85ef2bce10c5dd96aea
-   licence: PolyForm Noncommercial 1.0.0 for the binary release; Valentin Radu's GPL-3.0-only programs under his
-            Additional Permission for Binary Releases; nbt_carplay (with FAAD2) GPL-3.0. See its LICENSE.md, NOTICE.md.
+1. NBT Android Auto / CarPlay, by cable and wireless (original NBT)
+   project: https://github.com/valinet/nbt-aacp  (release v2026.12.25.154-0d6c4616)
+   file:    NBT-AndroidAuto-Installer-2026.12.25.154-0d6c4616-python.zip
+   sha256:  f8a397a5ad32abea1086c9c0bcce84035cc0093f1bfc6d5bfe4f18593c0bb464
+   licence: PolyForm Noncommercial 1.0.0; the parts its notices name (nbt_carplay, nbt_decoder and others) GPL-3.0. The
+            archive does not carry them: its notices are in nbt-aacp-NOTICE.md next to this file, word for word, the
+            GPL-3.0 text is the LICENSE file one folder up, and the complete source of this release is
+            https://github.com/valinet/nbt-aacp/tree/0d6c461679ddca6cda108250052e19281848de7a
    Required Notice: Copyright (c) 2026 the NBT Android Auto contributors
+   Required Notice: Copyright (c) 2026 nanaisu - NBT-AAD (https://github.com/Sq00ky/Supra-iDrive6-Android-Auto)
    Required Notice: Copyright (c) 2026 Valentin Radu <valentin.radu@valinet.ro>
    Required Notice: Copyright (c) 2026 JayJay3071 and the NBT Android Auto contributors
 
@@ -28,9 +31,9 @@ PolyForm Noncommercial License 1.0.0: https://polyformproject.org/licenses/nonco
    Required Notice: Copyright (c) 2026 nanaisu - NBT-AAD
 
 3. NBT-AAD, Android Auto (NBT EVO)
-   project: https://github.com/Sq00ky/Supra-iDrive6-Android-Auto  (release v1.9.133)
-   file:    com.github.sq00ky.android-auto-1.9.133.nbtpkg
-   sha256:  fc05a3f82f47a9d0bfc5ea250b109be3385dc29988781837cd7dc2047f1b56d9
+   project: https://github.com/Sq00ky/Supra-iDrive6-Android-Auto  (release v1.9.134)
+   file:    com.github.sq00ky.android-auto-1.9.134.nbtpkg
+   sha256:  7d3238d7ca7259cd8eaf420bfd44aba3d7dd672e8796ffd3329f089b3a8ed84e
    licence: PolyForm Noncommercial 1.0.0, free of charge: selling it, or bundling it with anything sold, is not
             permitted.
    Required Notice: Copyright (c) 2026 nanaisu - NBT-AAD (https://github.com/Sq00ky/Supra-iDrive6-Android-Auto)
@@ -43,9 +46,9 @@ PolyForm Noncommercial License 1.0.0: https://polyformproject.org/licenses/nonco
    Required Notice: Copyright (c) 2026 Jiraiya43 - EntryNav2 (EntryEvo) Android Auto
 
 5. EntryNav2 Apple CarPlay
-   project: https://github.com/oguzkarcan/EntryNav2-CarPlay  (release v0.4.1)
-   file:    entrynav2-carplay-v0.4.1-armhf.tar.gz
-   sha256:  04ec7dcf66d42deadddace49f41f085a8498a202640d27006f5e9e40154ce716
+   project: https://github.com/oguzkarcan/EntryNav2-CarPlay  (release v0.4.3)
+   file:    entrynav2-carplay-v0.4.3-armhf.tar.gz
+   sha256:  05efaa655ad3395f3c2eecff8ef98f27475a1a405b438a9a903c4e1cd0c5f36d
    licence: GPL-3.0 or later, except platform files derived from EntryNav2-Android-Auto (PolyForm Noncommercial 1.0.0).
             See LICENSE and THIRD_PARTY_NOTICES.md in the archive.
    Required Notice: Copyright (c) 2026 Oğuz Karcan - EntryNav2-CarPlay
@@ -88,13 +91,3 @@ PolyForm Noncommercial License 1.0.0: https://polyformproject.org/licenses/nonco
    LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
    OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
    SOFTWARE.
-
-7. nbt-wireless, wireless CarPlay and Android Auto (original NBT)
-   project: https://github.com/aurimelisprojects/nbt-wireless  (release v2026.12.20.3)
-   file:    nbt-wireless-v2026.12.20.3.zip
-   sha256:  8f33504e380f480ca00e93f622b2c9fd2c09808c669b6d3918cbcee98f852fab
-   licence: PolyForm Noncommercial 1.0.0, some parts GPL-3.0-only, with rtw88 (BSD-3-Clause) and lwIP (BSD). See its
-            LICENSE, NOTICE.md and licenses folder. Selling it needs its author's written permission.
-   Required Notice: Copyright (c) 2026 the nbt-wireless contributors
-   Required Notice: Copyright (c) 2026 the NBT Android Auto contributors
-   Required Notice: Copyright (c) 2026 nanaisu - NBT-AAD (https://github.com/Sq00ky/Supra-iDrive6-Android-Auto)
